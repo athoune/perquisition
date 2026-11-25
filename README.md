@@ -11,7 +11,7 @@ SQLite) and the MCP server are later phases. The full design lives in
 ## Status
 
 This repository is the **skeleton**: the engine, the contracts and the
-collector layout are in place, and four collectors are implemented.
+collector layout are in place, and five collectors are implemented.
 
 | Collector | State | Notes |
 |---|---|---|
@@ -19,7 +19,8 @@ collector layout are in place, and four collectors are implemented.
 | `distribution` | implemented | os-release parsing, in-tree, absolute-symlink aware |
 | `load` | implemented | uptime, loadavg, PSI, per-window CPU/steal |
 | `ansible` | implemented | multi-signal managed-host heuristic, `confidence: high\|medium\|low\|none` and a scan budget |
-| `systemd`, `openrc`, `cpu`, `apparmor`, `selinux`, `kernelmodules`, `network`, `packages`, `sudo` | **stub** | registered, report `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
+| `apparmor` | implemented | kernel flag, loaded profiles, our own LSM context, installed-profile count; `systemctl`/`aa-status` as gated fallbacks |
+| `systemd`, `openrc`, `cpu`, `selinux`, `kernelmodules`, `network`, `packages`, `sudo` | **stub** | registered, report `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
 
 `make stubs` lists what is left. The binary already produces a complete,
 schema-valid envelope with every collector present, which is what makes parallel
