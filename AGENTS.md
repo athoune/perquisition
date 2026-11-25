@@ -136,12 +136,28 @@ Phase 2 branches on these strings, so adding one is a schema decision.
    keys. Never print durations, PIDs or absolute host paths that vary per run
    inside `data`.
 6. **No new dependency.** The allowlist in `DEPENDENCIES.md` has two entries.
-   The only collector expected to add one is `packages` (`anchore/go-rpmdb`,
-   MIT, behind `-tags norpm`). Anything else: justify it in
-   `DEPENDENCIES.md` first, and say so in the commit message.
+   The only collector that added one is `packages` (`anchore/go-rpmdb`, MIT,
+   behind `-tags norpm`). Anything else: justify it in `DEPENDENCIES.md`
+   first, and say so in the commit message.
 7. **Facts are not guesses.** "unknown" is a valid answer; a wrong positive
    sends someone to a server at 3 a.m.
-8. **Do not read or commit `session-*.md`.** They are private transcripts and
+8. **Never blame the host for a limit we imposed.** A budget, a deadline, a
+   truncated read, an unparsable fragment: when the probe cannot see
+   something, *that* is the fact to report — not a property of the host.
+   `null` plus a note beats a confident wrong value (SPECS.md §1.3), and the
+   sentence in `data` or in the message must name the limit when it is ours.
+   This has already been the same bug four times, each found by re-reading a
+   collector after it was merged:
+   - `selinux` — `/proc/cmdline` read through a mounted image is the build
+     machine's boot line, not "this host booted without SELinux".
+   - `kernelmodules` — a module outside a capped `/sys/module` listing is not
+     "absent from sysfs", and a fragment cut by our own budget is not a line.
+   - `load` — the tail of a budget-cut `/proc/stat` is not a processor, and an
+     average we could not parse is not "no pressure".
+   - `cpu` — a topology read from some of the `cpuN` directories is a lower
+     bound, not a count, and a permission error on `/proc/cpuinfo` is not "the
+     file does not exist".
+9. **Do not read or commit `session-*.md`.** They are private transcripts and
    gitignored.
 
 ## Definition of done
