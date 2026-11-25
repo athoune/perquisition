@@ -183,6 +183,7 @@ are shared contracts, and everyone pays for them.
 | `init`, `distribution`, `load` | implemented, reference patterns — read them before writing a new one |
 | `ansible` | implemented — the reference for a multi-signal heuristic collector |
 | `apparmor` | implemented — the reference for null-plus-note degradation and gated exec fallbacks |
-| the other eight | stubs |
+| `network` | implemented — the reference for an exec fallback behind a capability check, and for evidence-based partials |
+| the other seven | stubs |
 
 `make stubs` prints the remaining ones, with their file paths.
