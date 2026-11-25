@@ -11,7 +11,9 @@
 package cpu
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"sort"
 
 	"github.com/athoune/perquisition/internal/engine"
@@ -135,12 +137,20 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 
 	notes = append(notes, crossCheck(out)...)
 
+	// Absent and unreadable are different facts, and Phase 2 branches on the
+	// code (SPECS.md §7): "permission_denied" tells the operator to retry as
+	// root, "not_found" tells them the file is not there at all.
+	missingCode := engine.CodeNotFound
+	if errors.Is(readErr, fs.ErrPermission) {
+		missingCode = engine.CodePermission
+	}
+
 	switch {
 	case out.CPUInfo == nil && out.Sys == nil:
-		return withNotes(engine.Failed(engine.CodeNotFound,
+		return withNotes(engine.Failed(missingCode,
 			"neither /proc/cpuinfo nor /sys/devices/system/cpu is readable on this host", nil), notes)
 	case out.CPUInfo == nil:
-		return withNotes(engine.Partial(engine.CodeNotFound,
+		return withNotes(engine.Partial(missingCode,
 			"/proc/cpuinfo is not readable on this host", out),
 			append(notes, "CPU identity unavailable: only the /sys CPU topology was read"))
 	case out.Sys == nil:

@@ -1,6 +1,7 @@
 package cpu
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -84,6 +85,7 @@ func readTopology(ctx *engine.Context, base string) (*topology, []string) {
 		return nil, []string{"cannot list " + base + ": " + err.Error()}
 	}
 	cpuDirs := 0
+	unread := 0
 	packages := make(map[int]struct{})
 	cores := make(map[[2]int]struct{}) // {physical_package_id, core_id}
 	for _, e := range entries {
@@ -95,6 +97,7 @@ func readTopology(ctx *engine.Context, base string) (*topology, []string) {
 		core, okCore := readNonNegativeInt(ctx, topoDir+"/core_id")
 		pkg, okPkg := readNonNegativeInt(ctx, topoDir+"/physical_package_id")
 		if !okCore || !okPkg {
+			unread++
 			continue
 		}
 		packages[pkg] = struct{}{}
@@ -106,7 +109,17 @@ func readTopology(ctx *engine.Context, base string) (*topology, []string) {
 	case len(cores) == 0:
 		return nil, []string{"no readable topology under " + base + "/cpuN/topology"}
 	}
-	return &topology{Packages: intPtr(len(packages)), Cores: intPtr(len(cores))}, nil
+	// A subset is not the whole: counting the readable cpuN directories while
+	// silently dropping the others would publish a lower bound as an exact
+	// count, the same lie as a truncated listing reported as complete
+	// (SPECS.md §1.3).
+	var notes []string
+	if unread > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"%d of %d cpuN directories expose no readable topology: package and core counts are a lower bound",
+			unread, cpuDirs))
+	}
+	return &topology{Packages: intPtr(len(packages)), Cores: intPtr(len(cores))}, notes
 }
 
 // isCPUName reports whether a directory entry is a cpuN directory (not

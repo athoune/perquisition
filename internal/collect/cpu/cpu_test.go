@@ -1,6 +1,8 @@
 package cpu
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -234,6 +236,68 @@ stepping	: 3
 	}
 	if !hasNote(res, "mismatch") || !hasNote(res, "2 processors") || !hasNote(res, "says 4") {
 		t.Errorf("mismatch note missing or wrong: %v", res.Notes)
+	}
+}
+
+// One cpuN publishes a full topology and its sibling does not: the counts must
+// not pass a lower bound off as exact (SPECS.md §1.3, §6.4).
+func TestPartiallyReadableTopologyIsNotedAsLowerBound(t *testing.T) {
+	twoCPUs := minimalCPUInfo + `
+processor	: 1
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 60
+model name	: Intel(R) Pentium(R) Dual-Core  E5300  @ 2.60GHz
+stepping	: 3
+`
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/cpuinfo":                                             twoCPUs,
+		"/sys/devices/system/cpu/online":                            "0-1\n",
+		"/sys/devices/system/cpu/present":                           "0-1\n",
+		"/sys/devices/system/cpu/cpu0/topology/core_id":             "0\n",
+		"/sys/devices/system/cpu/cpu0/topology/physical_package_id": "0\n",
+		// cpu1 exists but exposes only half its topology: a restricted sysfs,
+		// or a kernel that does not publish the attribute for that CPU.
+		"/sys/devices/system/cpu/cpu1/topology/core_id": "1\n",
+	})
+	c := enginetest.Lookup(t, "cpu")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("partial topology is a note, not a status change, got %s (%v)", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.Sys == nil || out.Sys.Topology == nil {
+		t.Fatal("cpu0 topology is readable: topology must be reported")
+	}
+	assertInt(t, out.Sys.Topology.Cores, 1, "topology.cores")
+	assertInt(t, out.Sys.Topology.Packages, 1, "topology.packages")
+	if !hasNote(res, "1 of 2 cpuN directories") || !hasNote(res, "lower bound") {
+		t.Errorf("partial coverage must be explained: %v", res.Notes)
+	}
+}
+
+// Absent and unreadable must not share an error code: Phase 2 branches on it
+// to tell "run this again as root" from "this host has no such file".
+func TestUnreadableCPUInfoIsPermissionDenied(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file: permission cannot be simulated")
+	}
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/cpuinfo":                   minimalCPUInfo,
+		"/sys/devices/system/cpu/online":  "0\n",
+		"/sys/devices/system/cpu/present": "0\n",
+	})
+	if err := os.Chmod(filepath.Join(dir, "proc", "cpuinfo"), 0); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+
+	c := enginetest.Lookup(t, "cpu")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodePermission {
+		t.Fatalf("got %s/%v, want partial/permission_denied", res.Status, res.Error)
+	}
+	if out := res.Data.(data); out.Sys == nil {
+		t.Error("sysfs is readable: it must still be reported")
 	}
 }
 
