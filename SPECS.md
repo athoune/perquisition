@@ -184,7 +184,7 @@ optional watchdog).
   container `MergedDir` for an offline audit.
   This is an **offline, config-level** audit and must say so rather than
   degrade silently: an image tree carries no `/proc` and no `/sys`, so every
-  runtime collector (systemd runtime state, network, load, kernel_modules,
+  runtime collector (systemd runtime state, network, load, kernelmodules,
   selinux runtime, apparmor runtime, docker socket) reports `skipped` with
   `error: "offline mode: runtime data unavailable"`, exec-based fallbacks are
   disabled (no foreign binary is ever executed against a mounted image), and
@@ -345,7 +345,7 @@ Non-root: `ok` (profile list may be missing → still `ok`, field `null` + note)
 
 Non-root: complete (selinuxfs is world-readable).
 
-### 6.8 Kernel modules (`kernel_modules`)
+### 6.8 Kernel modules (`kernelmodules`)
 
 - `/proc/modules` → name, size, refcount, used-by, state.
 - `/sys/module/*` → loaded **and built-in** modules; a name present in
@@ -517,7 +517,7 @@ release, arch (`syscall.Utsname`, no exec), uid/euid/groups, container hints
 
 | Collector | Root required? | Without root |
 |---|---|---|
-| distribution, cpu, load, kernel_modules | no | complete |
+| distribution, cpu, load, kernelmodules | no | complete |
 | init | no | complete |
 | systemd | no* | complete except journal cause (`partial`) |
 | openrc | no | complete (`rc-status` runs unprivileged) |
