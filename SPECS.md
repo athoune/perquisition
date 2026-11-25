@@ -1,9 +1,9 @@
 # SPECS — perquisition
 
 Status: draft v0.4 (2026-11-25) — v1 scope is decided and the skeleton is
-implemented: engine, contracts and ten collectors (`init`, `distribution`,
-`load`, `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`);
-the other three are registered stubs.
+implemented: engine, contracts and eleven collectors (`init`, `distribution`,
+`load`, `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
+`packages`); the other two are registered stubs.
 Changes from v0.3: the envelope is decided (structured `error`, `notes[]`,
 `audit.id`/`machine_id`/`boot_id`/`requested[]`, `cap_eff`), the os-release
 parser is in-tree rather than a module, and the parallel-work contract is
@@ -406,7 +406,10 @@ MPL-2.0 obligations, network-capable code in the closure and an unpinned Go API
   Fedora 33+/RHEL 9 (sqlite). It also exposes per-package file lists and
   digests. It opens the DB in place, read-only: no scratch copy, no lock file
   (§1.2). Closure: `glebarez/go-sqlite` → `modernc.org/sqlite`/`libc` (BSD-3,
-  pure Go, no cgo). Budget ~20–25 MB of binary; `-tags norpm` drops it (§2).
+  pure Go, no cgo). Measured cost, once linked: **+7.0 MB of binary** (11.0 MB
+  stripped with rpm, 7.5 MB with `-tags norpm`, against 4.0 MB for the rest)
+  and **137 MB of vendored source**
+  (§8 is where that hurts, not here).
 - Paths are tried in order per manager; a manager whose DB is absent is simply
   "not this distro" (one note, not an error). Container images may have none
   (distroless) → `skipped: "no package database"`.
@@ -561,8 +564,12 @@ verify what it is.
   tampered proxy or repo fails the build.
 - **Vendor**: `vendor/` committed, builds run with `GOFLAGS=-mod=vendor` →
   zero network at build time; the auditor reads the *exact* dependency source
-  in the repo. With syft gone this costs a few MB of repo, not hundreds —
-  which is the real reason the auditability argument now holds.
+  in the repo. Cost, measured when the `packages` collector landed:
+  **137 MB of source** (`modernc.org/libc` alone is ~70 MB of per-architecture
+  shims), ~26 MB in the packfile. That is the price of `go-rpmdb`, paid once
+  and paid in the repository rather than in a build-time fetch — the binary is
+  *not* what costs here: it gains 3.5 MB. `-tags norpm` does not shrink the
+  vendor directory.
 - **Toolchain pin**: `toolchain` directive in `go.mod` → same Go version
   everywhere (binary differs otherwise).
 - **Reproducible build**: `CGO_ENABLED=0 -trimpath -buildvcs=false` + ldflags
@@ -623,20 +630,22 @@ verify what it is.
   shims, pulled in by go-rpmdb's sqlite backend). Verify with one cross-build
   when the `packages` collector lands — it is the one that pulls the sqlite
   closure:
-  `GOOS=linux GOARCH=riscv64 CGO_ENABLED=0 go build ./...`. The skeleton
-  already builds there today (4.9 MB stripped, no sqlite yet); keep it in the
-  README as "builds, untested" if it still compiles, and `-tags norpm` is the
-  documented answer if it stops. No entry in the release matrix until
-  somebody actually runs it on hardware.
+  `GOOS=linux GOARCH=riscv64 CGO_ENABLED=0 go build ./...`. With the sqlite
+  closure linked it still builds (**9.8 MB** stripped, `modernc.org/libc`'s
+  riscv64 shims included); keep it in the README as "builds, untested", and
+  `-tags norpm` is the documented answer if a later dependency stops it. No
+  entry in the release matrix until somebody actually runs it on hardware.
 - Build tags: none required in v1. `-tags norpm` (§2) is the only candidate;
   the `containers_image_openpgp` / `exclude_graphdriver_btrfs` tags of the
   syft era are gone with syft — the Docker HTTP API needs neither.
 - Makefile (or Taskfile): `build`, `build-norpm`, `test`, `lint`,
   `repro-check`, `release`.
-- Size budget: 15–40 MB stripped depending on `norpm` (go-rpmdb's
-  `modernc.org/sqlite` closure is the bulk). Record the measured size in the
-  README — it is a selling point against the 150 MB syft variant: a static
-  binary you can `scp` over a slow link and audit with `go version -m`.
+- Size budget: **15 MB stripped** as the ceiling, `norpm` or not. Measured
+  with every v1 collector linked: 11.0 MB (amd64 and arm64), 7.5 MB with
+  `-tags norpm`, 9.8 MB on riscv64. The earlier 15–40 MB estimate priced
+  `modernc.org/sqlite` at 20–25 MB; it is 7.0 MB with rpm and 3.5 MB without,
+  which is the whole argument against the 150 MB syft variant. Record the measured size in the README — a
+  static binary you can `scp` over a slow link and audit with `go version -m`.
   `-ldflags="-s -w"` is acceptable for release builds.
 
 ## 10. Deployment

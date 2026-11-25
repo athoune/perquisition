@@ -188,6 +188,7 @@ are shared contracts, and everyone pays for them.
 | `openrc` | implemented — the reference for gating on an init fact, for a fake-exec test PATH, and for a file-based fallback that refuses to guess |
 | `selinux` | implemented — the reference for a closed state vocabulary (`enforcing`/`permissive`/`disabled`/`not_booted`/`unknown`) where config and runtime never get averaged |
 | `sudo` | implemented — the reference for a real grammar (rules, tags, aliases, includes) that publishes what it cannot certify instead of guessing |
-| the other three | stubs |
+| `packages` | implemented — the reference for a collector that parses five formats, owns `internal/pkgdb/`, cross-checks every parse against the manager's own tally, and is the only one allowed a dependency |
+| the other two | stubs |
 
 `make stubs` prints the remaining ones, with their file paths.

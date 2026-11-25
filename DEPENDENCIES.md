@@ -18,8 +18,8 @@ Why this is the right shape:
 
 | | syft as a library | own parsers + go-rpmdb |
 |---|---|---|
-| Binary | 50–150 MB (est.) | 15–40 MB |
-| Direct + indirect modules | ~150 | ~12 |
+| Binary | 50–150 MB (est.) | 11.0 MB measured (7.5 MB `norpm`) |
+| Direct + indirect modules | ~150 | 12 (2 direct) |
 | Licenses | Apache-2.0 + MPL-2.0 in the closure | MIT + BSD-3 |
 | API stability | none promised, upgrades are events | ours |
 | Network-capable code linked | registry, cloud SDKs, gRPC | none |
@@ -61,8 +61,19 @@ github.com/glebarez/go-sqlite   (MIT)      → database/sql driver, pure Go
 ```
 
 No GORM (`glebarez/go-sqlite` is the driver, not the dialector), no cgo, no
-network code. Cost: ~20–25 MB of binary, dropped by `-tags norpm`
-(`SPECS.md` §2, §9).
+network code.
+
+Cost, measured once linked (2026-11-25) — the estimate in the first draft was
+wrong by an order of magnitude, in both directions:
+
+- **binary**: +7.0 MB with rpm, +3.5 MB without. 11.0 MB stripped with rpm,
+  7.5 MB with `-tags norpm`, against 4.0 MB for the ten other collectors. The
+  sqlite engine is not the weight people assume.
+- **repository**: 137 MB of vendored source, ~26 MB in the packfile.
+  `modernc.org/libc` alone is ~70 MB of generated per-architecture shims, and
+  it is vendored whether or not `norpm` is set. This is the real price, and it
+  is paid by the auditor who clones the repo, not by the operator who scp's
+  the binary.
 
 Risk to watch: `modernc.org/libc` is generated per architecture. That is why
 `linux/riscv64` is a *candidate* target and not a shipped one — one

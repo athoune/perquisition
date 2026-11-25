@@ -11,7 +11,7 @@ SQLite) and the MCP server are later phases. The full design lives in
 ## Status
 
 This repository is the **skeleton**: the engine, the contracts and the
-collector layout are in place, and ten collectors are implemented.
+collector layout are in place, and eleven collectors are implemented.
 
 | Collector | State | Notes |
 |---|---|---|
@@ -25,7 +25,8 @@ collector layout are in place, and ten collectors are implemented.
 | `openrc` | implemented | runlevels from `/etc/runlevels`, state from `rc-status`, `/run/openrc` file fallback for images |
 | `selinux` | implemented | selinuxfs enforce/policyvers, `/etc/selinux/config`, boot parameters, our own context; `disabled`/`not_booted`/`unknown` kept apart |
 | `sudo` | implemented | `NOPASSWD: ALL` + `!authenticate` from sudoers and includes, specific `NOPASSWD` commands in `nopasswd_commands[]`, aliases in `unresolved_aliases[]`, all anchored `file:line`; `sudo -n -l` fallback, `partial` by construction |
-| `systemd`, `kernelmodules`, `packages` | **stub** | registered, report `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
+| `packages` | implemented | dpkg, apk, pacman, rpm, gentoo into one normalized inventory, each parse cross-checked against the manager's own tally; container packages via the Docker HTTP API over its unix socket; `--collect-raw-pkgdb` opt-in |
+| `systemd`, `kernelmodules` | **stub** | registered, report `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
 
 `make stubs` lists what is left. The binary already produces a complete,
 schema-valid envelope with every collector present, which is what makes parallel
@@ -60,6 +61,7 @@ error. STDOUT carries the JSON object and nothing else, ever.
 
 ```sh
 make build          # bin/perquisition, host platform
+make build-norpm    # same, without the rpm reader and its sqlite closure
 make release        # dist/perquisition-<version>-linux-{amd64,arm64} + SHA256SUMS
 make check          # gofmt + vet + tests: the gate before review
 make repro-check    # two builds must produce identical bytes
@@ -68,9 +70,11 @@ make repro-check    # two builds must produce identical bytes
 Requirements: Go ≥ 1.25 (`os.Root`), no cgo, no network at build time
 (`vendor/` is committed, builds use `-mod=vendor`).
 
-Measured stripped size at the skeleton stage: **3.6 MB** (`linux/amd64`),
-3.4 MB (`linux/arm64`). It will grow when `packages` pulls `go-rpmdb`; `-tags
-norpm` is the documented way back down.
+Measured stripped size with every collector linked: **11.0 MB**
+(`linux/amd64`, same on arm64), **7.5 MB** with `-tags norpm`, 9.8 MB on
+`linux/riscv64` (builds, untested). The binary is not where `go-rpmdb` costs:
+`vendor/` is 137 MB of source, 70 MB of it `modernc.org/libc` shims, and
+`-tags norpm` does not shrink that. See `DEPENDENCIES.md` §2.1.
 
 ## Layout
 

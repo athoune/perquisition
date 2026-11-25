@@ -2,8 +2,11 @@ perquisition — third-party notices
 ==================================
 
 The probe is distributed as a static binary. This file lists what is inside it
-and under which license. It is short on purpose: the dependency allowlist is
-`DEPENDENCIES.md` §2, and every entry there has to justify its existence.
+and under which license. The allowlist policy is `DEPENDENCIES.md` §2; each
+entry there has to justify its existence.
+
+Every module below is MIT or BSD-3-Clause. There is no Apache-2.0 obligation,
+no MPL-2.0 file-level copyleft, and no cgo.
 
 Shipped in the binary
 ---------------------
@@ -14,22 +17,38 @@ go.yaml.in/yaml/v3
   Copyright (c) 2006-2010 Kirill Simonov
   https://github.com/yaml/go-yaml
 
-  Used to parse the embedded keywords.yaml. It is the only module in the
-  skeleton build. The vendored LICENSE and NOTICE files are the authoritative
-  text.
-
-Planned, not yet linked
------------------------
+  Parses the embedded keywords.yaml. The vendored LICENSE and NOTICE files are
+  the authoritative text.
 
 github.com/anchore/go-rpmdb
   MIT License
+  Copyright (c) 2019 Teppei Fukuda
   Copyright (c) 2022 Anchore, Inc.
   https://github.com/anchore/go-rpmdb
 
-  Will be used by the `packages` collector to read sqlite3 / NDB / BDB rpm
-  databases. Its closure (glebarez/go-sqlite → modernc.org/sqlite and
-  modernc.org/libc) is BSD-3-Clause. `-tags norpm` produces a build without it;
-  this file must then be updated at release time.
+  Reads the rpm databases (sqlite3, NDB, BDB) for the `packages` collector.
+  `make build-norpm` (`-tags norpm`) produces a binary without it and without
+  the whole closure below; `make release` builds both.
+
+Its closure, linked for the sqlite3 backend
+-------------------------------------------
+
+github.com/glebarez/go-sqlite        BSD-3-Clause  database/sql driver, pure Go
+  modernc.org/sqlite                 BSD-3-Clause  the SQLite engine, transpiled
+  modernc.org/libc                   BSD-3-Clause  per-architecture syscall shims
+  modernc.org/memory                 BSD-3-Clause
+  modernc.org/mathutil               BSD-3-Clause
+  github.com/remyoudompheng/bigfft   BSD-3-Clause
+  golang.org/x/sys                   BSD-3-Clause
+  github.com/google/uuid             BSD-3-Clause
+  github.com/dustin/go-humanize      MIT
+  github.com/mattn/go-isatty         MIT
+  github.com/ncruces/go-strftime     MIT
+
+The per-module LICENSE files are committed under `vendor/`. Note the asymmetry
+worth knowing before shipping a copy of this repository: the binary grows 7.0 MB
+with rpm and 3.5 MB without, but `vendor/` carries 137 MB of source either way
+(`modernc.org/libc` is ~70 MB of generated shims).
 
 The Go standard library is covered by the Go project's BSD-3-Clause license and
 is not reproduced here.
