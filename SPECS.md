@@ -1,11 +1,15 @@
 # SPECS — perquisition
 
-Status: draft v0.3 (2026-11-25) — syft is out of v1; the probe collects a
-package inventory, the local phase builds the SBOM (see §6.10, §12).
-Changes from v0.2: syft removed, collector `sbom` → `packages`, `initrd`
-deferred to v2 (with its design kept in §12), `--collect-raw-pkgdb` added,
-read-only contract back to strict (no temp dir), riscv64 demoted to a cited
-candidate target, dependency allowlist down to two modules.
+Status: draft v0.4 (2026-11-25) — v1 scope is decided and the skeleton is
+implemented: engine, contracts and three collectors (`init`, `distribution`,
+`load`); the other ten are registered stubs.
+Changes from v0.3: the envelope is decided (structured `error`, `notes[]`,
+`audit.id`/`machine_id`/`boot_id`/`requested[]`, `cap_eff`), the os-release
+parser is in-tree rather than a module, and the parallel-work contract is
+written down in `AGENTS.md`.
+Earlier: syft removed, collector `sbom` → `packages`, `initrd` deferred to v2
+(design kept in §12), `--collect-raw-pkgdb` added, read-only contract strict
+(no temp dir), riscv64 demoted to a cited candidate target.
 
 `perquisition` audits a legacy server ("kitten", not "cattle") over SSH: a single
 static Go binary is pushed to the target, executed, and prints one JSON audit to
@@ -50,13 +54,23 @@ SBOM documents (SPDX/CycloneDX via syft) are produced and fed to Grype. Phase 3
 
 ```
 perquisition/
-  cmd/perquisition/main.go        # flags, wiring, exit codes
-  internal/engine/               # runner, envelope, exec helper, budgets
+  cmd/perquisition/main.go       # flags, exit codes, STDOUT discipline
+  internal/engine/               # collector contract, envelope, registry, runner, scheduler
+  internal/fsx/                  # audited root: chroot-style symlinks, bounded walks
+  internal/execx/                # exec helper: explicit PATH, allowed exit codes, no shell
+  internal/config/keywords.yaml  # tunable patterns, go:embed'd and hashed
+  internal/facts/                # cross-collector facts (init detection)
   internal/collect/<name>/       # one package per collector
+  internal/collect/all/          # the single list of collectors (blank imports)
   internal/pkgdb/                # package-DB parsers: dpkg, apk, pacman, rpm, ... (§6.10)
-  internal/config/keywords.yaml  # tunable patterns, go:embed'd (per TODO.md)
   SPECS.md
-  THIRD_PARTY_NOTICES            # go-rpmdb (MIT), modernc (BSD-3), yaml
+  THIRD_PARTY_NOTICES            # go-rpmdb (MIT), yaml (MIT)
+
+A collector registers itself from its own `init()`; `internal/collect/all` only
+blank-imports the packages. That is deliberate: with one package per collector
+and a single list written once, two collectors can be developed on two branches
+without touching a shared file — the property the skeleton exists to provide
+(see `AGENTS.md`).
 ```
 
 - **Build-time modules** (per `TODO.md`): collectors can be excluded with build
@@ -94,15 +108,25 @@ Exit codes: `0` = audit emitted (possibly partial), `1` = fatal (no JSON),
   "probe":   { "name": "perquisition", "version": "0.1.0", "commit": "…", "built_at": "…",
                "config_sha256": "…" },
   "audit":   {
+    "id": "5b0c…",                    // random UUID per run: identifies the audit, not the host
+    "mode": "live | offline",         // offline = --root
     "started_at": "…Z", "finished_at": "…Z", "duration_ms": 4210,
-    "hostname": "…", "kernel": "…", "arch": "amd64",
-    "privileges": { "uid": 0, "euid": 0, "is_root": true, "groups": ["…"] },
-    "sample_window_ms": 1000           // 0 if --sample 0
+    "hostname": "…", "machine_id": "…", "boot_id": "…",   // null when unavailable
+    "kernel": "…", "arch": "amd64",
+    "container": false, "init_system": "systemd",
+    "privileges": { "uid": 0, "euid": 0, "gid": 0, "egid": 0, "groups": [0],
+                    "is_root": true, "cap_eff": "000001ffffffffff",
+                    "cap_eff_names": ["CAP_CHOWN", "…"] },
+    "sample_window_ms": 1000,         // 0 if --sample 0
+    "peak_rss_bytes": 24117248,       // VmHWM; null where /proc has no answer
+    "root": null,                     // the audited directory in offline mode
+    "requested": ["…"], "implicit": ["init"], "excluded": ["…"]
   },
   "results": {
     "<collector>": {
       "status": "ok | partial | error | skipped",
-      "error": null,                   // machine-readable reason when not ok
+      "error": { "code": "…", "message": "…", "detail": { } },   // null when ok
+      "notes": [ { "message": "…", "path": "…" } ],
       "duration_ms": 12,
       "data": { }
     }
@@ -111,14 +135,29 @@ Exit codes: `0` = audit emitted (possibly partial), `1` = fatal (no JSON),
 ```
 
 - `schema_version` bumps: major = breaking field change, minor = additive.
-- Volatile fields (timestamps, PIDs) are excluded from golden tests.
+- `error` is **structured** (§13): a free-text string is not something Phase 2
+  can branch on. The `code` comes from a closed list (`internal/engine/status.go`):
+  `not_implemented`, `offline_mode`, `permission_denied`, `not_found`,
+  `timeout`, `exec_failed`, `parse_error`, `unsupported`, `no_data`,
+  `incomplete_data`, `budget_exceeded`, `internal_error`, `invalid_input`.
+  Adding one is a schema decision, not an implementation detail.
+- `notes[]` exists because "field `null` + note" needed somewhere to put the
+  note. Notes are human context; they carry no code.
+- `requested` / `implicit` / `excluded` make the selection auditable. `init` is
+  a prerequisite: it runs even under `--only`, and lands in `implicit` so a
+  collector missing from `results` is never confused with one never asked for.
+- `data` is `null` when a collector produced nothing (`skipped`, `error`). It is
+  never `{}`: an empty object reads as a successful empty answer.
+- Volatile fields (timestamps, `audit.id`, durations, PID lists) are excluded
+  from golden tests; everything else must be byte-identical between two runs on
+  the same input.
 - Sensitive output warning: the audit contains hostnames, users, ports,
   package versions — treat the file as confidential.
 
 CLI (kept minimal): `--version`, `--list-collectors`, `--only a,b`,
 `--skip x`, `--timeout DUR`, `--sample DUR`, `--root DIR`,
 `--packages=on|off` (sugar for `--skip packages`),
-`--collect-raw-pkgdb` (open question, §13), `--pretty`, `--verbose`.
+`--collect-raw-pkgdb` (opt-in, §6.10), `--pretty`, `--verbose`.
 
 Defaults: per-collector timeout 15 s, `--sample 1s`, `--packages=on`,
 `--root` unset (= live mode, the host itself), no global timeout (`--timeout`
@@ -233,9 +272,9 @@ collector; the systemd collector covers it.
 
 Fallback chain, first hit wins, record which source answered:
 
-1. `/etc/os-release` (freedesktop standard; may be a symlink to
-   `/usr/lib/os-release` — follow it), parsed with the in-tree
-   `github.com/acobaugh/osrelease` instead of a hand-rolled parser:
+1. `/etc/os-release` (freedesktop standard; may be an **absolute** symlink to
+   `/usr/lib/os-release`, which the root resolver re-anchors inside the audited
+   tree), parsed by the in-tree parser (~120 lines, no dependency):
    `ID`, `ID_LIKE`, `VERSION_ID`, `VERSION_CODENAME`, `PRETTY_NAME`,
    `VARIANT_ID`
 2. `/etc/lsb-release`
@@ -532,7 +571,7 @@ verify what it is.
   | Module | Why we cannot own it | License |
   |---|---|---|
   | `github.com/anchore/go-rpmdb` | rpmdb in sqlite3/NDB/BDB form is the one package format that is genuinely hard; everything else is text | MIT |
-  | `go.yaml.in/yaml/v3` | `keywords.yaml` is hand-edited; JSON cannot carry comments | MIT |
+  | `go.yaml.in/yaml/v3` | `keywords.yaml` is hand-edited; JSON cannot carry comments | MIT OR Apache-2.0 (we distribute under MIT) |
 
   Two entries. With `initrd` out of v1 (§12) the three compression modules went
   with it, and `/etc/os-release` parsing is ~120 lines in-tree rather than a
@@ -571,10 +610,12 @@ verify what it is.
   off — it just does not earn a CI slot yet. With syft gone the port is cheap:
   the only arch-sensitive dependency left is `modernc.org/libc` (per-arch
   shims, pulled in by go-rpmdb's sqlite backend). Verify with one cross-build
-  when the `packages` collector lands:
-  `GOOS=linux GOARCH=riscv64 CGO_ENABLED=0 go build ./...`. If it compiles,
-  document it in the README as "builds, untested"; if it does not, `-tags
-  norpm` is the documented answer. No entry in the release matrix until
+  when the `packages` collector lands — it is the one that pulls the sqlite
+  closure:
+  `GOOS=linux GOARCH=riscv64 CGO_ENABLED=0 go build ./...`. The skeleton
+  already builds there today (4.9 MB stripped, no sqlite yet); keep it in the
+  README as "builds, untested" if it still compiles, and `-tags norpm` is the
+  documented answer if it stops. No entry in the release matrix until
   somebody actually runs it on hardware.
 - Build tags: none required in v1. `-tags norpm` (§2) is the only candidate;
   the `containers_image_openpgp` / `exclude_graphdriver_btrfs` tags of the
@@ -787,29 +828,31 @@ version table; that logic lives in the tool, not in the probe.
   dropping syft removed the only justification for the modules it needed. Its
   design is kept in §12 so the work is not thrown away.
 
+Decided while implementing the skeleton, because they define the envelope that
+Phase 2 is built on (the four former open questions 5–8):
+
+- **`error` is structured**: `{code, message, detail}` with a closed code list.
+  Free text is not something the local phase can branch on, and §7 already
+  promised a machine-readable reason.
+- **`notes[]` per collector**, because "field `null` + note" (§6.5, §6.6) had
+  nowhere to put the note. Notes are human context and carry no code.
+- **Envelope identity**: `audit.id` (random per run), `machine_id`, `boot_id`,
+  and `requested[]` / `implicit[]` / `excluded[]` so a collector absent from
+  `results` is never confused with one never asked for. `init` is a
+  prerequisite and therefore always lands in `implicit` under `--only`.
+- **`privileges.cap_eff`** plus decoded names: in a container `uid == 0` is not
+  the answer, and the `network` collector's foreign-PID mapping depends on
+  `CAP_SYS_PTRACE`, not on being root.
+
 ### Still open
 
 1. Binary name `perquisition` confirmed? (repo name, French for inquest)
 2. License for the project itself (MIT or Apache-2.0?). The dependency set is
-   now MIT/BSD-3 only, so neither choice is constrained from outside — pick on
+   now MIT only, so neither choice is constrained from outside — pick on
    patent-grant vs simplicity grounds.
-3. Default sample window 1 s acceptable for a 1 s audit overhead? (And: is the
-   `load` sample taken alone, before the other collectors, to avoid measuring
-   the probe itself — §6.5?)
+3. Default sample window 1 s acceptable for a 1 s audit overhead?
 4. Should `--pretty` be the default when STDOUT is a TTY (it never is over
    SSH — probably not worth it)?
-5. Error reporting: `"error": "string"` in the envelope is free text, which is
-   not the "machine-readable reason" of §7. Adopt
-   `error: {code, message, detail}` with a closed list of codes?
-6. Per-collector `notes[]`: §6.5 and §6.6 both say "field `null` + note" and
-   the envelope has nowhere to put a note.
-7. Envelope identity: add `audit.id`, `/etc/machine-id` and `boot_id` so the
-   local analysis can correlate successive audits of the same host?
-   `requested[]`/`excluded[]` so an absent collector is distinguishable from a
-   collector that was never asked for?
-8. `privileges`: root is not root in a container. Report `CapEff` decoded from
-   `/proc/self/status` (the network collector's foreign-pid mapping depends on
-   `CAP_SYS_PTRACE`, not on `uid == 0`)?
 
 ### Collector findings still to arbitrate
 
@@ -826,22 +869,23 @@ correctness gap in a v1 collector, not a feature.
    active trigger.
 3. **`journalctl` without `-b`** mixes boots: the reported "cause" may be three
    weeks old. Add `-b` (or `--since` = boot) to §6.1.5.
-4. **Exec exit codes.** §4's "non-zero → `partial`" is wrong for well-known
-   cases: `systemctl is-active` returns 3 for "inactive",
-   `systemctl is-enabled` returns 1 for "disabled". The exec helper needs a
-   per-command allowlist of expected codes.
-5. **`exec.LookPath` cannot take a PATH argument.** It reads `os.Getenv("PATH")`:
-   §1.1/§4 must either implement `lookPathIn(dirs, name)` or state that the
-   child `Env` carries the restricted PATH and the absolute path is resolved
-   manually.
+4. ~~**Exec exit codes.**~~ **Resolved in the skeleton**: `execx.Opts.AllowExit`
+   is a per-call allowlist, so `systemctl is-active` returning 3 is an answer,
+   not a failure.
+5. ~~**`exec.LookPath` cannot take a PATH argument.**~~ **Resolved in the
+   skeleton**: `execx.LookPathIn(dirs, name)` resolves against the explicit,
+   configured PATH and never reads `os.Getenv("PATH")`.
 6. **`sudo` misses alias indirection.** `Cmnd_Alias DEV = /bin/su, /usr/bin/vim`
    + `alice ALL=(ALL) NOPASSWD: DEV` is equivalent to root and invisible to the
    current rule. Either expand `Cmnd_Alias`/`User_Alias`, or publish
    `unresolved_aliases` so the blind spot is explicit.
-7. **`load` measures the probe itself.** The `--sample` window currently
-   overlaps the other collectors. Sample before fan-out, or report the probe's
-   own CPU time consumed during the window.
-8. **Container detection is a 2016 heuristic.** `/.dockerenv` plus
-   `/proc/1/cgroup` (useless under cgroup v2, where it is `0::/`) missing
-   `/run/systemd/container`, `/proc/1/sched` and overlay mounts: `is_container`
-   will read `false` on modern Kubernetes.
+7. ~~**`load` measures the probe itself.**~~ **Resolved in the skeleton**:
+   `Meta.Exclusive` gives the collector a wave of its own before the fan-out,
+   so the window measures the host and not the audit. The scheduling mechanism
+   is generic; `load` is currently its only user.
+8. **Container detection is a 2016 heuristic.** The skeleton already reads
+   `/.dockerenv`, `/run/.containerenv`, `/run/systemd/container`,
+   `/proc/1/cgroup` (including cgroup v2 spellings), `/proc/1/sched` (the
+   initial-namespace PID, which survives cgroup v2) and overlay mounts — but
+   the verdict and its weights still need calibration on real Kubernetes hosts
+   before `is_container` is trusted.

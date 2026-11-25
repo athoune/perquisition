@@ -1,0 +1,91 @@
+# perquisition
+
+Audits a legacy Linux server ("kitten", not "cattle") over SSH: one static Go
+binary, pushed, executed, and one JSON audit printed on STDOUT. No agent, no
+installation, no prerequisites on the target.
+
+Phase 1 is **collection only — facts, not standards**. Local analysis (Python +
+SQLite) and the MCP server are later phases. The full design lives in
+[`SPECS.md`](SPECS.md); dependency policy in [`DEPENDENCIES.md`](DEPENDENCIES.md).
+
+## Status
+
+This repository is the **skeleton**: the engine, the contracts and the
+collector layout are in place, and three collectors are implemented.
+
+| Collector | State | Notes |
+|---|---|---|
+| `init` | implemented | PID 1, init system, container signals; publishes shared facts |
+| `distribution` | implemented | os-release parsing, in-tree, absolute-symlink aware |
+| `load` | implemented | uptime, loadavg, PSI, per-window CPU/steal |
+| `systemd`, `openrc`, `cpu`, `apparmor`, `selinux`, `kernelmodules`, `network`, `packages`, `sudo`, `ansible` | **stub** | registered, report `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
+
+`make stubs` lists what is left. The binary already produces a complete,
+schema-valid envelope with every collector present, which is what makes parallel
+work possible: a branch that implements one collector never changes the shape of
+the output.
+
+## Usage
+
+```sh
+scp perquisition host:~/bin/              # not /tmp: often mounted noexec
+ssh host '~/bin/perquisition --pretty' > audit-$(date +%F).json
+```
+
+```
+--version              print version and exit
+--list-collectors      show collectors, their state and their --root behaviour
+--only a,b             run only these collectors (prerequisites always run)
+--skip x               skip these collectors
+--packages on|off      sugar for --skip packages
+--collect-raw-pkgdb    embed raw text package databases (base64), off by default
+--root DIR             audit a mounted image or a container MergedDir (offline)
+--sample DUR           measurement window for sampled collectors (default 1s, 0 disables)
+--timeout DUR          overall watchdog; unfinished collectors report a timeout
+--pretty               indent the JSON
+--verbose              collector timings on STDERR
+```
+
+Exit codes: `0` audit emitted (possibly partial), `1` fatal (no JSON), `2` usage
+error. STDOUT carries the JSON object and nothing else, ever.
+
+## Build
+
+```sh
+make build          # bin/perquisition, host platform
+make release        # dist/perquisition-<version>-linux-{amd64,arm64} + SHA256SUMS
+make check          # gofmt + vet + tests: the gate before review
+make repro-check    # two builds must produce identical bytes
+```
+
+Requirements: Go ≥ 1.25 (`os.Root`), no cgo, no network at build time
+(`vendor/` is committed, builds use `-mod=vendor`).
+
+Measured stripped size at the skeleton stage: **3.6 MB** (`linux/amd64`),
+3.4 MB (`linux/arm64`). It will grow when `packages` pulls `go-rpmdb`; `-tags
+norpm` is the documented way back down.
+
+## Layout
+
+```
+cmd/perquisition/          flags, exit codes, STDOUT discipline
+internal/engine/           envelope, Result contract, registry, runner, scheduler
+internal/fsx/              audited root: chroot-style symlink resolution, bounded walks
+internal/execx/            exec helper: explicit PATH, allowed exit codes, no shell
+internal/config/           keywords.yaml, embedded and hashed into every audit
+internal/facts/            cross-collector facts (init detection)
+internal/collect/<name>/   one package per collector — the unit of parallel work
+internal/collect/all/      the single list of collectors (blank imports)
+internal/pkgdb/            package-database parsers, owned by `packages`
+```
+
+## Working in parallel
+
+Read [`AGENTS.md`](AGENTS.md) before touching a collector. Short version: one
+agent, one collector package, one branch. Agents never edit shared files, so
+merges stay boring.
+
+## License
+
+Not decided yet — see `SPECS.md` §13, open question 2 (MIT vs Apache-2.0). The
+dependency closure is MIT only, so neither choice is constrained from outside.

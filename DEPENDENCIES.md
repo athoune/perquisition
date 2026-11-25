@@ -68,11 +68,16 @@ Risk to watch: `modernc.org/libc` is generated per architecture. That is why
 `linux/riscv64` is a *candidate* target and not a shipped one — one
 `GOOS=linux GOARCH=riscv64 go build ./...` answers it.
 
-### 2.2 `go.yaml.in/yaml/v3` — MIT
+### 2.2 `go.yaml.in/yaml/v3` — MIT OR Apache-2.0 (dual; we distribute under MIT)
 
 `keywords.yaml` is hand-edited by an auditor: it needs comments, and JSON has
-none. Two megabytes buys a file that documents itself. Decided 2026-11-25 — the
-JSON alternative (zero dependencies) was rejected on those grounds.
+none. About 400 KB of vendored source buys a file that documents itself.
+Decided 2026-11-25 — the JSON alternative (zero dependencies) was rejected on
+those grounds.
+
+The module is dual-licensed; we rely on the MIT branch, so the binary's
+effective notice stays MIT. `THIRD_PARTY_NOTICES` states both, because a scanner
+reading the upstream LICENSE will see both.
 
 ## 3. Owned in-tree (deliberately not a dependency)
 

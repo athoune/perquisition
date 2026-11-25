@@ -1,0 +1,130 @@
+# perquisition — tunable detection constants.
+#
+# This file is embedded in the binary and hashed into every audit as
+# probe.config_sha256. Editing it changes results at a constant binary version,
+# so a config change is a reviewed change: keep the comments honest.
+#
+# Paths are absolute paths *inside the audited root*. In --root mode they are
+# resolved against the mounted image, never against the operator's machine.
+
+version: 1
+
+exec:
+  # The only PATH used to resolve helper binaries. It is never inherited from
+  # the audited host: a compromised PATH would decide which binary we run.
+  path:
+    - /usr/local/sbin
+    - /usr/local/bin
+    - /usr/sbin
+    - /usr/bin
+    - /sbin
+    - /bin
+  timeout: 15s
+
+collector:
+  # Per-collector deadline. A collector that overruns is reported as `error`
+  # with code `timeout`; it never blocks the rest of the audit.
+  timeout: 15s
+
+walk:
+  # Absolute paths no collector descends into when walking from "/". Order
+  # matters only for readability.
+  skip:
+    - /proc
+    - /sys
+    - /dev
+    - /run
+
+systemd:
+  unit_dirs:
+    - /etc/systemd/system
+    - /run/systemd/system
+    - /lib/systemd/system
+    - /usr/lib/systemd/system
+  journal_lines: 40
+  service_command: systemctl
+
+network:
+  # Fallback name guess when /etc/services does not answer. Kept short on
+  # purpose: a long table is a stale table, and the local phase has a real one.
+  well_known_ports:
+    22: ssh
+    25: smtp
+    53: domain
+    80: http
+    111: rpcbind
+    143: imap
+    389: ldap
+    443: https
+    445: microsoft-ds
+    465: smtps
+    587: submission
+    636: ldaps
+    993: imaps
+    995: pop3s
+    1433: ms-sql-s
+    1521: oracle
+    2049: nfs
+    2375: docker
+    2376: docker-tls
+    3128: squid
+    3306: mysql
+    3389: rdp
+    5432: postgresql
+    5601: kibana
+    5672: amqp
+    6379: redis
+    8080: http-alt
+    8443: https-alt
+    9200: elasticsearch
+    9300: elasticsearch-transport
+    11211: memcached
+    27017: mongodb
+  # The socket→process mapping scans /proc/<pid>/fd; 5 s is generous on a
+  # legacy host with a few hundred processes (SPECS.md §6.9).
+  proc_scan_timeout: 5s
+  services_file: /etc/services
+
+sudo:
+  paths:
+    - /etc/sudoers
+    - /etc/sudoers.d
+  # Matched case-insensitively inside a Defaults line. `!authenticate` is the
+  # older spelling of NOPASSWD and has the same effect: root, without a password.
+  defaults_keywords:
+    - "!authenticate"
+
+ansible:
+  markers:
+    - "This file is managed by Ansible"
+    - "Ansible managed"
+    - ansible_managed
+  scan:
+    roots:
+      - /etc
+    skip_dirs:
+      - /etc/ssl
+      - /etc/pki
+      - /etc/alternatives
+      - /etc/terminfo
+      - /etc/zoneinfo
+      - /etc/fonts
+    max_depth: 6
+    max_files: 10000
+    max_file_size: 1048576
+    max_matches: 100
+  # Checked by direct stat, never walked: walking /home on a legacy host is a
+  # full-disk scan wearing a hat.
+  dirs:
+    - /root/.ansible
+    - /home
+
+packages:
+  docker_sockets:
+    - /var/run/docker.sock
+    - /run/docker.sock
+  raw_db:
+    # --collect-raw-pkgdb budgets (SPECS.md §6.10). Over budget means omitted
+    # and reported in raw_dbs_skipped, never silently dropped.
+    max_file_bytes: 8388608
+    max_total_bytes: 33554432

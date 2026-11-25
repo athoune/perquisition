@@ -1,1 +1,5 @@
 session-*.md
+
+/bin/
+/dist/
+/coverage.out

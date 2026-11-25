@@ -1,0 +1,35 @@
+perquisition — third-party notices
+==================================
+
+The probe is distributed as a static binary. This file lists what is inside it
+and under which license. It is short on purpose: the dependency allowlist is
+`DEPENDENCIES.md` §2, and every entry there has to justify its existence.
+
+Shipped in the binary
+---------------------
+
+go.yaml.in/yaml/v3
+  Dual-licensed MIT OR Apache-2.0; perquisition relies on the MIT branch.
+  Copyright (c) 2011-2019 Canonical Ltd
+  Copyright (c) 2006-2010 Kirill Simonov
+  https://github.com/yaml/go-yaml
+
+  Used to parse the embedded keywords.yaml. It is the only module in the
+  skeleton build. The vendored LICENSE and NOTICE files are the authoritative
+  text.
+
+Planned, not yet linked
+-----------------------
+
+github.com/anchore/go-rpmdb
+  MIT License
+  Copyright (c) 2022 Anchore, Inc.
+  https://github.com/anchore/go-rpmdb
+
+  Will be used by the `packages` collector to read sqlite3 / NDB / BDB rpm
+  databases. Its closure (glebarez/go-sqlite → modernc.org/sqlite and
+  modernc.org/libc) is BSD-3-Clause. `-tags norpm` produces a build without it;
+  this file must then be updated at release time.
+
+The Go standard library is covered by the Go project's BSD-3-Clause license and
+is not reproduced here.

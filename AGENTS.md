@@ -1,0 +1,186 @@
+# Working on perquisition
+
+`SPECS.md` is the truth about *what* the probe collects. This file is the truth
+about *how* to change it without stepping on another agent.
+
+The repository is built so that N agents can implement N collectors at the same
+time, each in its own worktree, with merges that are boring.
+
+## The one rule
+
+**One agent, one collector package, one branch.** You own
+`internal/collect/<name>/` and, if you need fixtures large enough to commit,
+`testdata/roots/<name>/`. You do not edit any other file.
+
+That is not a style preference: a shared file edited by twelve branches is a
+twelve-way conflict at merge time. The skeleton was written to keep the number of
+shared files at zero for collector work.
+
+## Ownership
+
+| Path | Owner | You may touch it? |
+|---|---|---|
+| `internal/collect/<your-name>/` | you | yes, entirely |
+| `testdata/roots/<your-name>/` | you | yes |
+| `internal/engine/` | platform | no — see *If you need the engine changed* |
+| `internal/fsx/`, `internal/execx/` | platform | no |
+| `internal/facts/` | platform | no |
+| `internal/config/keywords.yaml` | shared | only to add a tunable your collector needs; say so in the commit message |
+| `internal/collect/all/all.go` | shared | no (your collector is already listed) |
+| `cmd/`, `Makefile`, `go.mod`, `go.sum`, `vendor/` | shared | no, except adding a dependency (see below) |
+| `SPECS.md`, `README.md`, `DEPENDENCIES.md` | shared | no; report a spec problem in your PR description |
+
+## Workflow
+
+```sh
+git worktree add ../pq-systemd -b collect/systemd
+cd ../pq-systemd
+make check                       # gofmt + vet + tests, must be green before and after
+# ... implement, test, repeat ...
+go test ./internal/collect/all/  # the conformance suite: every collector, empty root
+```
+
+Branch names: `collect/<name>`, `engine/<topic>`, `docs/<topic>`.
+
+Commit granularity: one collector is one commit unless the work is genuinely
+separable. Author line:
+
+```
+git commit --author="OpenCode <model name> <opencode@garambrogne.net>"
+```
+
+Never push. Publishing is the maintainer's decision.
+
+## The collector contract
+
+A collector is one package, one file for the meta and the entry point, tests next
+to it:
+
+```go
+type collector struct{}
+
+func init() { engine.Register(&collector{}) }
+
+func (c *collector) Meta() engine.Meta { ... }
+
+func (c *collector) Collect(ctx *engine.Context) *engine.Result { ... }
+```
+
+### Meta, field by field
+
+| Field | Meaning |
+|---|---|
+| `Name` | stable id: the `results` key, the `--only` value. Never changes once shipped. |
+| `Summary` | one line for `--list-collectors`. Required. |
+| `RuntimeOnly` | `true` means the engine skips it in `--root` mode with `offline_mode`. Only for collectors that cannot answer offline at all (`load`, `cpu`, `network`, `kernelmodules`). |
+| `Privileged` | `true` when the *full* answer needs root. The collector still runs unprivileged and degrades to `partial` or `skipped` with a code. |
+| `Prerequisite` | `true` runs it even when `--only` excludes it. Only `init` qualifies. |
+| `Exclusive` | runs alone, in its own wave, before the fan-out. Only sampled collectors (`load`). |
+| `Priority` | scheduling order; equal priority = concurrent wave. `0` init, `1` exclusive samplers, `10` cheap identity, `50` normal, `90` heavy (`packages`). |
+| `Stub` | `true` while `Collect` only returns `NotImplemented`. Delete it when you implement the collector — the conformance suite fails if it disagrees with reality. |
+
+### Context
+
+`engine.Context` is the whole API surface, and it has **no writer**:
+
+- `ctx.Root` — every read goes through it (`ReadFile`, `ReadFileLimited`,
+  `ReadDir`, `Stat`, `Lstat`, `Readlink`, `Exists`, `fsx.Walk`). Never
+  `os.ReadFile` on an absolute path: that would audit the operator's machine in
+  `--root` mode. Absolute, slash-separated paths only; absolute symlinks are
+  resolved with chroot semantics.
+- `ctx.Exec` — the only way to run a helper binary. `Offline` mode refuses.
+- `ctx.Config` — the parsed `keywords.yaml`.
+- `ctx.Sample` — the measurement window (`--sample`); `0` means disabled.
+- `ctx.Log` — `slog` to STDERR. Never log to STDOUT.
+- `ctx.Facts` — facts from `init` (`InitSystem()`, `Container()`).
+- `ctx.Offline` — `true` in `--root` mode. A hybrid collector (config + runtime)
+  checks this and degrades with a note.
+- `ctx.RawPkgDB` — `--collect-raw-pkgdb`, only `packages` reads it.
+
+### Result
+
+Use the builders; they enforce the invariants:
+
+```go
+engine.OK(data)
+engine.Partial(engine.CodeIncomplete, "journal unreadable without root", data)
+engine.Skipped(engine.CodeNotFound, "no package database on this host")
+engine.Failed(engine.CodeParseFailed, "truncated dpkg status", err)
+engine.NotImplemented("systemd")            // stubs only
+res.WithNote("PSI unavailable before kernel 4.20")
+```
+
+Invariants, enforced by `Result.Validate()` at runtime and in tests:
+
+- `ok` carries no error;
+- `skipped` and `error` carry an error or at least a note;
+- the error code comes from the closed list in `internal/engine/status.go`.
+
+Pick the code for its meaning, not for convenience: `no_data` (nothing here),
+`not_found` (this artifact does not exist), `permission_denied`,
+`incomplete_data` (partial result), `budget_exceeded`, `offline_mode`,
+`unsupported`, `parse_error`, `timeout`, `exec_failed`, `internal_error`.
+Phase 2 branches on these strings, so adding one is a schema decision.
+
+## Hard rules
+
+1. **Read-only.** No writes, anywhere, ever. No temp file, no lock, no state
+   (§1.2). A collector that needs scratch space is a design bug.
+2. **No network.** The probe opens no outbound connection. A test installs a
+   panicking `DialContext`; do not break it.
+3. **No shell.** `ctx.Exec` takes argv, never a string to be parsed.
+4. **Bounded work.** Every walk and every read has an explicit budget. Use
+   `ReadFileLimited` and `fsx.Walk` with `MaxFiles`; an unbounded walk is a
+   full-disk scan (§1.4).
+5. **Deterministic output.** Sort every array. Iterate maps only through sorted
+   keys. Never print durations, PIDs or absolute host paths that vary per run
+   inside `data`.
+6. **No new dependency.** The allowlist in `DEPENDENCIES.md` has two entries.
+   The only collector expected to add one is `packages` (`anchore/go-rpmdb`,
+   MIT, behind `-tags norpm`). Anything else: justify it in
+   `DEPENDENCIES.md` first, and say so in the commit message.
+7. **Facts are not guesses.** "unknown" is a valid answer; a wrong positive
+   sends someone to a server at 3 a.m.
+8. **Do not read or commit `session-*.md`.** They are private transcripts and
+   gitignored.
+
+## Definition of done
+
+A collector is done when:
+
+- [ ] it implements its section of `SPECS.md` and nothing more;
+- [ ] `make check` passes;
+- [ ] `go test ./internal/collect/all/` passes (conformance: no nil result, no
+      panic, valid status, JSON-marshalable);
+- [ ] unit tests cover the normal case **and** the degraded case (non-root,
+      missing file, truncated input), through `enginetest.Run`;
+- [ ] `Meta.Stub` is gone;
+- [ ] every array in `data` is sorted;
+- [ ] the collector never reads outside `ctx.Root` and never calls `os/exec`
+      directly;
+- [ ] `--list-collectors` still prints it as `ready`;
+- [ ] `git diff --stat` shows only your package (plus `keywords.yaml` if you
+      added a tunable).
+
+## If you need the engine changed
+
+Do not edit `internal/engine/` inside a collector branch: the conflict is
+guaranteed. Instead:
+
+1. open a small branch `engine/<topic>` from `main`, containing the change and
+   its tests;
+2. keep it minimal and behaviour-preserving for the other collectors;
+3. rebase your collector branch on it.
+
+If the change is not obviously safe for everyone (a new `Meta` field, a new
+`Context` method, a new error code), say so explicitly in the description: those
+are shared contracts, and everyone pays for them.
+
+## Current state
+
+| Collector | State |
+|---|---|
+| `init`, `distribution`, `load` | implemented — read them before writing a new one |
+| the other ten | stubs |
+
+`make stubs` prints the remaining ones, with their file paths.
