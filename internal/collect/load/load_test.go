@@ -1,6 +1,7 @@
 package load
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +137,95 @@ func TestSampleWindowIsBoundedByTheDeadline(t *testing.T) {
 	}
 	if !hasNote(res, "interrupted") {
 		t.Errorf("missing interruption note: %v", res.Notes)
+	}
+}
+
+// A PSI value we cannot parse is unknown, not 0: 0.0 would read as "no
+// pressure". And when the file exists, claiming "kernel < 4.20" invents a
+// cause instead of reporting the one we observed (SPECS.md §1.3).
+func TestMalformedPressureValueIsNotZero(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/stat":         statWithSteal,
+		"/proc/loadavg":      "0.10 0.10 0.10 1/100 999\n",
+		"/proc/pressure/cpu": "some avg10=banana avg60=0.50 avg300=0.10 total=1\n",
+	})
+	c := enginetest.Lookup(t, "load")
+	res := enginetest.Run(t, c, dir, enginetest.Options{Sample: 0})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("PSI is optional: status = %s (%v)", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.Pressure != nil && out.Pressure.CPU != nil {
+		t.Fatalf("an unparsable PSI file must stay null, got %+v", out.Pressure.CPU)
+	}
+	if !hasNote(res, "PSI files present but unusable: cpu") {
+		t.Errorf("the unusable file must be named: %v", res.Notes)
+	}
+	if hasNote(res, "kernel < 4.20") {
+		t.Errorf("the file exists: do not invent an old-kernel cause: %v", res.Notes)
+	}
+}
+
+// Our own budget cut /proc/stat. The fragment left behind starts with "cpu"
+// like any per-CPU line: counting it would invent a processor, and the real
+// count is a lower bound that must say so.
+func TestTruncatedStatReportsALowerBound(t *testing.T) {
+	stat := "cpu  300 0 150 2400 60 15 15 60 0 0\n" +
+		"cpu0 100 0 50 800 20 5 5 20 0 0\n" +
+		"cpu1 100 0 50 800 20 5 5 20 0 0\n" +
+		"cpu2 100 0 50 800 20 5 5 20 0 0\n" +
+		"intr 1\n"
+	old := maxStatBytes
+	maxStatBytes = int64(strings.Index(stat, "cpu2") + len("cpu2 100 0 50"))
+	t.Cleanup(func() { maxStatBytes = old })
+
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/stat":    stat,
+		"/proc/loadavg": "0.10 0.10 0.10 1/100 999\n",
+	})
+	c := enginetest.Lookup(t, "load")
+	res := enginetest.Run(t, c, dir, enginetest.Options{Sample: 0})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("the since-boot numbers are intact: status = %s (%v)", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.Stat == nil {
+		t.Fatal("the aggregate line came first: stat must be reported")
+	}
+	if out.Stat.CPUs != 2 {
+		t.Errorf("cpus = %d, want 2 (cpu0, cpu1; the cut fragment is not a processor)", out.Stat.CPUs)
+	}
+	if !hasNote(res, "lower bound") {
+		t.Errorf("the truncated count must say it is a lower bound: %v", res.Notes)
+	}
+}
+
+// NaN and Inf are not measurements, and encoding/json refuses them: one
+// hostile file must produce null fields, not a fatal marshal error that costs
+// the whole audit (SPECS.md §1.3).
+func TestNonFiniteValuesAreNullAndMarshallable(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/stat":    statWithSteal,
+		"/proc/loadavg": "NaN 1.00 2.00 1/100 999\n",
+		"/proc/uptime":  "Inf 0.00\n",
+	})
+	c := enginetest.Lookup(t, "load")
+	res := enginetest.Run(t, c, dir, enginetest.Options{Sample: 0})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.LoadAvg != nil {
+		t.Errorf("loadavg = %+v, want null", out.LoadAvg)
+	}
+	if out.UptimeSeconds != nil {
+		t.Errorf("uptime = %v, want null", out.UptimeSeconds)
+	}
+	if _, err := json.Marshal(out); err != nil {
+		t.Fatalf("the envelope must stay marshallable: %v", err)
+	}
+	if !hasNote(res, "load averages unknown") || !hasNote(res, "uptime unknown") {
+		t.Errorf("silent gaps must be explained: %v", res.Notes)
 	}
 }
 

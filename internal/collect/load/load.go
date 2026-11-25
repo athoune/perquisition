@@ -11,12 +11,19 @@ package load
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/athoune/perquisition/internal/engine"
 )
+
+// maxStatBytes bounds the /proc/stat read. It is a var, like the other
+// collector budgets, so a test can exercise the cap without a 1 MiB fixture.
+var maxStatBytes int64 = 1 << 20
 
 type collector struct{}
 
@@ -100,24 +107,51 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	if v, ok := readFloat(ctx, "/proc/uptime", 0); ok {
 		out.UptimeSeconds = &v
 		reads++
+	} else {
+		notes = append(notes, "/proc/uptime is missing or unreadable: uptime unknown")
 	}
 	if v, ok := readLoadAvg(ctx); ok {
 		out.LoadAvg = v
 		reads++
-	}
-	if p, missing := readPressure(ctx); p != nil {
-		out.Pressure = p
-		if len(missing) > 0 {
-			notes = append(notes, "pressure unavailable for: "+strings.Join(missing, ", "))
-		}
 	} else {
+		notes = append(notes, "/proc/loadavg is missing or unreadable: load averages unknown")
+	}
+
+	p, absent, unusable := readPressure(ctx)
+	switch {
+	case p != nil:
+		out.Pressure = p
+		if len(absent) > 0 {
+			notes = append(notes, "pressure unavailable for: "+strings.Join(absent, ", "))
+		}
+		if len(unusable) > 0 {
+			notes = append(notes, "pressure files present but unusable: "+strings.Join(unusable, ", "))
+		}
+	case len(unusable) > 0:
+		// Files that exist but do not parse mean the kernel has PSI: guessing
+		// "kernel < 4.20" here would invent a cause (SPECS.md §1.3).
+		notes = append(notes, "PSI files present but unusable: "+strings.Join(unusable, ", "))
+		if len(absent) > 0 {
+			notes = append(notes, "pressure unavailable for: "+strings.Join(absent, ", "))
+		}
+	default:
 		notes = append(notes, "PSI unavailable (kernel < 4.20 or CONFIG_PSI disabled)")
 	}
 
-	first, cpus, err := readStat(ctx)
+	first, cpus, truncated, err := readStat(ctx)
 	if err == nil {
 		reads++
 		out.Stat = &statData{CPUs: cpus}
+		if truncated {
+			// A documented bound, like the 4 KB parameter cap of §6.8: the
+			// percentages are complete (the aggregate line comes first), only
+			// the CPU count is a lower bound, so this is a note, not a status.
+			notes = append(notes, fmt.Sprintf(
+				"/proc/stat was cut at the %d-byte read budget: the CPU count is a lower bound",
+				maxStatBytes))
+		}
+	} else {
+		notes = append(notes, "/proc/stat is unreadable: "+err.Error())
 	}
 
 	if out.Stat != nil {
@@ -129,7 +163,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 			timer := time.NewTimer(ctx.Sample)
 			select {
 			case <-timer.C:
-				if second, _, err := readStat(ctx); err == nil {
+				if second, _, _, err := readStat(ctx); err == nil {
 					out.Stat.Window = second.delta(first).percentages(&notes, false)
 				} else {
 					notes = append(notes, "second /proc/stat read failed: "+err.Error())
@@ -165,11 +199,25 @@ func readFloat(ctx *engine.Context, path string, index int) (float64, bool) {
 	if index >= len(fields) {
 		return 0, false
 	}
-	v, err := strconv.ParseFloat(fields[index], 64)
+	v, err := parseFiniteFloat(fields[index])
 	if err != nil {
 		return 0, false
 	}
 	return v, true
+}
+
+// parseFiniteFloat rejects NaN and ±Inf. They are not measurements, and
+// encoding/json refuses them: one hostile file would otherwise turn into a
+// fatal audit instead of a null field (SPECS.md §1.3).
+func parseFiniteFloat(s string) (float64, error) {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, errors.New("not a finite number")
+	}
+	return v, nil
 }
 
 func readLoadAvg(ctx *engine.Context) (*loadAvg, bool) {
@@ -183,7 +231,7 @@ func readLoadAvg(ctx *engine.Context) (*loadAvg, bool) {
 	}
 	values := make([]float64, 3)
 	for i := 0; i < 3; i++ {
-		v, err := strconv.ParseFloat(fields[i], 64)
+		v, err := parseFiniteFloat(fields[i])
 		if err != nil {
 			return nil, false
 		}
@@ -192,38 +240,47 @@ func readLoadAvg(ctx *engine.Context) (*loadAvg, bool) {
 	return &loadAvg{One: values[0], Five: values[1], Fifteen: values[2]}, true
 }
 
-func readPressure(ctx *engine.Context) (*pressure, []string) {
-	p := &pressure{}
-	var missing []string
+// readPressure reads the three PSI files. Absent and unusable are kept apart:
+// "the kernel has no PSI" and "the file is not what we expect" are different
+// facts, and only the first one justifies guessing a kernel version.
+func readPressure(ctx *engine.Context) (p *pressure, absent, unusable []string) {
+	p = &pressure{}
 	found := false
-
-	// Explicit rather than a map loop: the map iteration order would make the
-	// "missing" list non-deterministic.
-	if v := readPSIFile(ctx, "/proc/pressure/cpu"); v != nil {
-		p.CPU, found = v, true
-	} else {
-		missing = append(missing, "cpu")
-	}
-	if v := readPSIFile(ctx, "/proc/pressure/io"); v != nil {
-		p.IO, found = v, true
-	} else {
-		missing = append(missing, "io")
-	}
-	if v := readPSIFile(ctx, "/proc/pressure/memory"); v != nil {
-		p.Memory, found = v, true
-	} else {
-		missing = append(missing, "memory")
+	// Explicit rather than a map loop: map iteration order would make the
+	// two lists non-deterministic.
+	for _, f := range []struct {
+		name string
+		path string
+		dst  **psi
+	}{
+		{"cpu", "/proc/pressure/cpu", &p.CPU},
+		{"io", "/proc/pressure/io", &p.IO},
+		{"memory", "/proc/pressure/memory", &p.Memory},
+	} {
+		v, present := readPSIFile(ctx, f.path)
+		switch {
+		case v != nil:
+			*f.dst, found = v, true
+		case present:
+			unusable = append(unusable, f.name)
+		default:
+			absent = append(absent, f.name)
+		}
 	}
 	if !found {
-		return nil, missing
+		return nil, absent, unusable
 	}
-	return p, missing
+	return p, absent, unusable
 }
 
-func readPSIFile(ctx *engine.Context, path string) *psi {
+// readPSIFile parses one /proc/pressure file. present distinguishes "no such
+// file" (old kernel) from "the file is there but says nothing we can use".
+// A malformed line is dropped whole: a value we could not parse is unknown,
+// and 0.0 would read as "no pressure" (SPECS.md §1.3).
+func readPSIFile(ctx *engine.Context, path string) (p *psi, present bool) {
 	b, _, err := ctx.Root.ReadFileLimited(path, 16<<10)
 	if err != nil {
-		return nil
+		return nil, !errors.Is(err, fs.ErrNotExist)
 	}
 	out := &psi{}
 	for _, line := range strings.Split(string(b), "\n") {
@@ -231,36 +288,51 @@ func readPSIFile(ctx *engine.Context, path string) *psi {
 		if len(fields) < 2 {
 			continue
 		}
-		line := &psiLine{}
-		for _, f := range fields[1:] {
-			key, value, ok := strings.Cut(f, "=")
-			if !ok {
-				continue
-			}
-			switch key {
-			case "avg10":
-				line.Avg10, _ = strconv.ParseFloat(value, 64)
-			case "avg60":
-				line.Avg60, _ = strconv.ParseFloat(value, 64)
-			case "avg300":
-				line.Avg300, _ = strconv.ParseFloat(value, 64)
-			case "total":
-				if v, err := strconv.ParseUint(value, 10, 64); err == nil {
-					line.Total = &v
-				}
-			}
+		parsed, ok := parsePSILine(fields[1:])
+		if !ok {
+			continue
 		}
 		switch fields[0] {
 		case "some":
-			out.Some = line
+			out.Some = parsed
 		case "full":
-			out.Full = line
+			out.Full = parsed
 		}
 	}
 	if out.Some == nil && out.Full == nil {
-		return nil
+		return nil, true
 	}
-	return out
+	return out, true
+}
+
+// parsePSILine parses "avg10=… avg60=… avg300=… total=…". An unparsable or
+// non-finite average invalidates the line; an unparsable total is left null,
+// because null is exactly what "unknown" means here.
+func parsePSILine(fields []string) (*psiLine, bool) {
+	line := &psiLine{}
+	for _, f := range fields {
+		key, value, ok := strings.Cut(f, "=")
+		if !ok {
+			return nil, false
+		}
+		var err error
+		switch key {
+		case "avg10":
+			line.Avg10, err = parseFiniteFloat(value)
+		case "avg60":
+			line.Avg60, err = parseFiniteFloat(value)
+		case "avg300":
+			line.Avg300, err = parseFiniteFloat(value)
+		case "total":
+			if v, e := strconv.ParseUint(value, 10, 64); e == nil {
+				line.Total = &v
+			}
+		}
+		if err != nil {
+			return nil, false
+		}
+	}
+	return line, true
 }
 
 // counters is the aggregate cpu line of /proc/stat.
@@ -269,14 +341,21 @@ type counters struct {
 	valid  int
 }
 
-func readStat(ctx *engine.Context) (counters, int, error) {
-	b, _, err := ctx.Root.ReadFileLimited("/proc/stat", 1<<20)
+func readStat(ctx *engine.Context) (counters, int, bool, error) {
+	b, truncated, err := ctx.Root.ReadFileLimited("/proc/stat", maxStatBytes)
 	if err != nil {
-		return counters{}, 0, err
+		return counters{}, 0, false, err
+	}
+	lines := strings.Split(string(b), "\n")
+	if truncated && len(lines) > 0 && lines[len(lines)-1] != "" {
+		// The fragment our own budget left behind starts with "cpu" like any
+		// per-CPU line: counting it would invent a processor that does not
+		// exist (SPECS.md §1.3).
+		lines = lines[:len(lines)-1]
 	}
 	var out counters
 	cpus := 0
-	for _, line := range strings.Split(string(b), "\n") {
+	for _, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "cpu "):
 			fields := strings.Fields(line)[1:]
@@ -284,7 +363,7 @@ func readStat(ctx *engine.Context) (counters, int, error) {
 			for i, f := range fields {
 				v, err := strconv.ParseUint(f, 10, 64)
 				if err != nil {
-					return counters{}, 0, err
+					return counters{}, 0, truncated, err
 				}
 				out.values[i] = v
 			}
@@ -294,9 +373,9 @@ func readStat(ctx *engine.Context) (counters, int, error) {
 		}
 	}
 	if out.valid == 0 {
-		return counters{}, 0, errors.New("no aggregate cpu line in /proc/stat")
+		return counters{}, 0, truncated, errors.New("no aggregate cpu line in /proc/stat")
 	}
-	return out, cpus, nil
+	return out, cpus, truncated, nil
 }
 
 // delta returns second - first, guarding against a kernel that would wrap.
@@ -350,7 +429,10 @@ func (c counters) percentages(notes *[]string, sinceBoot bool) *usage {
 		Guest:     at(8),
 		GuestNice: at(9),
 	}
-	if out.Steal == nil && !sinceBoot {
+	// sinceBoot is always computed when /proc/stat is readable, so this note
+	// appears once even when sampling is disabled: "the kernel does not say"
+	// must not depend on a flag the operator passed.
+	if out.Steal == nil && sinceBoot {
 		*notes = append(*notes, "steal unavailable: this kernel does not report the 8th cpu field")
 	}
 	if out.Idle != nil && out.Iowait != nil {
