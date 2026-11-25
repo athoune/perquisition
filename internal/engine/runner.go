@@ -213,6 +213,20 @@ func buildWaves(colls []Collector) [][]Collector {
 	return waves
 }
 
+// deadline is how long one collector may take.
+//
+// An exclusive sampler spends its budget waiting for a measurement window on
+// purpose, so that window is added to the deadline instead of being counted
+// against it. Without this, the default one-minute sample against the 15 s
+// per-collector budget would report `load` as timed out on every single audit —
+// the probe would fail at its own default settings.
+func (r *runner) deadline(meta Meta) time.Duration {
+	if meta.Exclusive && r.sample > 0 {
+		return r.timeout + r.sample
+	}
+	return r.timeout
+}
+
 func (r *runner) runOne(c Collector) *Result {
 	meta := c.Meta()
 
@@ -232,7 +246,7 @@ func (r *runner) runOne(c Collector) *Result {
 		return Skippedf(CodeTimeout, "not started: overall timeout: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(r.base, r.timeout)
+	ctx, cancel := context.WithTimeout(r.base, r.deadline(meta))
 	defer cancel()
 
 	cctx := &Context{
@@ -258,7 +272,7 @@ func (r *runner) runOne(c Collector) *Result {
 	// A collector that returned ok while its deadline was firing did not
 	// actually finish. Downgrading is the honest reading.
 	if ctx.Err() == context.DeadlineExceeded && res.Status == StatusOK {
-		res = Partialf(CodeTimeout, res.Data, "collector %s hit its %s deadline", meta.Name, r.timeout)
+		res = Partialf(CodeTimeout, res.Data, "collector %s hit its %s deadline", meta.Name, r.deadline(meta))
 		res.DurationMS = elapsed.Milliseconds()
 	}
 

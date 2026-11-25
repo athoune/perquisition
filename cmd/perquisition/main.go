@@ -37,10 +37,11 @@ func run(args []string) int {
 		packagesMode   = fs.String("packages", "on", "on|off: sugar for --skip packages")
 		rawPkgDB       = fs.Bool("collect-raw-pkgdb", false, "embed raw text package databases as base64 (off by default)")
 		rootDir        = fs.String("root", "", "audit a mounted image or container MergedDir instead of the live host")
-		sample         = fs.Duration("sample", time.Second, "measurement window for sampled collectors (0 disables)")
-		timeout        = fs.Duration("timeout", 0, "overall watchdog for the whole audit (0 = none)")
-		pretty         = fs.Bool("pretty", false, "indent the JSON output")
-		verbose        = fs.Bool("verbose", false, "log collector timing on STDERR")
+		sample         = fs.Duration("sample", time.Minute,
+			"measurement window for sampled collectors (0 disables; the default costs one minute per audit)")
+		timeout = fs.Duration("timeout", 0, "overall watchdog for the whole audit (0 = none)")
+		pretty  = fs.Bool("pretty", false, "indent the JSON output")
+		verbose = fs.Bool("verbose", false, "log collector timing on STDERR")
 	)
 
 	fs.Usage = func() {

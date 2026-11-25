@@ -82,6 +82,22 @@ func registerFakes(t *testing.T) {
 				return OK(nil)
 			},
 		})
+		// A sampler: it spends its time waiting for the measurement window,
+		// exactly like the real `load`, and reports a timeout if the window
+		// is cut.
+		Register(&fakeCollector{
+			meta: Meta{Name: "zz-sampler", Priority: 1, Exclusive: true},
+			run: func(ctx *Context) *Result {
+				timer := time.NewTimer(ctx.Sample)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+					return OK(map[string]string{"window": "measured"})
+				case <-ctx.Done():
+					return Failedf(CodeTimeout, ctx.Err(), "sample window cut by the deadline")
+				}
+			},
+		})
 	})
 }
 
@@ -199,6 +215,47 @@ func TestRunDowngradesACollectorThatOutlivedItsDeadline(t *testing.T) {
 		Root:    t.TempDir(),
 		Only:    []string{"zz-slow"},
 		Timeout: 20 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := env.Results["zz-slow"]
+	if res.Status != StatusPartial || res.Error.Code != CodeTimeout {
+		t.Fatalf("got %s/%v, want partial/timeout", res.Status, res.Error)
+	}
+}
+
+// The default window is a minute and the per-collector budget is 15 s. An
+// exclusive sampler waits on purpose, so the window is added to its deadline:
+// without that, the probe would report `load` as timed out at its own default
+// settings, on every audit.
+func TestExclusiveSamplerDeadlineIncludesItsWindow(t *testing.T) {
+	registerFakes(t)
+	env, err := Run(Options{
+		Root:    t.TempDir(),
+		Only:    []string{"zz-sampler"},
+		Timeout: 20 * time.Millisecond,
+		Sample:  100 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := env.Results["zz-sampler"]
+	if res.Status != StatusOK {
+		t.Fatalf("got %s/%v, the window must not be cut by the collector deadline",
+			res.Status, res.Error)
+	}
+}
+
+// The extension is for samplers only: a normal collector keeps the plain
+// budget whatever --sample says.
+func TestSampleDoesNotExtendAnOrdinaryCollector(t *testing.T) {
+	registerFakes(t)
+	env, err := Run(Options{
+		Root:    t.TempDir(),
+		Only:    []string{"zz-slow"},
+		Timeout: 20 * time.Millisecond,
+		Sample:  time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)

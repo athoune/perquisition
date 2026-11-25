@@ -52,11 +52,16 @@ ssh host '~/bin/perquisition --pretty' > audit-$(date +%F).json
 --packages on|off      sugar for --skip packages
 --collect-raw-pkgdb    embed raw text package databases (base64), off by default
 --root DIR             audit a mounted image or a container MergedDir (offline)
---sample DUR           measurement window for sampled collectors (default 1s, 0 disables)
+--sample DUR           window for sampled collectors (default 1m, 0 disables; `--sample 0` is the fast path)
 --timeout DUR          overall watchdog; unfinished collectors report a timeout
 --pretty               indent the JSON
 --verbose              collector timings on STDERR
 ```
+
+The default window is one minute, so a default audit takes at least that long:
+the window is what buys `load`'s per-window CPU/steal percentages. Pass
+`--sample 0` when you only want the since-boot figures — the rest of the audit
+is sub-second.
 
 Exit codes: `0` audit emitted (possibly partial), `1` fatal (no JSON), `2` usage
 error. STDOUT carries the JSON object and nothing else, ever.

@@ -121,7 +121,7 @@ Exit codes: `0` = audit emitted (possibly partial), `1` = fatal (no JSON),
     "privileges": { "uid": 0, "euid": 0, "gid": 0, "egid": 0, "groups": [0],
                     "is_root": true, "cap_eff": "000001ffffffffff",
                     "cap_eff_names": ["CAP_CHOWN", "…"] },
-    "sample_window_ms": 1000,         // 0 if --sample 0
+    "sample_window_ms": 60000,        // 0 if --sample 0
     "peak_rss_bytes": 24117248,       // VmHWM; null where /proc has no answer
     "root": null,                     // the audited directory in offline mode
     "requested": ["…"], "implicit": ["init"], "excluded": ["…"]
@@ -163,7 +163,7 @@ CLI (kept minimal): `--version`, `--list-collectors`, `--only a,b`,
 `--packages=on|off` (sugar for `--skip packages`),
 `--collect-raw-pkgdb` (opt-in, §6.10), `--pretty`, `--verbose`.
 
-Defaults: per-collector timeout 15 s, `--sample 1s`, `--packages=on`,
+Defaults: per-collector timeout 15 s, `--sample 1m`, `--packages=on`,
 `--root` unset (= live mode, the host itself), no global timeout (`--timeout`
 optional watchdog).
 
@@ -335,10 +335,13 @@ Answers "state of the machine at audit time", cheapest reads first:
 - `/proc/pressure/{cpu,io,memory}` (PSI, kernel ≥ 4.20) → `some`/`full`
   avg10/60/300. Absent on old kernels → field `null` + note, status stays `ok`.
 - `/proc/stat` (aggregate `cpu ` line): two reads separated by
-  `--sample` window (default 1 s, `0` disables) →
+  `--sample` window (default 1 minute, `0` disables) →
   `window_pct` (current user/system/iowait/**steal**/…) **and**
   `since_boot_pct` for context. Steal is field 8 (index 7); kernels lacking it
-  → `null` + note. Sampling cost: two file reads + one sleep.
+  → `null` + note. Sampling cost: two file reads + one sleep, and the window
+  is added to the collector's deadline rather than counted against it — a
+  sampler that waits on purpose must not report a timeout at the default
+  settings (`internal/engine`, `deadline`).
 
 Non-root: complete.
 
@@ -888,12 +891,23 @@ Phase 2 is built on (the four former open questions 5–8):
   the answer, and the `network` collector's foreign-PID mapping depends on
   `CAP_SYS_PTRACE`, not on being root.
 
+### Decided (2026-11-25, second pass)
+
+- **The binary is `perquisition`.** Confirmed; it is the module name, the
+  `--list-collectors` header and the `results` envelope's `probe.name`.
+- **The default sample window is one minute.** The window is what buys
+  `load`'s per-window percentages, and one second was too short to mean
+  anything on a legacy host. Cost: a default audit now takes at least a
+  minute, and `--sample 0` is the documented fast path (since-boot figures
+  only). Consequence the engine had to absorb: an exclusive sampler's window
+  is added to its per-collector deadline, otherwise the 15 s budget would
+  report `load` as timed out on every default run.
+
 ### Still open
 
-1. Binary name `perquisition` confirmed? (repo name, French for inquest)
-2. Default sample window 1 s acceptable for a 1 s audit overhead?
-3. Should `--pretty` be the default when STDOUT is a TTY (it never is over
-   SSH — probably not worth it)?
+1. Should `--pretty` be the default when STDOUT is a TTY (it never is over
+   SSH — probably not worth it)? Deferred on 2026-11-25: decide when a real
+   operator workflow needs it.
 
 ### Collector findings still to arbitrate
 
