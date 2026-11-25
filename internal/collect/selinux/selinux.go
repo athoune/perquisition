@@ -155,18 +155,28 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		}
 	}
 
-	// 3. /proc/cmdline: selinux=0|1 and security= flags.
-	if b, _, err := ctx.Root.ReadFileLimited(cmdlinePath, 16<<10); err == nil {
-		if cl := parseCmdline(string(b)); selinuxRelevant(cl) {
-			evidence++
-			out.Cmdline = cl
+	// 3 and 4 are runtime facts: they describe the kernel that is running now,
+	// not a tree on disk. In --root mode reading them would report whatever the
+	// image happens to carry under /proc — the build machine's boot line, or a
+	// /proc/self belonging to nobody — as this host's. AppArmor's runtime half
+	// is skipped the same way (SPECS.md §4).
+	if ctx.Offline {
+		notes = append(notes,
+			"offline mode: "+cmdlinePath+" and "+selfAttrPath+" describe a running kernel and were not read")
+	} else {
+		// 3. /proc/cmdline: selinux=0|1 and security= flags.
+		if b, _, err := ctx.Root.ReadFileLimited(cmdlinePath, 16<<10); err == nil {
+			if cl := parseCmdline(string(b)); selinuxRelevant(cl) {
+				evidence++
+				out.Cmdline = cl
+			}
 		}
-	}
 
-	// 4. Our own context. Present on any LSM host (AppArmor writes it too),
-	// so it is data but never evidence that SELinux is installed.
-	if v, err := readTrimmed(ctx, selfAttrPath, 4096); err == nil && v != "" {
-		out.SelfContext = ptr(v)
+		// 4. Our own context. Present on any LSM host (AppArmor writes it
+		// too), so it is data but never evidence that SELinux is installed.
+		if v, err := readTrimmed(ctx, selfAttrPath, 4096); err == nil && v != "" {
+			out.SelfContext = ptr(v)
+		}
 	}
 
 	if evidence == 0 {

@@ -288,3 +288,34 @@ func TestParseCmdlineFindsSelinuxFlags(t *testing.T) {
 		t.Error("a line without selinux parameters must yield null")
 	}
 }
+
+// /proc/cmdline and /proc/self/attr/current belong to a running kernel. In an
+// offline image they describe the machine that built the image, so they are
+// not read at all — and the result says so instead of leaving two nulls that
+// read like "the kernel had no SELinux parameter".
+func TestOfflineDoesNotReadRuntimeProc(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/selinux/config":     configEnforcing,
+		"/proc/cmdline":           cmdlineLine,
+		"/proc/self/attr/current": "system_u:system_r:kernel_t:s0\n",
+	})
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "selinux"), dir, enginetest.Options{Offline: true})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+
+	out := dataOf(t, res)
+	if out.Cmdline != nil {
+		t.Errorf("cmdline = %+v, want null: an image has no boot line", out.Cmdline)
+	}
+	if out.SelfContext != nil {
+		t.Errorf("self_context = %q, want null offline", *out.SelfContext)
+	}
+	if !hasNote(res, "describe a running kernel") {
+		t.Errorf("the skip must be explained, got %v", res.Notes)
+	}
+	if out.State != stateUnknown {
+		t.Errorf("state = %q, want unknown", out.State)
+	}
+}
