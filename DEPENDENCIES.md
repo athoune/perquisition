@@ -32,7 +32,7 @@ the raw data the probe already collects.
 
 ## 2. The allowlist
 
-Three entries. Anything else needs a justification added to this file before a
+Two entries. Anything else needs a justification added to this file before a
 `go get`.
 
 ### 2.1 `github.com/anchore/go-rpmdb` — MIT
@@ -71,23 +71,8 @@ Risk to watch: `modernc.org/libc` is generated per architecture. That is why
 ### 2.2 `go.yaml.in/yaml/v3` — MIT
 
 `keywords.yaml` is hand-edited by an auditor: it needs comments, and JSON has
-none. Two megabytes buys a file that documents itself. Alternative if the
-dependency budget matters more than the editing experience: convert to JSON
-and drop the module (open question, `SPECS.md` §13).
-
-### 2.3 Decompression for `initrd`
-
-Minimum viable set instead of the nine-format zoo syft used to carry:
-
-- `compress/gzip` — stdlib;
-- `klauspost/compress` (Apache-2.0) — zstd;
-- `ulikunitz/xz` (BSD-3) — xz.
-
-Formats outside this set (lz4, bzip2, lzip, snappy) report
-`skipped: "unsupported compression (lz4)"` — the four mainstream distro
-families ship gzip, zstd or xz. If `initrd` is demoted to metadata-only in v1
-(`SPECS.md` §13), this whole section disappears and the allowlist shrinks to
-two entries.
+none. Two megabytes buys a file that documents itself. Decided 2026-11-25 — the
+JSON alternative (zero dependencies) was rejected on those grounds.
 
 ## 3. Owned in-tree (deliberately not a dependency)
 
@@ -98,10 +83,13 @@ two entries.
 | pacman `local/*/desc` parser | `%SECTION%` delimited text | ~50 lines |
 | gentoo `/var/db/pkg` walk | a directory of tiny key/value files | ~20 lines |
 | `/etc/os-release` parsing | shell-like quoting, fixed key set, no escaping surprises | ~120 lines |
-| cpio `newc`/`odc` reader | fixed 110-byte ASCII headers, no dependency exists | ~200 lines |
-| file magic sniffing (compression) | six magic numbers | ~40 lines |
 | JSON output, flags, logging | stdlib (`encoding/json`, `flag`, `log/slog`) | — |
 | FS root indirection | `os.OpenRoot` (Go ≥ 1.25), `Root.FS()` | — |
+
+Deferred with `initrd` (`SPECS.md` §12): the cpio `newc`/`odc` reader (~200
+lines) and the six-magic-number compression sniffing. They come back only if
+`initrd` does, and they bring `klauspost/compress` + `ulikunitz/xz` with them —
+that is the cost that got them deferred.
 
 Corollary: `go.mod` `toolchain` must be ≥ 1.25 for `os.Root.FS()`; go-rpmdb
 already requires 1.25.
@@ -121,8 +109,9 @@ already requires 1.25.
 
 Free to be heavy, because it never runs on the audited server:
 
-- `syft` — rebuilds a real SBOM from the probe's inventory (or from the raw
-  package DBs when `--collect-raw-pkgdb` exists);
+- `syft` — rebuilds a real SBOM from the probe's inventory, and from the raw
+  package DBs when the probe was run with `--collect-raw-pkgdb` (the fidelity
+  cross-check: syft's parse versus ours, differing means one of us is wrong);
 - `grype` — vulnerability matching against the SBOM;
 - an EOL/lifecycle dataset snapshot (`endoflife.date` or equivalent), pinned
   with a refresh script (`SPECS.md` §12).
@@ -132,8 +121,8 @@ Pinning these in the local tool is a separate problem: it is a normal Python
 
 ## 6. Release-time checks
 
-- License scan is now trivial (MIT/BSD-3/Apache-2.0 for `klauspost/compress`)
-  → `THIRD_PARTY_NOTICES` can be written by hand and reviewed in a minute.
+- License scan is now trivial (MIT/BSD-3 only, two modules) →
+  `THIRD_PARTY_NOTICES` can be written by hand and reviewed in a minute.
 - `govulncheck ./...` in CI — with a twelve-module closure, any finding is
   probably reachable, so the "triage reachability" policy of the syft era is no
   longer needed.
