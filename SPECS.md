@@ -1,9 +1,9 @@
 # SPECS — perquisition
 
 Status: draft v0.4 (2026-11-25) — v1 scope is decided and the skeleton is
-implemented: engine, contracts and seven collectors (`init`, `distribution`,
-`load`, `ansible`, `apparmor`, `network`, `cpu`); the other six are registered
-stubs.
+implemented: engine, contracts and eight collectors (`init`, `distribution`,
+`load`, `ansible`, `apparmor`, `network`, `cpu`, `openrc`); the other five are
+registered stubs.
 Changes from v0.3: the envelope is decided (structured `error`, `notes[]`,
 `audit.id`/`machine_id`/`boot_id`/`requested[]`, `cap_eff`), the os-release
 parser is in-tree rather than a module, and the parallel-work contract is
@@ -263,8 +263,11 @@ collector; the systemd collector covers it.
 
 - Should-run: symlinks in `/etc/runlevels/<runlevel>/*` (runlevels: `boot`,
   `sysinit`, `default` — files are the source of truth, no exec needed).
-- Running state: `rc-status --no-color` (exec; works unprivileged), fallback
-  `/run/openrc/` state files → else `partial`.
+- Running state: `rc-status -a -C` (exec; works unprivileged; OpenRC has no
+  `--no-color` long option, `-C` is `--nocolor`; `-a` covers every runlevel and
+  the unassigned services in one call), fallback
+  `/run/openrc/` state files → else `partial`. The file fallback is only trusted
+  when `softlevel` plus at least one state directory prove OpenRC actually ran.
 - Cause: `rc-service <unit> status` output tail.
 - Legacy `busybox` init without OpenRC: report `skipped` (future sysvinit
   support).

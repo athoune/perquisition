@@ -185,6 +185,7 @@ are shared contracts, and everyone pays for them.
 | `apparmor` | implemented — the reference for null-plus-note degradation and gated exec fallbacks |
 | `network` | implemented — the reference for an exec fallback behind a capability check, and for evidence-based partials |
 | `cpu` | implemented — the reference for architecture-dependent `/proc` parsing and for committed fixture roots (`testdata/roots/<name>/`) |
-| the other six | stubs |
+| `openrc` | implemented — the reference for gating on an init fact, for a fake-exec test PATH, and for a file-based fallback that refuses to guess |
+| the other five | stubs |
 
 `make stubs` prints the remaining ones, with their file paths.

@@ -11,7 +11,7 @@ SQLite) and the MCP server are later phases. The full design lives in
 ## Status
 
 This repository is the **skeleton**: the engine, the contracts and the
-collector layout are in place, and seven collectors are implemented.
+collector layout are in place, and eight collectors are implemented.
 
 | Collector | State | Notes |
 |---|---|---|
@@ -22,7 +22,8 @@ collector layout are in place, and seven collectors are implemented.
 | `apparmor` | implemented | kernel flag, loaded profiles, our own LSM context, installed-profile count; `systemctl`/`aa-status` as gated fallbacks |
 | `network` | implemented | listening TCP / bound UDP from `/proc/net`, socket→process mapping (`partial` without root), `ss -lntup` as fallback |
 | `cpu` | implemented | `/proc/cpuinfo` identity across x86/ARM layouts, features, `/sys` topology and count cross-check |
-| `systemd`, `openrc`, `selinux`, `kernelmodules`, `packages`, `sudo` | **stub** | registered, report `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
+| `openrc` | implemented | runlevels from `/etc/runlevels`, state from `rc-status`, `/run/openrc` file fallback for images |
+| `systemd`, `selinux`, `kernelmodules`, `packages`, `sudo` | **stub** | registered, report `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
 
 `make stubs` lists what is left. The binary already produces a complete,
 schema-valid envelope with every collector present, which is what makes parallel
