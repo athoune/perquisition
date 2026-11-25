@@ -283,6 +283,89 @@ func TestFragmentFromBudgetCutIsDroppedNotParsed(t *testing.T) {
 	}
 }
 
+// The ranking is a contract, not an accident of append order: feed it the
+// reasons backwards and the most telling explanation must still come first.
+// It also documents that today's call sites happen to append in rank order,
+// which is why only this direct test can catch a regression in the sort.
+func TestRankReasonsPutsTheMostTellingFirst(t *testing.T) {
+	reasons := []reason{
+		{rankIncomplete, engine.CodeIncomplete, "sysfs listing unavailable"},
+		{rankPermission, engine.CodePermission, "parameter unreadable"},
+		{rankBudget, engine.CodeBudget, "read budget hit"},
+		{rankParse, engine.CodeParseFailed, "line unparsable"},
+	}
+	got := rankReasons(reasons)
+	want := []engine.Code{
+		engine.CodeParseFailed, engine.CodeBudget, engine.CodePermission, engine.CodeIncomplete,
+	}
+	for i, code := range want {
+		if got[i].code != code {
+			t.Fatalf("rank %d = %s, want %s", i, got[i].code, code)
+		}
+	}
+	if reasons[0].code != engine.CodeIncomplete {
+		t.Error("rankReasons must not reorder the caller's slice in place")
+	}
+}
+
+// Two simultaneous problems: our budget cut /proc/modules (rank budget) and
+// /sys/module is unreadable (rank incomplete). The envelope must carry the
+// budget as the error and the sysfs gap as a note, not the reverse.
+func TestBudgetReasonOutranksMissingSysModule(t *testing.T) {
+	old := maxProcModules
+	maxProcModules = int64(strings.Index(procModulesFixture, "Live 0xffffffffc01f5000") + 3)
+	t.Cleanup(func() { maxProcModules = old })
+
+	dir := enginetest.Tree(t, map[string]string{"/proc/modules": procModulesFixture})
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeBudget {
+		t.Fatalf("got %s/%v, want partial/budget_exceeded", res.Status, res.Error)
+	}
+	if !hasNote(res, "/sys/module is not readable") {
+		t.Errorf("the sysfs gap must survive as a note: %v", res.Notes)
+	}
+}
+
+// A capped /sys/module listing is a cut we made, not proof that a loaded
+// module is absent from sysfs. The note must say "outside the listing", never
+// "has no /sys/module entry" (SPECS.md §1.3).
+func TestCappedSysModuleListingDoesNotClaimAbsence(t *testing.T) {
+	old := maxModules
+	maxModules = 2
+	t.Cleanup(func() { maxModules = old })
+
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules":                "zzz 458752 1 - Live 0x0\n",
+		"/sys/module/aaa/parameters/x": "1\n",
+		"/sys/module/bbb/parameters/y": "2\n",
+		"/sys/module/ccc/parameters/z": "3\n",
+	})
+
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeBudget {
+		t.Fatalf("got %s/%v, want partial/budget_exceeded", res.Status, res.Error)
+	}
+	if hasNote(res, "have no /sys/module entry") {
+		t.Errorf("the cap is ours: the note must not claim the kernel hides the module: %v", res.Notes)
+	}
+	if !hasNote(res, "fall outside the /sys/module listing") {
+		t.Errorf("missing cut-listing note: %v", res.Notes)
+	}
+	out := res.Data.(data)
+	if out.BuiltInCount != 2 {
+		t.Errorf("built_in_count = %d, want 2 (the entries the listing did reach)", out.BuiltInCount)
+	}
+	if len(out.Modules) != 3 || out.Modules[2].Name != "zzz" {
+		t.Fatalf("modules = %+v, want aaa, bbb, zzz sorted", out.Modules)
+	}
+	if out.Modules[2].Parameters != nil {
+		t.Errorf("zzz falls outside the listing: parameters must stay null, got %+v",
+			out.Modules[2].Parameters)
+	}
+}
+
 // A kernel built with no loadable-module support still answers: /proc/modules
 // is empty (a fact), /sys/module carries the built-ins.
 func TestEmptyProcModulesWithBuiltInsIsOK(t *testing.T) {

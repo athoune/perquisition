@@ -30,13 +30,15 @@ const (
 	// skipped rather than buffered. It is a documented bound, so a skipped
 	// value is a note and a counter, not a degraded status.
 	maxValueBytes = 4 << 10
-	// maxModules bounds the /sys/module listing. The kernel caps the module
-	// count long before this; the cap exists so a hostile tree cannot make
-	// the probe allocate without limit.
-	maxModules = 10_000
 	// maxParams bounds the number of parameter values read per audit.
 	maxParams = 20_000
 )
+
+// maxModules bounds the /sys/module listing. The kernel caps the module count
+// long before this; the cap exists so a hostile tree cannot make the probe
+// allocate without limit. It is a var, like maxProcModules, so a test can
+// exercise the cap without committing a 10 000-entry fixture.
+var maxModules = 10_000
 
 // maxProcModules is the read budget for /proc/modules. It is a var so a test
 // can exercise truncation without committing a 4 MiB fixture.
@@ -178,20 +180,30 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	sort.Slice(out.Modules, func(i, j int) bool { return out.Modules[i].Name < out.Modules[j].Name })
 
 	// Loaded but invisible in sysfs: their parameters cannot be collected.
-	// Should not happen on a live host; when it does, the note says so and
-	// the parameters stay null rather than silently empty.
+	// Two different causes, two different sentences: a name the kernel really
+	// does not expose (should not happen on a live host) is not the same fact
+	// as a name that fell outside a listing we cut ourselves — claiming the
+	// first when the second is true is the misattribution this collector
+	// exists to avoid (SPECS.md §1.3).
 	if sysErr == nil {
-		var orphaned []string
+		var missing []string
 		for _, m := range procMods {
 			if !sysSet[m.Name] {
-				orphaned = append(orphaned, m.Name)
+				missing = append(missing, m.Name)
 			}
 		}
-		if len(orphaned) > 0 {
-			sort.Strings(orphaned)
-			notes = append(notes, fmt.Sprintf(
-				"%d loaded modules have no /sys/module entry, their parameters are unknown: %s",
-				len(orphaned), joinNames(orphaned, 5)))
+		if len(missing) > 0 {
+			sort.Strings(missing)
+			switch {
+			case sysOverBudget:
+				notes = append(notes, fmt.Sprintf(
+					"%d loaded modules fall outside the /sys/module listing, which stopped at the %d-module budget: their parameters are unknown: %s",
+					len(missing), maxModules, joinNames(missing, 5)))
+			default:
+				notes = append(notes, fmt.Sprintf(
+					"%d loaded modules have no /sys/module entry, their parameters are unknown: %s",
+					len(missing), joinNames(missing, 5)))
+			}
 		}
 	}
 
@@ -239,15 +251,26 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		}
 		return res
 	}
-	sort.SliceStable(reasons, func(i, j int) bool { return reasons[i].rank < reasons[j].rank })
-	res := engine.Partial(reasons[0].code, reasons[0].msg, out)
-	for _, r := range reasons[1:] {
+	ranked := rankReasons(reasons)
+	res := engine.Partial(ranked[0].code, ranked[0].msg, out)
+	for _, r := range ranked[1:] {
 		res = res.WithNote(r.msg)
 	}
 	for _, n := range notes {
 		res = res.WithNote(n)
 	}
 	return res
+}
+
+// rankReasons orders explanations from the most telling to the least. Today's
+// append order happens to already be ranked, but that is an accident of the
+// call sites: the sort is what makes "the most telling reason becomes the
+// error, the others become notes" a contract, and it is tested on
+// deliberately unordered input.
+func rankReasons(reasons []reason) []reason {
+	out := append([]reason(nil), reasons...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].rank < out[j].rank })
+	return out
 }
 
 // readProcModules parses /proc/modules, one line per loaded module:
