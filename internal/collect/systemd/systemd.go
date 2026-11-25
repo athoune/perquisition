@@ -1,11 +1,44 @@
-// Package systemd is a registered collector stub.
+// Package systemd answers the question the project was built for: which
+// services should be running, which are not, and why (SPECS.md §6.1).
 //
-// Implementation: SPECS.md §6.1. This package is the unit of work: one
-// agent, one branch, one collector. See AGENTS.md for the contract and for the
-// files this package must not touch.
+// The sources are the ones the spec lists, in order: two systemctl listings
+// (what is loaded, what is installed), `systemctl --failed`, `systemctl show`
+// for the properties the should-run rule needs, journalctl — else
+// `systemctl status` — for the cause, and a file fallback for hosts where
+// systemctl cannot run at all (offline image, stripped PATH, no systemd).
+//
+// Three rules shape the code:
+//
+//   - §6.1's should-run rule is implemented as written, including the oneshot
+//     exception and the ConditionResult=false bucket: a completed oneshot is
+//     legitimately inactive, and an unmet condition is a decision, not a
+//     failure.
+//   - "unknown" is never judged. A unit whose type, runtime state or
+//     unit-file state could not be established is counted in the result
+//     instead of being reported as broken (SPECS.md §1.3).
+//   - a limit of ours is never blamed on the host: a cut output stream, an
+//     uninspected unit or an unreadable directory is reported as *our* budget
+//     (AGENTS.md, hard rule 8).
+//
+// It also carries the three systemd findings §13 still lists as "to
+// arbitrate": crash loops (auto-restart), the active-trigger exclusion
+// (timer/socket/path activation) and `journalctl -b`. They are correctness
+// gaps in §6.1 rather than features, each is one small commented rule, and
+// each can be removed without touching the rest.
 package systemd
 
-import "github.com/athoune/perquisition/internal/engine"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/athoune/perquisition/internal/engine"
+	"github.com/athoune/perquisition/internal/execx"
+)
 
 type collector struct{}
 
@@ -13,17 +46,1610 @@ func init() { engine.Register(&collector{}) }
 
 func (c *collector) Meta() engine.Meta {
 	return engine.Meta{
-		Name:        "systemd",
-		Summary:     "Services that should be running, failed units and their cause",
+		Name:    "systemd",
+		Summary: "Services that should be running, failed units and their cause",
+		// Unit-file state (§6.1 source 6) is read from the tree and works
+		// offline; the runtime half checks ctx.Offline itself and degrades
+		// with a note instead of being skipped as a whole (SPECS.md §4).
 		RuntimeOnly: false,
-		Privileged:  false,
-		Priority:    50,
-		// Stub marks a registered collector that this build does not implement
-		// yet. Delete this field when Collect does something.
-		Stub: true,
+		// The full answer of §6.1.5 is the journal, which needs root: §7
+		// marks the collector "no*", i.e. it runs unprivileged and reports
+		// `partial` when the journal refuses. Same reading as `network`,
+		// whose pid mapping also needs a privilege.
+		Privileged: true,
+		Priority:   50,
 	}
 }
 
-func (c *collector) Collect(*engine.Context) *engine.Result {
-	return engine.NotImplemented("systemd")
+// Executables of §6.1.1–6.1.5. systemctl's name is configurable
+// (keywords.yaml systemd.service_command); journalctl has no tunable.
+const (
+	systemctlBin  = "systemctl"
+	journalctlBin = "journalctl"
+)
+
+const (
+	// maxDirEntries bounds every ReadDir the file fallback makes: a unit
+	// directory holds at most one entry per installed unit, and the budget
+	// exists so a crafted tree cannot turn the scan into an unbounded one
+	// (SPECS.md §1.4).
+	maxDirEntries = 8192
+	// maxShowUnits bounds `systemctl show` targets. One exec carries them
+	// all, but a hostile tree can name hundreds of thousands of units; the
+	// cut is alphabetical, so the same host always keeps the same slice
+	// (SPECS.md §1.6) and is always named in a note (AGENTS.md rule 8).
+	maxShowUnits = 256
+	// maxCauseLookups caps journalctl/status invocations per audit. Every
+	// service broken at once is exactly when the probe must not spend its
+	// collector deadline on serial execs.
+	maxCauseLookups = 5
+	// defaultJournalLines applies when keywords.yaml sets no journal_lines.
+	defaultJournalLines = 40
+	// maxJournalLines is the ceiling on the journal_lines tunable: one
+	// misconfigured key must not turn a cause into a megabyte of JSON. Our
+	// own limit, so it is applied silently inside the helper and never
+	// presented as the host's output size.
+	maxJournalLines = 500
+	// maxCauseLines bounds a cause kept as text. journalctl/status are asked
+	// for a bounded window already (-n); this is the safety net for a
+	// configured window we forgot to bound.
+	maxCauseLines = 500
+)
+
+// What the result knows (data.Source).
+const (
+	// sourceSystemctl: runtime state came from list-units.
+	sourceSystemctl = "systemctl"
+	// sourceUnitFiles: installed/enabled state only, no runtime state.
+	sourceUnitFiles = "unit_files"
+	// sourceNone: neither answered; the result carries nothing.
+	sourceNone = "none"
+)
+
+// Machine-readable finding reasons (data.should_run_violations[].reason).
+const (
+	reasonFailed          = "failed"
+	reasonEnabledInactive = "enabled_inactive"
+	// reasonEnabledFailed: the should-run half of a unit whose ActiveState
+	// is failed. Its state field says "failed", so the reason must not say
+	// "inactive" — Phase 2 branches on this string.
+	reasonEnabledFailed  = "enabled_failed"
+	reasonCrashLoop      = "crash_loop"
+	reasonConditionUnmet = "condition_unmet"
+)
+
+// data is the §6.1 payload: the full service list, the should-run
+// violations, every failed unit, and the units that are intentionally not
+// started.
+type data struct {
+	// Source says what the answer is: systemctl (runtime state),
+	// unit_files (installed and enabled only), or none.
+	Source string `json:"source"`
+	// Services is every known service unit, sorted by name — the union of
+	// list-units, list-unit-files and the failed listing. A null field is
+	// a unit no source could describe (SPECS.md §1.3).
+	Services []service `json:"services"`
+	// Violations is §6.1's rule: enabled, not running, not excused.
+	Violations []finding `json:"should_run_violations"`
+	// Failed is every unit ActiveState=failed, enabled or not: a crashed
+	// daemon is often an unassigned one (§6.1).
+	Failed []finding `json:"failed"`
+	// Conditions is ConditionResult=false: intentionally not started, never
+	// counted as a failure (§6.1).
+	Conditions []finding `json:"condition_unmet"`
+	// UnitScan describes the file fallback's directory read. Null when no
+	// scan ran, which is not the same fact as "there was nothing to scan".
+	UnitScan *scanStats `json:"unit_file_scan"`
+}
+
+// service is one line of the full service list (§6.1): name, load, active,
+// sub and unit-file state. Null means no source answered, never a default.
+type service struct {
+	Name          string  `json:"name"`
+	LoadState     *string `json:"load_state"`
+	ActiveState   *string `json:"active_state"`
+	SubState      *string `json:"sub_state"`
+	UnitFileState *string `json:"unit_file_state"`
+}
+
+// detail is §6.1.4's property set of one unit, flattened into every finding.
+// Fields stay null when `systemctl show` did not report them — an old systemd
+// has no NRestarts (v235), and a non-service unit has no Type.
+type detail struct {
+	ActiveState      string  `json:"active_state"`
+	SubState         string  `json:"sub_state"`
+	UnitFileState    *string `json:"unit_file_state"`
+	Type             *string `json:"type"`
+	RemainAfterExit  *bool   `json:"remain_after_exit"`
+	Result           *string `json:"result"`
+	ExecMainStatus   *int    `json:"exec_main_status"`
+	ExecMainCode     *int    `json:"exec_main_code"`
+	StatusText       *string `json:"status_text"`
+	ConditionResult  *bool   `json:"condition_result"`
+	FragmentPath     *string `json:"fragment_path"`
+	NeedDaemonReload *bool   `json:"need_daemon_reload"`
+	NRestarts        *int    `json:"n_restarts"`
+}
+
+// finding is one entry of should_run_violations[], failed[] and
+// condition_unmet[]. Cause is the journal tail (else the systemctl status
+// tail); null when it could not be collected.
+type finding struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+	detail
+	Cause *string `json:"cause"`
+}
+
+// scanStats is what the file fallback cost (§6.1 source 6).
+type scanStats struct {
+	// Dirs are the configured unit directories that answered, sorted.
+	Dirs []string `json:"dirs"`
+	// Files counts service unit files seen in those directories.
+	Files      int  `json:"files"`
+	Unreadable int  `json:"unreadable"`
+	Truncated  bool `json:"truncated"`
+}
+
+// row is one line of `systemctl list-units` or `systemctl --failed`:
+// UNIT LOAD ACTIVE SUB DESCRIPTION (§6.1.1, §6.1.3).
+type row struct {
+	load   string
+	active string
+	sub    string
+}
+
+// unitView is one unit as the listings and `systemctl show` describe it.
+type unitView struct {
+	name   string
+	load   string // "" when no source knew
+	active string
+	sub    string
+	ufs    string // unit-file state, "" when no source knew
+	det    *detail
+}
+
+// gaps counts the units this collector refused to judge, one counter per
+// reason: an unjudged unit must reach the envelope (SPECS.md §1.3), never
+// disappear into a confident answer.
+type gaps struct {
+	noDetail      int // enabled candidate without `systemctl show` properties
+	noRuntime     int // enabled unit no source reported a runtime state for
+	noUnitFile    int // loaded service with no unit-file state (transient, alias)
+	unknownType   int // no Type: the oneshot exception cannot be applied
+	unknownRemain int // oneshot without RemainAfterExit: same
+	// unknownTrigger: the timer/socket/path listing did not answer, so the
+	// §13.2 exclusion could not be applied and the candidate is not judged.
+	unknownTrigger int
+	// excluded is not a gap: an inactive service with an active trigger is
+	// healthy. It is counted so the exclusion is visible (§13 finding 2).
+	excluded int
+}
+
+func (g *gaps) total() int {
+	return g.noDetail + g.noRuntime + g.noUnitFile + g.unknownType + g.unknownRemain + g.unknownTrigger
+}
+
+func (g *gaps) message() string {
+	var parts []string
+	if g.noDetail > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"%d enabled unit(s) have no systemctl show properties and were not judged", g.noDetail))
+	}
+	if g.noRuntime > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"%d enabled unit(s) have no runtime state from any source and were not judged", g.noRuntime))
+	}
+	if g.noUnitFile > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"%d loaded service(s) have no unit-file state (transient, alias or unmanaged) and were not judged", g.noUnitFile))
+	}
+	if g.unknownType > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"%d unit(s) did not report Type: the oneshot exception could not be applied and they were not judged", g.unknownType))
+	}
+	if g.unknownRemain > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"%d oneshot unit(s) did not report RemainAfterExit and were not judged", g.unknownRemain))
+	}
+	if g.unknownTrigger > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"%d inactive service(s) could not be checked against timer/socket/path activation and were not judged",
+			g.unknownTrigger))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// listResult is one round of §6.1.1–6.1.3 plus the activation listing §13
+// finding 2 needs. Each command answers for itself: a failure never hides the
+// answers of the others.
+type listResult struct {
+	rows       map[string]row    // list-units --type=service (§6.1.1)
+	unitFiles  map[string]string // list-unit-files --type=service (§6.1.2)
+	failed     map[string]row    // systemctl --failed (§6.1.3)
+	activators map[string]row    // list-units --type=timer,socket,path (§13.2)
+
+	rowsErr   error // why there is no runtime state
+	ufsErr    error // why there is no unit-file state
+	failedErr error // supplementary: failures still come from rows
+	actErr    error // supplementary: candidates are then not judged (§13.2)
+
+	offline          bool // nothing was executed, by design (§4)
+	systemctlMissing bool
+	truncated        bool // the service or unit-file listing hit our output cap
+	failedTrunc      bool // our cap cut the --failed listing (failed[] is a lower bound)
+}
+
+// problem is one reason the result cannot be ok. The slice order of Collect
+// is the ranking: the first problem becomes the result's error, the rest
+// become notes, so no gap is ever swallowed by a louder one.
+type problem struct {
+	code    engine.Code
+	message string
+}
+
+func (c *collector) Collect(ctx *engine.Context) *engine.Result {
+	if gate := initGate(ctx); gate != nil {
+		return gate
+	}
+
+	out := data{
+		Source:     sourceNone,
+		Services:   []service{},
+		Violations: []finding{},
+		Failed:     []finding{},
+		Conditions: []finding{},
+	}
+	var notes []string
+	note := func(format string, args ...any) { notes = append(notes, fmt.Sprintf(format, args...)) }
+
+	list := readListings(ctx)
+	if list.offline {
+		note("offline mode: systemctl and journalctl were not executed; unit state was read from the tree (SPECS.md §4)")
+	}
+	if list.failedErr != nil {
+		note("systemctl --failed did not answer (%v): failed units are taken from list-units only", list.failedErr)
+	}
+	if list.failedTrunc {
+		note("our exec output cap cut the systemctl --failed listing: failed[] is a lower bound")
+	}
+	if list.actErr != nil {
+		note("timer/socket/path states are unavailable (%v): candidates were not judged without them", list.actErr)
+	}
+
+	var (
+		g            gaps
+		showErr      error
+		showTrunc    bool
+		causeProb    *causeProblem
+		budgets      []string
+		scanStatsPtr *scanStats
+	)
+	addBudget := func(msg string) { budgets = append(budgets, msg) }
+
+	if list.rowsErr == nil {
+		// ---- §6.1 sources 1–5: systemd itself --------------------------
+		out.Source = sourceSystemctl
+		views := buildViews(list)
+
+		// Source 4: the properties the should-run rule has to inspect.
+		targets, capped := showTargets(views)
+		if capped > 0 {
+			note("our own show budget (%d units) left %d unit(s) uninspected; the cut is alphabetical and reproducible",
+				maxShowUnits, capped)
+		}
+		sr := showDetails(ctx, targets)
+		showErr, showTrunc = sr.err, sr.truncated
+		notes = append(notes, sr.notes...)
+		for _, name := range sortedKeys(sr.det) {
+			if v, ok := views[name]; ok {
+				v.det = sr.det[name]
+			}
+		}
+		if list.truncated {
+			// Our cap, not the host's output: say so (AGENTS.md rule 8).
+			addBudget("systemctl output exceeded the exec output cap: the service list is a lower bound")
+		}
+		if showTrunc {
+			addBudget("systemctl show output exceeded the exec output cap: units without properties were not judged")
+		}
+
+		out.Services = servicesOf(views)
+		in := judgeInputs{
+			activators: map[string]string{},
+			// The exclusion needs an answer from the activation listing; when
+			// it has none, judging would invent violations (§13 finding 2).
+			triggersOK: list.actErr == nil,
+			ufsKnown:   list.ufsErr == nil,
+		}
+		for name, r := range list.activators {
+			in.activators[name] = r.active
+		}
+		for _, name := range sortedKeys(views) {
+			judge(views[name], &out, &g, in)
+		}
+		if g.excluded > 0 {
+			note("%d inactive service(s) were not reported as violations because an active timer, socket or path activates them",
+				g.excluded)
+		}
+
+		// Source 5: causes, only where a finding deserves one.
+		if len(out.Failed) > 0 || len(out.Violations) > 0 {
+			var causeNotes []string
+			causeProb, causeNotes = collectCauses(ctx, &out)
+			notes = append(notes, causeNotes...)
+		}
+	} else {
+		// ---- §6.1 source 6: unit files, when systemctl cannot answer ---
+		if len(list.unitFiles) > 0 {
+			// list-units failed but list-unit-files answered: the manager's
+			// own unit-file state beats re-deriving it from the tree, and no
+			// scan is needed.
+			out.Source = sourceUnitFiles
+			for _, name := range sortedKeys(list.unitFiles) {
+				out.Services = append(out.Services, service{
+					Name:          name,
+					UnitFileState: ptr(list.unitFiles[name]),
+				})
+			}
+			note("installed and enabled state comes from systemctl's own unit-file listing")
+		} else {
+			scan := scanUnitFiles(ctx)
+			out.UnitScan = &scan.stats
+			scanStatsPtr = &scan.stats
+			// Counted whether or not any directory answered: a directory that
+			// exists and refuses us is a gap, not a nonexistence (rule 8).
+			if scan.stats.Unreadable > 0 {
+				note("%d configured unit director(y/ies) exist but could not be read", scan.stats.Unreadable)
+			}
+			for _, name := range unionStrings(scan.installed, sortedKeys(scan.enabled)) {
+				svc := service{Name: name}
+				if scan.enabled[name] {
+					svc.UnitFileState = ptr("enabled")
+				}
+				out.Services = append(out.Services, svc)
+			}
+			if len(scan.stats.Dirs) > 0 {
+				out.Source = sourceUnitFiles
+				// §6.1.6 promises installed/enabled only. Saying which half
+				// is missing is the difference between a fact and a gap.
+				note("the file fallback reports installed and enabled state only: runtime state, disablement and static units are unknown (§6.1 source 6)")
+				if scan.stats.Truncated {
+					addBudget(fmt.Sprintf(
+						"our directory budget (%d entries per directory) cut the unit-file scan: the service list is a lower bound",
+						maxDirEntries))
+				}
+			}
+		}
+	}
+
+	if out.Source == sourceNone {
+		code := nothingCode(list, scanStatsPtr)
+		return finish(engine.Failed(code, nothingMessage(ctx, list, scanStatsPtr), nil), notes)
+	}
+
+	// Ranked problems: the first becomes the result's error, the others stay
+	// visible as notes (SPECS.md §1.3 — an unexplained degradation is a
+	// silent gap).
+	var probs []problem
+	budgetMsg := strings.Join(budgets, "; ")
+	if out.Source == sourceSystemctl {
+		if list.ufsErr != nil {
+			probs = append(probs, problem{execCode(list.ufsErr),
+				"systemctl list-unit-files failed: " + list.ufsErr.Error() +
+					"; there is no unit-file state, so enabled services could not be identified"})
+		}
+		if showErr != nil {
+			probs = append(probs, problem{execCode(showErr),
+				"systemctl show failed: " + showErr.Error() +
+					"; Type, RemainAfterExit and ConditionResult are unknown, so enabled-but-inactive units were not judged"})
+		}
+		if budgetMsg != "" {
+			probs = append(probs, problem{engine.CodeBudget, budgetMsg})
+		}
+		if g.total() > 0 {
+			probs = append(probs, problem{engine.CodeIncomplete, g.message()})
+		}
+		if causeProb != nil {
+			probs = append(probs, problem{causeProb.code, causeProb.message})
+		}
+	} else {
+		probs = append(probs, problem{runtimeCode(list), "runtime state unavailable: " + list.rowsErr.Error()})
+		if len(out.Services) == 0 {
+			probs = append(probs, problem{engine.CodeNoData,
+				"no service unit file was found under the configured unit directories"})
+		}
+		if budgetMsg != "" {
+			probs = append(probs, problem{engine.CodeBudget, budgetMsg})
+		}
+	}
+
+	if len(probs) == 0 {
+		return finish(engine.OK(out), notes)
+	}
+	res := engine.Partial(probs[0].code, probs[0].message, out)
+	for _, p := range probs[1:] {
+		notes = append(notes, p.message)
+	}
+	return finish(res, notes)
+}
+
+// finish attaches every note to the result.
+func finish(res *engine.Result, notes []string) *engine.Result {
+	for _, n := range notes {
+		res = res.WithNote(n)
+	}
+	return res
+}
+
+// initGate skips when the prerequisite init collector did not place this host
+// on systemd (SPECS.md §5, §6.1). Detection is its job; guessing here would
+// invent service data on an OpenRC host.
+func initGate(ctx *engine.Context) *engine.Result {
+	if ctx.Facts == nil {
+		return engine.Skipped(engine.CodeNotFound, "init system not detected")
+	}
+	switch sys := ctx.Facts.InitSystem(); sys {
+	case "systemd":
+		return nil
+	case "":
+		return engine.Skipped(engine.CodeNotFound, "init system not detected")
+	case "unknown":
+		// "unknown" means the init collector found no evidence either way.
+		// That is not the same fact as "not systemd", and saying so would be
+		// the guess facts exist to prevent.
+		return engine.Skipped(engine.CodeNotFound,
+			"init system reported as unknown: cannot tell whether systemd is in use")
+	default:
+		return engine.Skippedf(engine.CodeNotFound,
+			"systemd is not the init system on this host (init_system=%s)", sys)
+	}
+}
+
+// readListings runs §6.1.1–§6.1.3 and the activation listing, one command per
+// source, in the order the spec lists them.
+func readListings(ctx *engine.Context) listResult {
+	r := listResult{
+		rows:       map[string]row{},
+		unitFiles:  map[string]string{},
+		failed:     map[string]row{},
+		activators: map[string]row{},
+	}
+	if ctx.Offline {
+		r.offline = true
+		r.rowsErr = errors.New("offline mode: systemctl is never executed against a mounted tree (SPECS.md §4)")
+		return r
+	}
+	if ctx.Exec == nil {
+		r.rowsErr = errors.New("no exec runner in this context")
+		return r
+	}
+	bin := systemctlName(ctx)
+	if _, err := ctx.Exec.LookPath(bin); err != nil {
+		r.systemctlMissing = true
+		r.rowsErr = fmt.Errorf("%s is not in the exec PATH: %w", bin, err)
+		return r
+	}
+
+	// §6.1.1: what is loaded, running or not (--all includes the inactive).
+	out, trunc, err := systemctlOut(ctx, bin,
+		"list-units", "--type=service", "--all", "--no-legend", "--no-pager", "--plain")
+	r.truncated = trunc
+	switch {
+	case err != nil:
+		r.rowsErr = fmt.Errorf("systemctl list-units failed: %w", err)
+	default:
+		r.rows = parseUnitRows(out)
+		if len(r.rows) == 0 {
+			// The command ran but nothing parseable came back: never "this
+			// host has no services". Two very different causes — our own cap,
+			// or format drift — and neither may be reported as the other.
+			if trunc {
+				r.rowsErr = errors.New("no complete line of the systemctl list-units output fit inside the exec output cap (our limit)")
+			} else {
+				r.rowsErr = errors.New("systemctl list-units carried no parseable service line (the output is not what this parser expects)")
+			}
+		}
+	}
+
+	// §6.1.2: what is installed, and in which state.
+	out, trunc, err = systemctlOut(ctx, bin,
+		"list-unit-files", "--type=service", "--no-legend", "--no-pager", "--plain")
+	r.truncated = r.truncated || trunc
+	switch {
+	case err != nil:
+		r.ufsErr = fmt.Errorf("systemctl list-unit-files failed: %w", err)
+	default:
+		r.unitFiles = parseUnitFiles(out)
+		if len(r.unitFiles) == 0 {
+			if trunc {
+				r.ufsErr = errors.New("no complete line of the systemctl list-unit-files output fit inside the exec output cap (our limit)")
+			} else {
+				r.ufsErr = errors.New("systemctl list-unit-files carried no parseable unit file line")
+			}
+		}
+	}
+
+	// §6.1.3: everything that failed, of every unit type. An empty answer is
+	// a good answer here: this host has nothing failed. Both supplements are
+	// useless without runtime state, so they are not paid for when
+	// list-units did not answer.
+	if r.rowsErr == nil {
+		if out, trunc, err = systemctlOut(ctx, bin, "--failed", "--no-legend", "--no-pager"); err != nil {
+			r.failedErr = fmt.Errorf("systemctl --failed failed: %w", err)
+		} else {
+			r.failed = parseUnitRows(out)
+			// A cut here hides non-service failures, not the service list:
+			// it is a note, not a claim about the services we did list.
+			r.failedTrunc = trunc
+		}
+
+		// Activation states (§13 finding 2, "still to arbitrate"): a service
+		// backed by an active timer, socket or path is healthy when it is
+		// inactive. This is §6.1.1's own command with the types that do the
+		// activating; without a trustworthy answer the exclusion cannot be
+		// applied and no candidate is judged.
+		if out, actTrunc, err := systemctlOut(ctx, bin,
+			"list-units", "--type=timer,socket,path", "--all", "--no-legend", "--no-pager", "--plain"); err != nil {
+			r.actErr = fmt.Errorf("systemctl list-units --type=timer,socket,path failed: %w", err)
+		} else if actTrunc {
+			// Our cap: triggers past the cut are unknown to us, not absent.
+			r.actErr = errors.New("our exec output cap cut the timer/socket/path listing")
+		} else if parsed := parseUnitRows(out); len(parsed) == 0 && strings.TrimSpace(out) != "" {
+			// Non-empty but unparsable: drift, and the exclusion must not be
+			// claimed from a listing we did not understand.
+			r.actErr = errors.New("the timer/socket/path listing carried no parseable line")
+		} else {
+			r.activators = parsed
+		}
+	}
+	return r
+}
+
+// systemctlOut runs one systemctl command and returns its stdout.
+//
+// When our output cap cut the stream, the last line is incomplete by
+// construction — a fragment of a state field is not a state (AGENTS.md rule
+// 8, the kernelmodules precedent). It is dropped here, once, so no parser
+// downstream can mistake our own cut for the host's words.
+func systemctlOut(ctx *engine.Context, name string, args ...string) (string, bool, error) {
+	res, err := ctx.Exec.Run(ctx, name, args...)
+	if err != nil {
+		return "", false, err
+	}
+	out := string(res.Stdout)
+	if res.Truncated {
+		if i := strings.LastIndexByte(out, '\n'); i >= 0 {
+			out = out[:i+1]
+		} else {
+			out = "" // not one complete line survived our cap
+		}
+	}
+	return out, res.Truncated, nil
+}
+
+// systemctlName is the configured helper (keywords.yaml
+// systemd.service_command), defaulting to systemctl.
+func systemctlName(ctx *engine.Context) string {
+	if ctx.Config != nil {
+		if n := strings.TrimSpace(ctx.Config.Systemd.ServiceCommand); n != "" {
+			return n
+		}
+	}
+	return systemctlBin
+}
+
+// runtimeCode maps "there is no runtime state" to its machine-readable
+// reason: our offline rule, an absent helper, or a helper that failed.
+func runtimeCode(list listResult) engine.Code {
+	switch {
+	case list.offline:
+		return engine.CodeOffline
+	case list.systemctlMissing:
+		return engine.CodeNotFound
+	default:
+		return execCode(list.rowsErr)
+	}
+}
+
+// execCode keeps a deadline a deadline: hitting the collector's own deadline
+// is a timeout, and reporting it as a host-side exec failure would send the
+// analysis phase in the wrong direction.
+func execCode(err error) engine.Code {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return engine.CodeTimeout
+	}
+	return engine.CodeExecFailed
+}
+
+// nothingCode and nothingMessage explain a host where neither systemd's
+// manager nor its unit files answered. They must never claim a directory does
+// not exist when it exists and refused us: that is a permission, not an
+// absence (AGENTS.md rule 8).
+func nothingCode(list listResult, scan *scanStats) engine.Code {
+	if scan != nil && len(scan.Dirs) == 0 && scan.Unreadable > 0 {
+		return engine.CodePermission
+	}
+	return runtimeCode(list)
+}
+
+func nothingMessage(ctx *engine.Context, list listResult, scan *scanStats) string {
+	parts := []string{"no systemd unit state could be established"}
+	if list.rowsErr != nil {
+		parts = append(parts, list.rowsErr.Error())
+	}
+	dirs := unitDirs(ctx)
+	unreadable := scan != nil && len(scan.Dirs) == 0 && scan.Unreadable > 0
+	switch {
+	case len(dirs) == 0:
+		parts = append(parts, "keywords.yaml configures no systemd.unit_dirs")
+	case unreadable:
+		parts = append(parts, fmt.Sprintf(
+			"%d unit director(y/ies) exist but none could be read (%s)",
+			scan.Unreadable, strings.Join(dirs, ", ")))
+	default:
+		parts = append(parts, "no unit directory exists under the audited root ("+strings.Join(dirs, ", ")+")")
+	}
+	return strings.Join(parts, "; ")
+}
+
+func unitDirs(ctx *engine.Context) []string {
+	if ctx.Config == nil {
+		return nil
+	}
+	return ctx.Config.Systemd.UnitDirs
+}
+
+// buildViews merges the three listings into one view per known unit.
+func buildViews(list listResult) map[string]*unitView {
+	views := map[string]*unitView{}
+	get := func(name string) *unitView {
+		if v, ok := views[name]; ok {
+			return v
+		}
+		v := &unitView{name: name}
+		views[name] = v
+		return v
+	}
+	for _, name := range sortedKeys(list.rows) {
+		r := list.rows[name]
+		v := get(name)
+		v.load, v.active, v.sub = r.load, r.active, r.sub
+	}
+	// The failed listing reports units of every type; when list-units already
+	// knew one, its row wins (both are the manager's answer).
+	for _, name := range sortedKeys(list.failed) {
+		if views[name] != nil && views[name].active != "" {
+			continue
+		}
+		r := list.failed[name]
+		v := get(name)
+		v.load, v.active, v.sub = r.load, r.active, r.sub
+	}
+	for _, name := range sortedKeys(list.unitFiles) {
+		get(name).ufs = list.unitFiles[name]
+	}
+	return views
+}
+
+// servicesOf renders the full service list, sorted by name.
+func servicesOf(views map[string]*unitView) []service {
+	out := make([]service, 0, len(views))
+	for _, name := range sortedKeys(views) {
+		u := views[name]
+		s := service{Name: name}
+		if u.load != "" {
+			s.LoadState = ptr(u.load)
+		}
+		if a := u.activeState(); a != "" {
+			s.ActiveState = ptr(a)
+		}
+		if sub := u.subState(); sub != "" {
+			s.SubState = ptr(sub)
+		}
+		if fs := u.fileState(); fs != "" {
+			s.UnitFileState = ptr(fs)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// showTargets are the units whose §6.1.4 properties the rule needs: every
+// enabled unit that is not running (or whose state is unknown), every failed
+// unit, and every unit in a restart loop. Active, running units have nothing
+// to decide, so they cost no exec.
+func showTargets(views map[string]*unitView) ([]string, int) {
+	var targets []string
+	for _, name := range sortedKeys(views) {
+		u := views[name]
+		active, sub := u.activeState(), u.subState()
+		switch {
+		case active == "failed", sub == "auto-restart":
+			targets = append(targets, name)
+		case ufsEnabled(u.fileState()) && (active == "" || active == "inactive" || active == "activating"):
+			targets = append(targets, name)
+		}
+	}
+	if len(targets) > maxShowUnits {
+		return targets[:maxShowUnits], len(targets) - maxShowUnits
+	}
+	return targets, 0
+}
+
+// showResult is the outcome of §6.1.4.
+type showResult struct {
+	det       map[string]*detail
+	notes     []string
+	err       error // fatal: no properties at all
+	extErr    error // NRestarts was refused, the §6.1.4 set succeeded
+	truncated bool
+}
+
+// showDetails runs `systemctl show` for the given units. It asks for §6.1.4's
+// set plus NRestarts (§13 finding 1); if that combined call fails — an older
+// systemd rejects a property it does not have — it retries with §6.1.4's set
+// alone rather than losing everything.
+func showDetails(ctx *engine.Context, units []string) showResult {
+	res := showResult{det: map[string]*detail{}}
+	if len(units) == 0 {
+		return res
+	}
+	if ctx.Offline {
+		res.err = errors.New("offline mode: systemctl is never executed against a mounted tree (SPECS.md §4)")
+		return res
+	}
+	if ctx.Exec == nil {
+		res.err = errors.New("no exec runner in this context")
+		return res
+	}
+	bin := systemctlName(ctx)
+	args := func(props []string) []string {
+		a := []string{"show", "--no-pager"}
+		for _, p := range props {
+			a = append(a, "-p", p)
+		}
+		return append(a, units...)
+	}
+	out, trunc, err := systemctlOut(ctx, bin, args(showProperties)...)
+	if err != nil {
+		res.extErr = err
+		out, trunc, err = systemctlOut(ctx, bin, args(coreProperties)...)
+		if err != nil {
+			res.err = err
+			return res
+		}
+	}
+	res.truncated = trunc
+	det, unparsed := parseShow(out)
+	res.det = det
+	if unparsed > 0 {
+		res.notes = append(res.notes, fmt.Sprintf(
+			"%d property value(s) from systemctl show were not understood and left null", unparsed))
+	}
+	if res.extErr != nil {
+		res.notes = append(res.notes, fmt.Sprintf(
+			"systemctl show with the extended property set failed (%v); the §6.1.4 set succeeded, so NRestarts is unknown",
+			res.extErr))
+	}
+	return res
+}
+
+// coreProperties is §6.1.4 verbatim. Name goes first so every block of the
+// output can be attributed, whatever order systemd prints them in.
+var coreProperties = []string{
+	"Name", "ActiveState", "SubState", "UnitFileState", "Type", "RemainAfterExit",
+	"Result", "ExecMainStatus", "ExecMainCode", "StatusText", "ConditionResult",
+	"FragmentPath", "NeedDaemonReload",
+}
+
+// showProperties is the core set plus NRestarts (systemd ≥ 235, §13
+// finding 1), asked in the same call so a working host pays one exec.
+var showProperties = append(append([]string{}, coreProperties...), "NRestarts")
+
+// parseShow turns `systemctl show` output into unit name → properties.
+// Blocks are delimited by their Name= line rather than by blank lines, so the
+// parser does not depend on how systemd separates multiple units.
+func parseShow(out string) (map[string]*detail, int) {
+	byName := map[string]*detail{}
+	var cur *detail
+	unparsed := 0
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		key, val, found := strings.Cut(line, "=")
+		if !found {
+			unparsed++
+			continue
+		}
+		if key == "Name" {
+			if existing, ok := byName[val]; ok {
+				cur = existing
+			} else {
+				cur = &detail{}
+				byName[val] = cur
+			}
+			continue
+		}
+		if cur == nil {
+			continue // properties before any Name= line: nothing to attach to
+		}
+		// An empty value is systemd saying nothing: null, not "" (§1.3).
+		if val == "" {
+			continue
+		}
+		if !applyProperty(cur, key, val) {
+			unparsed++
+		}
+	}
+	return byName, unparsed
+}
+
+// applyProperty stores one property, reporting whether the value was
+// understood. Unknown keys are ignored: they are not a defect of this parser.
+func applyProperty(d *detail, key, val string) bool {
+	switch key {
+	case "ActiveState":
+		d.ActiveState = val
+	case "SubState":
+		d.SubState = val
+	case "UnitFileState":
+		d.UnitFileState = ptr(val)
+	case "Type":
+		d.Type = ptr(val)
+	case "Result":
+		d.Result = ptr(val)
+	case "StatusText":
+		d.StatusText = ptr(val)
+	case "FragmentPath":
+		d.FragmentPath = ptr(val)
+	case "RemainAfterExit":
+		b, ok := parseBool(val)
+		d.RemainAfterExit = b
+		return ok
+	case "ConditionResult":
+		b, ok := parseBool(val)
+		d.ConditionResult = b
+		return ok
+	case "NeedDaemonReload":
+		b, ok := parseBool(val)
+		d.NeedDaemonReload = b
+		return ok
+	case "ExecMainStatus":
+		n, ok := parseInt(val)
+		d.ExecMainStatus = n
+		return ok
+	case "ExecMainCode":
+		n, ok := parseInt(val)
+		d.ExecMainCode = n
+		return ok
+	case "NRestarts":
+		n, ok := parseInt(val)
+		d.NRestarts = n
+		return ok
+	}
+	return true
+}
+
+// parseBool reads the yes/no (and true/false) spellings systemctl prints.
+func parseBool(val string) (*bool, bool) {
+	switch strings.ToLower(val) {
+	case "yes", "true", "1":
+		return ptr(true), true
+	case "no", "false", "0":
+		return ptr(false), true
+	}
+	return nil, false
+}
+
+func parseInt(val string) (*int, bool) {
+	n, err := strconv.Atoi(strings.TrimSpace(val))
+	if err != nil {
+		return nil, false
+	}
+	return ptr(n), true
+}
+
+// ufsEnabled reports whether a unit-file state means "systemd starts this".
+// §6.1's set is {enabled, linked}; the -runtime spellings are the same states
+// for /run, which is wiped at reboot. masked, static, indirect, alias,
+// generated, transient and disabled are everything else — the allowlist does
+// the excluding the spec asks for (§6.1).
+func ufsEnabled(state string) bool {
+	switch state {
+	case "enabled", "linked", "enabled-runtime", "linked-runtime":
+		return true
+	}
+	return false
+}
+
+// judgeInputs is what judge may trust. Each field names the listing behind
+// one half of the rule; when that listing did not answer, the decision that
+// needs it is refused instead of guessed (SPECS.md §1.3).
+type judgeInputs struct {
+	activators map[string]string // name → active state, from the activation listing
+	triggersOK bool              // that listing answered completely
+	ufsKnown   bool              // list-unit-files answered
+}
+
+// judge applies §6.1's rule to one unit, or refuses to apply it (SPECS.md
+// §1.3: facts are not guesses).
+func judge(u *unitView, out *data, g *gaps, in judgeInputs) {
+	active := u.activeState()
+	sub := u.subState()
+	isService := strings.HasSuffix(u.name, ".service")
+
+	// §6.1: every failed unit is reported with its cause, enabled or not.
+	if active == "failed" {
+		out.Failed = append(out.Failed, finding{
+			Name: u.name, Reason: reasonFailed, detail: u.detailOf(),
+		})
+		if !isService {
+			// --failed also reports timers, mounts and paths: their failure
+			// is all §6.1 asks of them (the should-run rule needs Type).
+			return
+		}
+		// Fall through: a failed service is a candidate too, against the same
+		// exceptions as an inactive one — §6.1 writes the rule against
+		// ActiveState ∈ {inactive, failed}.
+	} else if !isService {
+		return
+	} else if sub == "auto-restart" {
+		// §13 finding 1 (still to arbitrate): a unit in auto-restart is
+		// failing right now — neither inactive nor failed, which is why §6.1's
+		// rule as written misses the most common real failure. It is reported
+		// whatever its unit file says: a disabled unit that is still
+		// restarting is a finding too. NRestarts enriches the report but gates
+		// nothing: SubState is the manager itself saying "I am restarting a
+		// unit that failed".
+		out.Violations = append(out.Violations, finding{
+			Name: u.name, Reason: reasonCrashLoop, detail: u.detailOf(),
+		})
+		return
+	}
+
+	ufs := u.fileState()
+	switch {
+	case active == "failed" && ufsEnabled(ufs):
+		judgeCandidate(u, out, g, in, true)
+	case active == "inactive" && ufsEnabled(ufs):
+		judgeCandidate(u, out, g, in, false)
+	case active == "" && ufsEnabled(ufs):
+		g.noRuntime++
+	case (active == "" || active == "inactive") && ufs == "" && in.ufsKnown:
+		// No source knows its unit-file state: transient, alias or
+		// unmanaged — nothing can say whether it should run. When
+		// list-unit-files itself failed, in.ufsKnown is false and the
+		// primary message carries that fact: counting it here would blame
+		// the host for our failed exec (AGENTS.md rule 8).
+		g.noUnitFile++
+	}
+}
+
+// judgeCandidate decides one enabled service that is inactive or failed:
+// excused, healthy, or a violation. Every early return is a unit this
+// collector refuses to call broken without the fact that would prove it.
+func judgeCandidate(u *unitView, out *data, g *gaps, in judgeInputs, failed bool) {
+	d := u.det
+	if d == nil {
+		// No properties: the oneshot exception and the condition bucket
+		// cannot be applied, and guessing them would manufacture findings.
+		g.noDetail++
+		return
+	}
+	// §6.1: ConditionResult=false is "intentionally not started (condition
+	// unmet)" — reported separately, never as a failure. Only an inactive
+	// unit can be that: a failed one did try to start.
+	if !failed && d.ConditionResult != nil && !*d.ConditionResult {
+		out.Conditions = append(out.Conditions, finding{
+			Name: u.name, Reason: reasonConditionUnmet, detail: u.detailOf(),
+		})
+		return
+	}
+	// §6.1: a completed oneshot is legitimately inactive. The exception is
+	// written against ActiveState ∈ {inactive, failed}, so it excuses a
+	// failed oneshot from should_run_violations as well — failed[] still
+	// reports it with its cause, which is what §6.1 asks of failures.
+	switch {
+	case d.Type == nil:
+		g.unknownType++
+		return
+	case *d.Type == "oneshot":
+		if d.RemainAfterExit == nil {
+			g.unknownRemain++
+			return
+		}
+		if !*d.RemainAfterExit {
+			return // ran to completion: inactive is its normal end state
+		}
+	}
+	// §13 finding 2 (still to arbitrate): an inactive unit with an active
+	// timer, socket or path is healthy — activation, not a stopped daemon.
+	// systemd's convention is <name>.timer/.socket/.path → <name>.service; an
+	// explicit Unit=/Service= override lives outside that convention.
+	if !failed {
+		if !in.triggersOK {
+			// The listing that would have ruled it out did not answer: an
+			// unknown excuse is not an absent excuse, so this unit is counted
+			// rather than reported (and a failed unit needs no excuse).
+			g.unknownTrigger++
+			return
+		}
+		if triggerActive(u.name, in.activators) {
+			g.excluded++
+			return
+		}
+	}
+	reason := reasonEnabledInactive
+	if failed {
+		// The state field of this finding says "failed": the reason must not
+		// say "inactive" (Phase 2 branches on reason strings).
+		reason = reasonEnabledFailed
+	}
+	out.Violations = append(out.Violations, finding{
+		Name: u.name, Reason: reason, detail: u.detailOf(),
+	})
+}
+
+// triggerActive reports whether one of this service's activating units is
+// active. The activation listing answered "not loaded" for anything absent,
+// and a unit that is not loaded is not running.
+func triggerActive(name string, activators map[string]string) bool {
+	base := strings.TrimSuffix(name, ".service")
+	if base == name {
+		return false
+	}
+	for _, suffix := range []string{".timer", ".socket", ".path"} {
+		if st, ok := activators[base+suffix]; ok && st == "active" {
+			return true
+		}
+	}
+	return false
+}
+
+// detailOf flattens everything known about a unit, preferring the listing
+// (§6.1.1) over `systemctl show` when both answered — they are the same
+// manager's answer milliseconds apart.
+func (u *unitView) detailOf() detail {
+	d := detail{
+		ActiveState:   u.activeState(),
+		SubState:      u.subState(),
+		UnitFileState: ufsPtr(u.fileState()),
+	}
+	if u.det != nil {
+		s := u.det
+		d.Type = s.Type
+		d.RemainAfterExit = s.RemainAfterExit
+		d.Result = s.Result
+		d.ExecMainStatus = s.ExecMainStatus
+		d.ExecMainCode = s.ExecMainCode
+		d.StatusText = s.StatusText
+		d.ConditionResult = s.ConditionResult
+		d.FragmentPath = s.FragmentPath
+		d.NeedDaemonReload = s.NeedDaemonReload
+		d.NRestarts = s.NRestarts
+	}
+	return d
+}
+
+func (u *unitView) activeState() string {
+	if u.active != "" {
+		return u.active
+	}
+	if u.det != nil {
+		return u.det.ActiveState
+	}
+	return ""
+}
+
+func (u *unitView) subState() string {
+	if u.sub != "" {
+		return u.sub
+	}
+	if u.det != nil {
+		return u.det.SubState
+	}
+	return ""
+}
+
+// fileState is the unit-file state: the listing (§6.1.2) first, then what
+// `systemctl show` reported. A failed listing must not cost a finding its
+// "enabled" half — show asked about that very unit and answered.
+func (u *unitView) fileState() string {
+	if u.ufs != "" {
+		return u.ufs
+	}
+	if u.det != nil && u.det.UnitFileState != nil {
+		return *u.det.UnitFileState
+	}
+	return ""
+}
+
+// ---- cause enrichment (§6.1.5) -----------------------------------------
+
+// causeProblem is why the journal did not answer. It can coexist with a
+// usable cause: systemctl status often explains a unit perfectly well while
+// the journal refuses us, and §7 still wants that degradation reported.
+type causeProblem struct {
+	code    engine.Code
+	message string
+}
+
+// rank orders problems by how telling they are; the most telling becomes the
+// result's error.
+func (p *causeProblem) rank() int {
+	switch p.code {
+	case engine.CodePermission:
+		return 4
+	case engine.CodeNotFound:
+		return 3
+	case engine.CodeExecFailed:
+		return 2
+	default:
+		return 1
+	}
+}
+
+// causeResult is one unit's cause attempt.
+type causeResult struct {
+	text    string        // "" when nothing usable came back
+	why     string        // why text is "" (for notes)
+	problem *causeProblem // set when the journal did not answer
+	empty   bool          // the journal answered with no entries
+	cut     bool          // our exec output cap cut one of the two streams
+}
+
+// collectCauses attaches journal (or status) tails to failed[] and
+// violations[], failed first: the budget exists for the 3 a.m. case, and "a
+// daemon is crashing" is that case.
+func collectCauses(ctx *engine.Context, out *data) (*causeProblem, []string) {
+	targets := causeTargets(out)
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	lines := journalLines(ctx)
+
+	var notes []string
+	var problems []*causeProblem
+	var misses []string
+	collected, empty, cut := 0, 0, 0
+
+	for i, name := range targets {
+		if i >= maxCauseLookups {
+			notes = append(notes, fmt.Sprintf(
+				"causes collected for %d of %d unit(s) needing one (cause budget %d; failed units first)",
+				collected, len(targets), maxCauseLookups))
+			break
+		}
+		cr := unitCause(ctx, name, lines)
+		if cr.problem != nil {
+			problems = append(problems, cr.problem)
+		}
+		if cr.cut {
+			cut++
+		}
+		if cr.text != "" {
+			collected++
+			attachCause(out, name, cr.text)
+			// Only a unit whose cause actually came from the status fallback
+			// belongs in this note: claiming it while the text is missing
+			// would be two contradictory facts in one result.
+			if cr.empty {
+				empty++
+			}
+			continue
+		}
+		if len(misses) < 3 {
+			misses = append(misses, name+": "+cr.why)
+		}
+	}
+	if empty > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"the journal had no entries for %d unit(s): their cause is the %s status tail",
+			empty, systemctlName(ctx)))
+	}
+	if cut > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"our exec output cap cut the cause of %d unit(s): the text we kept is partial", cut))
+	}
+	if len(misses) > 0 {
+		notes = append(notes, "no cause text for "+strings.Join(misses, "; "))
+	}
+
+	var problem *causeProblem
+	for _, p := range problems {
+		if problem == nil || p.rank() > problem.rank() {
+			problem = p
+		}
+	}
+	if problem == nil && collected == 0 {
+		problem = &causeProblem{
+			code:    engine.CodeIncomplete,
+			message: "no cause text came back from journalctl or systemctl status",
+		}
+	}
+	return problem, notes
+}
+
+// unitCause runs §6.1.5: journalctl first, `systemctl status` as the
+// fallback. Both are best effort; the journal's failure is recorded even
+// when the fallback succeeds, because §7 wants a non-root audit to say so.
+func unitCause(ctx *engine.Context, name string, lines int) causeResult {
+	var res causeResult
+	bin := systemctlName(ctx)
+
+	var jErr error
+	jMissing := false
+	jCut := false
+	if _, err := ctx.Exec.LookPath(journalctlBin); err != nil {
+		jMissing = true
+	} else {
+		// -b (§13 finding 3): without it the "cause" may be three weeks old,
+		// from another boot entirely.
+		jres, err := ctx.Exec.RunOpts(ctx, journalctlBin,
+			[]string{"-b", "-n", strconv.Itoa(lines), "--no-pager", "-u", name}, execx.Opts{})
+		switch {
+		case err != nil:
+			jErr = err
+		case jres.Truncated:
+			// Our cap keeps the *head* of the stream — the oldest lines of
+			// the window, the stale cause §13 finding 3 exists to prevent.
+			// Our limit, our sentence: it is discarded, not reported.
+			jCut = true
+			res.cut = true
+		default:
+			if txt := journalText(string(jres.Stdout)); txt != "" {
+				res.text = txt
+				return res // the journal answered: no degradation at all
+			}
+			res.empty = true
+		}
+	}
+
+	// Fallback: `systemctl status -n <lines>` runs unprivileged and prints
+	// the same state the journal would lead with.
+	var statusText string
+	var sErr error
+	if _, err := ctx.Exec.LookPath(bin); err != nil {
+		sErr = err
+	} else {
+		sres, err := ctx.Exec.RunOpts(ctx, bin,
+			[]string{"status", "-n", strconv.Itoa(lines), "--no-pager", name},
+			// systemctl status exits 3 for an inactive unit and 4 for an
+			// unknown one on recent systemd; those exits carry the answer.
+			execx.Opts{AllowExit: []int{0, 1, 3, 4}})
+		if err != nil {
+			sErr = err
+		} else {
+			if sres.Truncated {
+				// The head survived, and the head of `systemctl status` is
+				// Loaded/Active/Result — what a cause needs most.
+				res.cut = true
+			}
+			statusText = statusCause(sres.Stdout)
+		}
+	}
+	res.text = statusText
+
+	// The journal did not answer: record why, ranked for the result.
+	switch {
+	case jMissing && sErr != nil:
+		res.problem = &causeProblem{
+			code:    engine.CodeNotFound,
+			message: "journalctl and " + bin + " status are not in the exec PATH: no cause was collected",
+		}
+	case jMissing && statusText == "":
+		// The journal is absent and the fallback came back empty: claiming
+		// "the cause is the status tail" here would assert a text nobody
+		// produced (SPECS.md §1.3).
+		code := engine.CodeIncomplete
+		if sErr != nil {
+			code = execCode(sErr)
+		}
+		res.problem = &causeProblem{
+			code:    code,
+			message: "journalctl is not in the exec PATH and the " + bin + " status fallback returned no text: no cause was collected",
+		}
+	case jMissing:
+		res.problem = &causeProblem{
+			code:    engine.CodeNotFound,
+			message: "journalctl is not in the exec PATH: the cause is the " + bin + " status tail only",
+		}
+	case isPermission(jErr):
+		msg := "journal unreadable without root"
+		switch {
+		case sErr != nil:
+			msg += "; the " + bin + " status fallback failed: " + sErr.Error()
+		case statusText == "":
+			msg += "; the " + bin + " status fallback returned no text"
+		default:
+			msg += " (the cause is the " + bin + " status tail)"
+		}
+		res.problem = &causeProblem{code: engine.CodePermission, message: msg}
+	case jCut:
+		msg := "our exec output cap cut the journal tail (our limit, not the host's): the cause is the " + bin + " status tail"
+		if statusText == "" {
+			msg = "our exec output cap cut the journal tail and the " + bin + " status fallback returned no text: no cause was collected"
+		}
+		res.problem = &causeProblem{code: engine.CodeBudget, message: msg}
+	case jErr != nil:
+		msg := "journalctl failed: " + jErr.Error()
+		if sErr != nil {
+			msg += "; the " + bin + " status fallback failed: " + sErr.Error()
+		}
+		// A deadline is a timeout, not a host-side failure.
+		res.problem = &causeProblem{code: execCode(jErr), message: msg}
+	}
+
+	if res.text == "" {
+		var parts []string
+		switch {
+		case jMissing:
+			parts = append(parts, "journalctl: not in the exec PATH")
+		case jErr != nil:
+			parts = append(parts, "journalctl: "+jErr.Error())
+		case jCut:
+			parts = append(parts, "journalctl: output cut by our exec output cap")
+		case res.empty:
+			parts = append(parts, "journalctl: no entries")
+		}
+		switch {
+		case sErr != nil:
+			parts = append(parts, bin+" status: "+sErr.Error())
+		case statusText == "":
+			parts = append(parts, bin+" status: no text")
+		}
+		res.why = strings.Join(parts, "; ")
+	}
+	return res
+}
+
+// journalText keeps the journal tail, dropping the marker systemd prints for
+// an empty journal (it is an answer, not a cause). The *tail* is the newest
+// part of the window and the part a cause needs; maxCauseLines bounds it in
+// case keywords.yaml asks for an absurd window.
+func journalText(out string) string {
+	s := strings.TrimSpace(out)
+	if s == "-- No entries --" {
+		return ""
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) > maxCauseLines {
+		lines = lines[len(lines)-maxCauseLines:]
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// statusCause is the `systemctl status` text kept as a cause. It keeps the
+// *head*: the first lines are Loaded, Active and Result — the verdict — while
+// the journal excerpt behind them is already bounded by -n.
+func statusCause(out []byte) string {
+	s := strings.TrimRight(string(out), "\n")
+	if strings.TrimSpace(s) == "" {
+		return ""
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) > maxCauseLines {
+		lines = lines[:maxCauseLines]
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// isPermission recognizes a refused read: execx surfaces the helper's own
+// stderr, which is where journalctl writes the reason.
+func isPermission(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "permission denied") || strings.Contains(s, "access denied")
+}
+
+// causeTargets orders the units that deserve a cause, within the budget:
+// failed first, then violations, sorted inside each group, deduplicated — so
+// the cut is deterministic (SPECS.md §1.6) and the same host always keeps
+// the same causes.
+func causeTargets(out *data) []string {
+	seen := make(map[string]bool)
+	var names []string
+	for _, list := range [][]finding{out.Failed, out.Violations} {
+		group := make([]string, 0, len(list))
+		for _, f := range list {
+			if seen[f.Name] {
+				continue
+			}
+			seen[f.Name] = true
+			group = append(group, f.Name)
+		}
+		sort.Strings(group)
+		names = append(names, group...)
+	}
+	return names
+}
+
+// attachCause writes the same cause into every finding that names the unit:
+// a unit can be both failed and a should-run violation.
+func attachCause(out *data, name, cause string) {
+	for _, list := range [][]finding{out.Violations, out.Failed} {
+		for i := range list {
+			if list[i].Name == name {
+				c := cause
+				list[i].Cause = &c
+			}
+		}
+	}
+}
+
+// journalLines is keywords.yaml's journal_lines, with a safe default when
+// the tunable is unset (an absent key must not turn into "-n 0") and a
+// ceiling when it is absurd: one misconfigured key must not turn a cause
+// into a megabyte of JSON. The ceiling is our own limit, applied before we
+// ever ask the host for anything.
+func journalLines(ctx *engine.Context) int {
+	n := defaultJournalLines
+	if ctx.Config != nil && ctx.Config.Systemd.JournalLines > 0 {
+		n = ctx.Config.Systemd.JournalLines
+	}
+	if n > maxJournalLines {
+		return maxJournalLines
+	}
+	return n
+}
+
+// ---- file fallback (§6.1.6) --------------------------------------------
+
+// unitFileScan is what the file fallback found.
+type unitFileScan struct {
+	installed []string        // every service unit file seen, sorted
+	enabled   map[string]bool // name → found in a *.wants/ directory
+	stats     scanStats
+}
+
+// scanUnitFiles enumerates the configured unit directories: a service file at
+// the top level is installed, a symlink inside a *.wants/ directory is
+// enabled (§6.1.6).
+//
+// File contents are deliberately not read. §6.1.6 promises installed and
+// enabled state only, both are directory facts, and reading every unit file
+// in a tree we do not control is a budget we would have to invent a number
+// for.
+func scanUnitFiles(ctx *engine.Context) unitFileScan {
+	s := unitFileScan{installed: []string{}, enabled: map[string]bool{}}
+	seen := map[string]bool{}
+	dirs := append([]string{}, unitDirs(ctx)...)
+	sort.Strings(dirs)
+
+	for _, dir := range dirs {
+		if !ctx.Root.Exists(dir) {
+			continue // /lib vs /usr/lib: exactly one of them is usually there
+		}
+		entries, err := ctx.Root.ReadDir(dir)
+		if err != nil {
+			// An absent directory is normal; a directory that exists and
+			// refuses us is a gap we must count (SPECS.md §1.3).
+			s.stats.Unreadable++
+			continue
+		}
+		if len(entries) > maxDirEntries {
+			entries = entries[:maxDirEntries]
+			s.stats.Truncated = true
+		}
+		s.stats.Dirs = append(s.stats.Dirs, dir)
+
+		for _, e := range entries {
+			child := path.Join(dir, e.Name())
+			switch {
+			case strings.HasSuffix(e.Name(), ".wants") && ctx.Root.IsDir(child):
+				s.scanWants(ctx, child)
+			case strings.HasSuffix(e.Name(), ".service"):
+				s.stats.Files++
+				if !seen[e.Name()] {
+					seen[e.Name()] = true
+					s.installed = append(s.installed, e.Name())
+				}
+			}
+		}
+	}
+	sort.Strings(s.installed)
+	return s
+}
+
+// scanWants reads one *.wants/ directory: every service entry in it is a
+// unit systemd starts when that target is active. Dangling symlinks count —
+// an enabled unit whose file was deleted is a broken service, not an absent
+// one, and hiding it would hide the breakage.
+func (s *unitFileScan) scanWants(ctx *engine.Context, dir string) {
+	entries, err := ctx.Root.ReadDir(dir)
+	if err != nil {
+		s.stats.Unreadable++
+		return
+	}
+	if len(entries) > maxDirEntries {
+		entries = entries[:maxDirEntries]
+		s.stats.Truncated = true
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".service") {
+			s.enabled[e.Name()] = true
+		}
+	}
+}
+
+// parseUnitRows parses §6.1.1's and §6.1.3's listings: UNIT LOAD ACTIVE SUB
+// DESCRIPTION, one unit per line. A line whose first field is not a unit name
+// is dropped: even with --no-legend some versions still print a summary line
+// such as "123 loaded units listed." and reading "123" as a unit would be
+// worse than dropping it. First occurrence wins, as in the openrc parser.
+func parseUnitRows(out string) map[string]row {
+	rows := map[string]row{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 || !isUnitName(f[0]) {
+			continue
+		}
+		if _, dup := rows[f[0]]; dup {
+			continue
+		}
+		rows[f[0]] = row{load: f[1], active: f[2], sub: f[3]}
+	}
+	return rows
+}
+
+// parseUnitFiles parses §6.1.2: UNIT FILE STATE [VENDOR PRESET]. Only the
+// first two fields matter; the state is kept verbatim ("enabled-runtime" is
+// what systemd printed).
+func parseUnitFiles(out string) map[string]string {
+	files := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 || !isUnitName(f[0]) {
+			continue
+		}
+		if _, dup := files[f[0]]; dup {
+			continue
+		}
+		files[f[0]] = f[1]
+	}
+	return files
+}
+
+// isUnitName is deliberately strict: a unit name has a dot, with something
+// on both sides of it.
+func isUnitName(s string) bool {
+	i := strings.LastIndexByte(s, '.')
+	return i > 0 && i < len(s)-1
+}
+
+// ---- small helpers -----------------------------------------------------
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func unionStrings(a, b []string) []string {
+	seen := map[string]bool{}
+	for _, k := range a {
+		seen[k] = true
+	}
+	for _, k := range b {
+		seen[k] = true
+	}
+	return sortedKeys(seen)
+}
+
+// ptr returns a pointer to a copy: fields are pointers because absent must
+// never be confused with a value (SPECS.md §1.3).
+func ptr[T any](v T) *T { return &v }
+
+func ufsPtr(state string) *string {
+	if state == "" {
+		return nil
+	}
+	return ptr(state)
 }
