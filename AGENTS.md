@@ -180,7 +180,8 @@ are shared contracts, and everyone pays for them.
 
 | Collector | State |
 |---|---|
-| `init`, `distribution`, `load` | implemented — read them before writing a new one |
-| the other ten | stubs |
+| `init`, `distribution`, `load` | implemented, reference patterns — read them before writing a new one |
+| `ansible` | implemented — the reference for a multi-signal heuristic collector |
+| the other nine | stubs |
 
 `make stubs` prints the remaining ones, with their file paths.

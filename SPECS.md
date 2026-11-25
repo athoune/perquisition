@@ -1,8 +1,8 @@
 # SPECS — perquisition
 
 Status: draft v0.4 (2026-11-25) — v1 scope is decided and the skeleton is
-implemented: engine, contracts and three collectors (`init`, `distribution`,
-`load`); the other ten are registered stubs.
+implemented: engine, contracts and four collectors (`init`, `distribution`,
+`load`, `ansible`); the other nine are registered stubs.
 Changes from v0.3: the envelope is decided (structured `error`, `notes[]`,
 `audit.id`/`machine_id`/`boot_id`/`requested[]`, `cap_eff`), the os-release
 parser is in-tree rather than a module, and the parallel-work contract is
