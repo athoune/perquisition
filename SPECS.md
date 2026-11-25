@@ -1,0 +1,844 @@
+# SPECS — perquisition
+
+Status: draft v0.3 (2026-11-25) — syft is out of v1; the probe collects a
+package inventory, the local phase builds the SBOM (see §6.11, §12).
+Changes from v0.2: syft removed, collector `sbom` → `packages`,
+read-only contract back to strict (no temp dir), riscv64 demoted to a cited
+candidate target, dependency policy reduced to a justified allowlist.
+
+`perquisition` audits a legacy server ("kitten", not "cattle") over SSH: a single
+static Go binary is pushed to the target, executed, and prints one JSON audit to
+STDOUT. No agent, no installation, no prerequisites on the target.
+
+Phase 1 (this spec): collection only — **facts, not standards**. Phase 2 (out of
+scope): local analysis (Python, SQLite + SQL, per `TODO.md`), which is where
+SBOM documents (SPDX/CycloneDX via syft) are produced and fed to Grype. Phase 3
+(out of scope): MCP server.
+
+## 1. Design principles
+
+1. **Files first, exec last resort.** Prefer reading `/proc`, `/sys`, `/etc`
+   directly. Executed commands are a fallback, used only after capability
+   detection (`exec.LookPath`) and always with a timeout. The target's command
+   set is unknown by construction.
+2. **Strict read-only contract.** The probe writes nothing on the target — not
+   `/tmp`, not logs, not state. The only write is the operator's `scp` of the
+   binary itself. No scratch directory: every collector reads existing files,
+   and the package scanners parse in place (go-rpmdb opens the rpmdb read-only —
+   no lock file, no scratch copy). If a future collector genuinely needs scratch
+   space, the contract is amended deliberately, in the open — never by accident.
+   **Asserted by test, not promised**: an integration run under
+   `strace -f -e trace=openat,creat,unlink,rename,renameat` must show zero
+   write-capable syscalls on the host filesystem (§11).
+   No outbound network connection (the Docker unix socket is local IPC, not
+   network).
+3. **Partial results are first-class.** Every collector reports its own status;
+   one failure never aborts the audit. "Silently incomplete" is the worst
+   failure mode for an audit tool.
+4. **Bounded work.** Every walk, grep, exec and parse has an explicit budget
+   (file count, depth, size, duration) and the process has a memory ceiling
+   (§4). No unbounded full-disk scan and no unbounded buffer: memory
+   exhaustion is the one failure that produces no JSON at all.
+5. **Non-root is a design constraint**, not an afterthought: see §7 coverage
+   matrix. Each collector declares its privilege requirement and degrades
+   explicitly (`skipped` with a reason) instead of pretending.
+6. **Deterministic output.** Same machine, same input → same JSON (arrays
+   sorted, `LC_ALL=C` for exec, UTC timestamps). Enables golden-file tests.
+
+## 2. Architecture
+
+```
+perquisition/
+  cmd/perquisition/main.go        # flags, wiring, exit codes
+  internal/engine/               # runner, envelope, exec helper, budgets
+  internal/collect/<name>/       # one package per collector
+  internal/pkgdb/                # package-DB parsers: dpkg, apk, pacman, rpm, ... (§6.11)
+  internal/config/keywords.yaml  # tunable patterns, go:embed'd (per TODO.md)
+  SPECS.md
+  THIRD_PARTY_NOTICES            # go-rpmdb (MIT), modernc (BSD-3), yaml
+```
+
+- **Build-time modules** (per `TODO.md`): collectors can be excluded with build
+  tags. With syft gone, the only remaining candidate is the rpm backend of
+  §6.11 (`-tags norpm` drops go-rpmdb and its sqlite closure, ~20 MB): useful
+  for a dpkg/apk-only deployment. Pattern: the collector imports its backend
+  from a tagged file. Measure before shipping the tag — one tag nobody uses is
+  worse than none.
+- **Constants in YAML** (per `TODO.md`): keyword lists (Ansible markers,
+  sudo patterns, initrd hints, excluded walk dirs) live in
+  `internal/config/keywords.yaml`, embedded with `go:embed`, so an auditor
+  tunes detection without touching Go code. The embedded blob's SHA-256 is
+  reported as `probe.config_sha256` (§3): editing the YAML otherwise changes
+  audit results silently at a constant binary version, which breaks both
+  determinism (§1.6) and the ability to reproduce a past audit.
+  YAML is now a *chosen* dependency rather than a free ride (§8): JSON would
+  cost zero dependencies but cannot carry comments, and a keyword file nobody
+  can annotate ages badly.
+- **Filesystem root indirection**: collectors never touch absolute paths
+  directly; they read through an injected root (§4), which is what makes
+  `--root` and the unit tests possible.
+- Code and comments in English (project is public).
+
+## 3. Output contract
+
+Single JSON object on STDOUT. Human diagnostics only on STDERR (warnings by
+default, full trace with `--verbose`). Nothing else on STDOUT, ever.
+
+Exit codes: `0` = audit emitted (possibly partial), `1` = fatal (no JSON),
+`2` = usage error.
+
+```jsonc
+{
+  "schema_version": "1.0.0",          // semver of THIS envelope
+  "probe":   { "name": "perquisition", "version": "0.1.0", "commit": "…", "built_at": "…",
+               "config_sha256": "…" },
+  "audit":   {
+    "started_at": "…Z", "finished_at": "…Z", "duration_ms": 4210,
+    "hostname": "…", "kernel": "…", "arch": "amd64",
+    "privileges": { "uid": 0, "euid": 0, "is_root": true, "groups": ["…"] },
+    "sample_window_ms": 1000           // 0 if --sample 0
+  },
+  "results": {
+    "<collector>": {
+      "status": "ok | partial | error | skipped",
+      "error": null,                   // machine-readable reason when not ok
+      "duration_ms": 12,
+      "data": { }
+    }
+  }
+}
+```
+
+- `schema_version` bumps: major = breaking field change, minor = additive.
+- Volatile fields (timestamps, PIDs) are excluded from golden tests.
+- Sensitive output warning: the audit contains hostnames, users, ports,
+  package versions — treat the file as confidential.
+
+CLI (kept minimal): `--version`, `--list-collectors`, `--only a,b`,
+`--skip x`, `--timeout DUR`, `--sample DUR`, `--root DIR`,
+`--packages=on|off` (sugar for `--skip packages`),
+`--collect-raw-pkgdb` (open question, §13), `--pretty`, `--verbose`.
+
+Defaults: per-collector timeout 15 s, `--sample 1s`, `--packages=on`,
+`--root` unset (= live mode, the host itself), no global timeout (`--timeout`
+optional watchdog).
+
+## 4. Collection engine
+
+`internal/engine` provides:
+
+- **Exec helper**: `exec.CommandContext` + timeout; before running, verify the
+  binary exists (`exec.LookPath` against an explicit PATH:
+  `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`); force
+  `LC_ALL=C LANG=C`; never invoke a shell (`sh -c`) — argv only; capture
+  stdout/stderr separately; non-zero exit → collector `partial`, not `error`,
+  unless no data at all was obtained.
+- **Budgets**: shared helpers for bounded directory walks (max depth, max
+  files, skip-list) and bounded file content scans (max file size, max matches).
+- **Filesystem root indirection** (`--root DIR`, v1): every collector reads
+  through an injected root, never through absolute paths. Live mode opens `/`
+  with `os.OpenRoot` (Go ≥ 1.25, `Root.FS()`) so the same code path also guards
+  against symlink escapes when the tree is untrusted; unit tests inject
+  `testdata/roots/<case>/`; `--root` points at a mounted disk image or a
+  container `MergedDir` for an offline audit.
+  This is an **offline, config-level** audit and must say so rather than
+  degrade silently: an image tree carries no `/proc` and no `/sys`, so every
+  runtime collector (systemd runtime state, network, load, kernel_modules,
+  selinux runtime, apparmor runtime, docker socket) reports `skipped` with
+  `error: "offline mode: runtime data unavailable"`, exec-based fallbacks are
+  disabled (no foreign binary is ever executed against a mounted image), and
+  config-level collectors (distribution, packages, initrd, sudo, ansible,
+  systemd unit-file state) run unchanged.
+- **Memory budget**: peak RSS ceiling at 200 MB, enforced with
+  `debug.SetMemoryLimit` so the Go GC trades CPU for heap instead of letting the
+  OOM killer take the process — a killed probe emits no JSON, which would
+  violate principle 3. With syft gone the expected peak is in the tens of MB
+  (text package DBs, bounded walks); the ceiling is cheap insurance and the
+  guard for the initrd decompressor (§6.6). The probe reports
+  `audit.peak_rss_bytes` (VmHWM from `/proc/self/status`) so the cost is
+  measured, and re-checked at each release. Verified in CI by a full audit in a
+  container with `--memory=256m` (§11).
+- **Parallelism**: light collectors run concurrently (semaphore ≈ GOMAXPROCS);
+  SBOM runs last with its own budget. JSON map keys are sorted by
+  `encoding/json` → deterministic order.
+
+## 5. Init detection (collector `init`)
+
+Shared by everything below; runs first.
+
+- PID 1: read `/proc/1/comm` (+ `/proc/1/exe` symlink when readable).
+- Artifacts: systemd (`/run/systemd/system`), OpenRC (`/etc/runlevels`,
+  `/sbin/rc-status`), sysvinit (`/etc/inittab` + `/etc/rc*.d`), container hints
+  (`/.dockerenv`, `/proc/1/cgroup`).
+- Output: `{ "pid1": "…", "init_system": "systemd|openrc|sysvinit|busybox|unknown",
+  "is_container": true|false }`.
+- Collectors whose init system is absent report `skipped` with
+  `error: "init system not detected"` — they never invent data.
+
+## 6. Collectors (v1)
+
+### 6.1 systemd (`systemd`)
+
+**Goal** (per user): find services that *should* be running but are not, and
+know the *cause*.
+
+Sources, in order:
+
+1. `systemctl list-units --type=service --all --no-legend --no-pager --plain`
+2. `systemctl list-unit-files --type=service --no-legend --no-pager --plain`
+3. `systemctl --failed --no-legend --no-pager`
+4. `systemctl show <unit>` with properties: `ActiveState`, `UnitFileState`,
+   `Type`, `RemainAfterExit`, `Result`, `ExecMainStatus`, `ExecMainCode`,
+   `StatusText`, `ConditionResult`, `FragmentPath`, `NeedDaemonReload`
+5. Cause enrichment (best effort, may be denied without root):
+   `journalctl -n 40 --no-pager -u <unit>`, else `systemctl status -n 40 <unit>`
+6. File-based fallback when `systemctl` is absent: parse unit files under
+   `/etc/systemd/system`, `/lib/systemd/system`, `/usr/lib/systemd/system`
+   and enabled symlinks in `*.wants/` — gives installed/enabled state only,
+   runtime state → `partial`.
+
+**"Should run but doesn't" rule** (explicit to avoid false positives):
+
+- candidate = `UnitFileState ∈ {enabled, linked}` **and**
+  `ActiveState ∈ {inactive, failed}` **and**
+  NOT (`Type = oneshot` AND `RemainAfterExit ≠ true`) — completed oneshots are
+  legitimately inactive;
+- `masked`, `static`, `indirect`, `alias`, `generated`, `transient` excluded;
+- `ConditionResult = false` reported separately as "intentionally not started
+  (condition unmet)", not as a failure;
+- every `failed` unit is always reported with its cause.
+
+Data: full service list (name, load, active, sub, unit-file state), the
+`should_run_violations[]` array with cause fields, `failed[]` with cause,
+journal tail when readable (else cause fields only + note).
+
+Non-root: `list-units` / `show` work unprivileged; journal access usually
+denied → `partial` with `error: "journal unreadable without root"`.
+
+### 6.2 OpenRC (`openrc`) — Alpine
+
+Detection via `init`. Arch Linux runs systemd (since 2012): no separate
+collector; the systemd collector covers it.
+
+- Should-run: symlinks in `/etc/runlevels/<runlevel>/*` (runlevels: `boot`,
+  `sysinit`, `default` — files are the source of truth, no exec needed).
+- Running state: `rc-status --no-color` (exec; works unprivileged), fallback
+  `/run/openrc/` state files → else `partial`.
+- Cause: `rc-service <unit> status` output tail.
+- Legacy `busybox` init without OpenRC: report `skipped` (future sysvinit
+  support).
+
+### 6.3 Distribution (`distribution`)
+
+Fallback chain, first hit wins, record which source answered:
+
+1. `/etc/os-release` (freedesktop standard; may be a symlink to
+   `/usr/lib/os-release` — follow it), parsed with the in-tree
+   `github.com/acobaugh/osrelease` instead of a hand-rolled parser:
+   `ID`, `ID_LIKE`, `VERSION_ID`, `VERSION_CODENAME`, `PRETTY_NAME`,
+   `VARIANT_ID`
+2. `/etc/lsb-release`
+3. Corroboration files: `/etc/debian_version`, `/etc/alpine-release`,
+   `/etc/redhat-release`, `/etc/SuSE-release`
+4. `uname -r` as last resort → `partial`
+
+No exec. Non-root: complete.
+
+### 6.4 CPU (`cpu`)
+
+Read `/proc/cpuinfo` (may be absent in some containers → `partial`), plus
+`/sys/devices/system/cpu/{online,present}` and topology dirs.
+
+Parsing rules (lessons from py-cpuinfo):
+
+- keys are architecture-dependent: `model name` (x86) vs `Processor`/`Model`
+  (ARM); flags key is `flags` (x86) vs `Features` (ARM); never assume;
+- distinguish "summary block" vs "per-core blocks" layouts; deduplicate;
+- missing fields → `null`, never `0`;
+- x86: vendor/family/model/stepping, microcode; ARM: implementer/part;
+- logical CPU count cross-checked against `/sys` (mismatch → note);
+- flags: full list + derived hints (`hypervisor`, virtualization flags).
+
+Non-root: complete.
+
+### 6.5 Load & steal (`load`)
+
+Answers "state of the machine at audit time", cheapest reads first:
+
+- `/proc/uptime` → uptime seconds.
+- `/proc/loadavg` → 1/5/15 load averages. **These are kernel exponentially
+  decaying averages, not since-boot totals** (this is what `uptime` displays);
+  a direct read, effectively free — the primary load signal.
+- `/proc/pressure/{cpu,io,memory}` (PSI, kernel ≥ 4.20) → `some`/`full`
+  avg10/60/300. Absent on old kernels → field `null` + note, status stays `ok`.
+- `/proc/stat` (aggregate `cpu ` line): two reads separated by
+  `--sample` window (default 1 s, `0` disables) →
+  `window_pct` (current user/system/iowait/**steal**/…) **and**
+  `since_boot_pct` for context. Steal is field 8 (index 7); kernels lacking it
+  → `null` + note. Sampling cost: two file reads + one sleep.
+
+Non-root: complete.
+
+### 6.6 initrd (`initrd`)
+
+Pure Go — no `cpio`, no external tools (per decision).
+
+1. **Locate**: resolve `/boot/initrd.img` symlink; match running kernel
+   (`uname -r`) against `/boot/initrd.img-<ver>` and `/boot/initramfs-<ver>.img`;
+   record which file was audited + its size/mtime. None found → `skipped`.
+2. **Split early-cpio from the compressed payload**: if the file starts with
+   an uncompressed early-cpio member (ASCII `070701`, microcode), parse and
+   skip it with our own newc parser (no in-tree cpio library exists — the
+   one hand-rolled part). Then sniff the magic bytes ourselves (~40 lines, no
+   file-type library) and decompress with the **smallest set that covers real
+   initrds**, not the nine-format zoo syft used to carry: `compress/gzip`
+   (stdlib), `klauspost/compress` (zstd), `ulikunitz/xz` (xz) — three small
+   pure-Go modules, now a *chosen* dependency rather than a free ride (§8).
+   Anything else (lz4, bzip2, lzip, snappy) → `skipped: "unsupported
+   compression (lz4)"`, which is honest and enough: Debian, Ubuntu, RHEL and
+   Arch all ship gzip, zstd or xz.
+3. **Parse cpio**: `newc` (`070701`/`070702`) and `odc` (`070707`).
+   **Streaming only**: the archive is never materialized in memory. Headers are
+   decoded one by one, entry paths are kept (20 000 max), and entry bodies are
+   skipped with `io.CopyN(io.Discard, r, size)` — the content of the entries is
+   irrelevant to the only question we ask (which paths exist). The decompressed
+   stream is wrapped in an `io.LimitReader` (default cap 2 GiB read-through,
+   `error: "decompressed_size_exceeded"`): a corrupt or hostile image otherwise
+   expands a few MB into gigabytes, and memory exhaustion is the one failure
+   mode that produces no JSON at all.
+4. **Report**: full entry list (path, size; cap 20 000 entries, truncation
+   flag), plus keyword matches from `keywords.yaml`: `clevis`, `luks`, `crypt`,
+   `dropbear`, `systemd-cryptsetup`, `crypttab`. Beware the semantics: the
+   presence of a `clevis` binary proves an installed *capability*, not an
+   active LUKS binding. A binding is corroborated by `/etc/crypttab` options
+   (`_netdev`, `x-initrd.attach`, `keyscript=`), the `luks-<uuid>` key files
+   and a tang/jose configuration — so report `initrd_contains_clevis: true`
+   as a fact and leave the inference to the local phase, or carry an explicit
+   `confidence` like §6.13 does. Over-claiming here would page someone for
+   nothing (`TODO.md` §Clevis+LUks).
+5. Also collect host-side context: `/etc/initramfs-tools/`, `/etc/dracut.conf`,
+   `/etc/mkinitcpio.conf` presence.
+
+Root: `/boot` is usually world-readable → often works unprivileged; unreadable
+→ `skipped: "permission denied"`.
+
+### 6.7 AppArmor (`apparmor`) — /sys only, per decision
+
+- `/sys/module/apparmor/parameters/enabled` → loaded+enabled (Y/N).
+- `/sys/kernel/security/apparmor/profiles` when readable → per-profile
+  enforce/complain list (may be root-only → omit + note).
+- `/proc/self/attr/current` → our own confinement context.
+- `/etc/apparmor.d/` bounded listing → installed profile count.
+- Exec fallbacks (only if present): `systemctl is-active|is-enabled apparmor`,
+  `aa-status` (root; usually absent → ignored silently).
+
+Non-root: `ok` (profile list may be missing → still `ok`, field `null` + note).
+
+### 6.8 SELinux (`selinux`) — simple, file-based, no tools
+
+- `/sys/fs/selinux/` mounted → SELinux active; else disabled/not booted
+  (cross-check `/etc/selinux/config` for `SELINUX=disabled` vs "not booted").
+- `/sys/fs/selinux/enforce` → `enforcing|permissive`.
+- `/etc/selinux/config` → `SELINUX=`, `SELINUXTYPE=` (e.g. targeted).
+- `/proc/cmdline` → `selinux=0|1`, `security=` flags.
+- `/sys/fs/selinux/policyvers` → policy version.
+- `/proc/self/attr/current` → our context.
+- Boolean/policy enumeration needs `semanage`/`getsebool` → out of scope v1.
+
+Non-root: complete (selinuxfs is world-readable).
+
+### 6.9 Kernel modules (`kernel_modules`)
+
+- `/proc/modules` → name, size, refcount, used-by, state.
+- `/sys/module/*` → loaded **and built-in** modules; a name present in
+  `/sys/module` but absent from `/proc/modules` is built-in (explicitly
+  reported as such).
+- `/sys/module/*/parameters/` → readable parameter values (bounded: skip
+  params whose value exceeds 4 KB).
+
+Non-root: complete.
+
+### 6.10 Ports & services (`network`)
+
+- Primary, no exec: parse `/proc/net/{tcp,tcp6,udp,udp6}` — listening
+  (`st = 0A`) TCP and bound UDP sockets; hex IP/port decoding, IPv4/IPv6.
+- Process mapping: socket inode → `/proc/<pid>/fd/*` scan (time-boxed 5 s,
+  root only for other users' processes; unprivileged maps own processes only).
+- Exec fallback when `/proc/net` is unreadable (unusual): `ss -lntup`
+  (availability checked first).
+- Service name guess: reverse lookup in `/etc/services` + well-known ports
+  from `keywords.yaml`.
+- Output per entry: proto, local addr/port, state, pid/comm/exe when known,
+  service guess, source (`proc|ss`).
+
+Non-root: `partial` — ports complete, foreign process mapping missing.
+
+### 6.11 Packages (`packages`) — replaces the syft SBOM
+
+**Scope decision (v0.3): the probe produces no SBOM document.** Enumerating
+packages and turning them into a standards-conformant SBOM are two different
+jobs, and only the first one has to run on the target. The probe emits a
+normalized *package inventory*; the local phase (§12) builds the SPDX/CycloneDX
+document when it needs one — on a machine where binary size, dependency closure
+and CGO do not matter, and where syft and Grype can run at full weight. That is
+already the workflow described in `TODO.md:86-95` (copy the package DB, rebuild
+a fake root locally, run syft).
+
+**Why.** syft as a library cost 50–150 MB of binary, ~150 transitive modules,
+MPL-2.0 obligations, network-capable code in the closure and an unpinned Go API
+— to read five text files and one database. The trade was never worth it;
+`DEPENDENCIES.md` records the analysis.
+
+**Sources** — file reads only, no exec, no walk:
+
+| Manager | Paths | Format | Parser |
+|---|---|---|---|
+| dpkg | `/var/lib/dpkg/status` | control stanzas (RFC822-like) | in-tree, ~60 lines |
+| apk | `/lib/apk/db/installed` | single-letter keys, one per line | in-tree, ~40 lines |
+| pacman | `/var/lib/pacman/local/<pkg>/desc` | `%SECTION%` INI-ish | in-tree, ~50 lines |
+| rpm | `/var/lib/rpm/{rpmdb.sqlite,Packages.db,Packages}`, `/usr/lib/sysimage/rpm/*` | sqlite3, NDB, BDB | `github.com/anchore/go-rpmdb` |
+| gentoo | `/var/db/pkg/*/*/` | key/value text | in-tree, ~20 lines |
+
+- **rpm** is the only format that is not plain text, and the only dependency this
+  collector pulls. `anchore/go-rpmdb` (MIT, pure Go) sniffs sqlite3/NDB/BDB from
+  a single path inside `Open()`, so one call covers RHEL 7 (BDB) through
+  Fedora 33+/RHEL 9 (sqlite). It also exposes per-package file lists and
+  digests. It opens the DB in place, read-only: no scratch copy, no lock file
+  (§1.2). Closure: `glebarez/go-sqlite` → `modernc.org/sqlite`/`libc` (BSD-3,
+  pure Go, no cgo). Budget ~20–25 MB of binary; `-tags norpm` drops it (§2).
+- Paths are tried in order per manager; a manager whose DB is absent is simply
+  "not this distro" (one note, not an error). Container images may have none
+  (distroless) → `skipped: "no package database"`.
+
+**Normalized record** — one array, `manager` discriminates:
+
+```jsonc
+{ "manager": "dpkg", "name": "openssl", "version": "3.0.11-1~deb12u2",
+  "arch": "amd64", "source": "openssl", "source_version": "3.0.11-1~deb12u2",
+  "status": "installed",            // dpkg: install ok installed · apk: present · rpm: installed
+  "epoch": null, "release": null,   // rpm fields, null elsewhere
+  "db": "/var/lib/dpkg/status" }
+```
+
+- No PURL, no CPE, no SPDX ID: building those needs the distro→vendor mapping
+  table, which is the same knowledge base as EOL (§12). The probe reports
+  `ID`/`VERSION_ID` (§6.3) and the local phase does the mapping.
+- Arrays sorted by `(manager, name, version)`. Counts are cross-checked against
+  the manager's own tally when one exists (dpkg's `Status:` fence, apk's line
+  count): a parser that silently drops half the file is a security lie, so a
+  mismatch is `partial` with a note.
+
+**Fidelity insurance** — open question (§13): `--collect-raw-pkgdb` would embed
+the raw DB files (base64) so the local phase can re-parse them with syft and
+catch our parser's bugs. Sizes: dpkg `status` 1–5 MB, apk `installed` < 1 MB,
+pacman `local/` ~2 MB, rpm sqlite 10–80 MB — hence opt-in, per manager, with a
+size cap.
+
+**Containers**: Docker HTTP API directly over the unix socket —
+`/var/run/docker.sock` (fallback `/run/docker.sock`), plain HTTP client with a
+unix `DialContext`, **no docker CLI, no jq**:
+
+1. `GET /containers/json?all=true` → container list (id, name, image, state);
+2. `GET /containers/{id}/json` → `GraphDriver.Data.MergedDir`;
+3. `MergedDir` readable (root or docker group) → read the package DBs *by known
+   path* under it, same parsers, same normalized records, attributed to the
+   container;
+4. no `MergedDir` (btrfs/zfs/containerd-only) → container metadata only,
+   packages `skipped: "no readable merged dir"`.
+
+This needs no directory walk at all: we open a handful of known paths inside
+the merged root instead of indexing it. That is precisely why the syft approach
+was overkill.
+
+Podman/other runtimes: future (socket path pluggable in `keywords.yaml`).
+
+**Explicitly out of scope v1**: language ecosystems (`node_modules`,
+virtualenvs, gems, `.jar`), file-level SBOM (a digest for every file), and
+registry/OCI image inspection. If language ecosystems become a requirement, the
+cheap high-value subset is *Go binaries*: `debug/buildinfo.ReadFile` (stdlib,
+one read per binary, no exec) returns the embedded module list of any Go
+program — exactly the "out-of-distro service" case of `TODO.md:137`.
+Candidate, not v1 (§12).
+
+**Costs**: ~50 ms and a few MB of text on a normal host; the 15 s budget is
+generous. Non-root: host package DBs are world-readable → complete; container
+packages need docker group/root.
+
+### 6.12 sudo (`sudo`)
+
+- Root: parse `/etc/sudoers` + `#include`/`@include` + `/etc/sudoers.d/*`
+  (0440) → extract subjects (user/group/%group) carrying `NOPASSWD: ALL`
+  (and `NOPASSWD:` + `ALL` command variants), plus `Defaults !authenticate`
+  and `Defaults:!authenticate`. Each hit: `{subject, tag, command, file:line}`.
+- Non-root: attempt `sudo -n -l` (passwordless list, no prompt thanks to `-n`);
+  parse output best-effort. If refused → `skipped: "requires root to read
+  /etc/sudoers"` (never `ok` with empty data — absence of evidence ≠ evidence
+  of absence).
+
+### 6.13 ansible (`ansible`)
+
+Multi-signal heuristic with confidence score — **absence of the marker is not
+proof of absence** (documented in output as `confidence`):
+
+| Signal | Weight |
+|---|---|
+| marker `# This file is managed by Ansible - DO NOT EDIT MANUALLY` (and `ansible_managed` variants) in a file under `/etc` | high |
+| `/etc/ansible/`, `/etc/ansible/ansible.cfg`, `/etc/ansible/hosts` | high |
+| `/etc/ansible/facts.d/*.fact` (persisted custom facts) | high |
+| `/root/.ansible/` (root only), `/home/*/.ansible/`, `*.retry` files | medium |
+| any `ansible.cfg` under bounded roots | medium |
+
+Budgets: walk `/etc` only (max depth 6, max 10 000 files, skip
+`/etc/ssl`, `/etc/pki`, `/etc/alternatives`, `/etc/terminfo`, `/etc/zoneinfo`,
+`/etc/fonts`), scan text files < 1 MB, max 100 matches. `/root` and `/home`
+checked by direct stat, not walked.
+
+Output: `signals[]` (type, path, evidence), `confidence: high|medium|low|none`,
+`scan_budget` (files scanned, skipped).
+
+Non-root: `partial` (root-owned trees invisible).
+
+### 6.14 Environment extras
+
+Folded into the `audit` envelope, not separate collectors: hostname, kernel
+release, arch (`syscall.Utsname`, no exec), uid/euid/groups, container hints
+(from §5).
+
+## 7. Root / non-root coverage matrix
+
+| Collector | Root required? | Without root |
+|---|---|---|
+| distribution, cpu, load, kernel_modules | no | complete |
+| init | no | complete |
+| systemd | no* | complete except journal cause (`partial`) |
+| openrc | no | complete (`rc-status` runs unprivileged) |
+| initrd | no* | complete if `/boot` readable, else `skipped` |
+| apparmor | no | complete (profile list may be `null` + note) |
+| selinux | no | complete |
+| network | no* | ports complete, foreign pid mapping missing (`partial`) |
+| packages (host) | no | complete (package DBs world-readable) |
+| packages (containers) | root or docker group | `skipped` without socket access |
+| sudo | yes (0440 sudoers) | `sudo -n -l` best-effort, else `skipped` |
+| ansible | no* | `/etc` scanned, root/home trees missing (`partial`) |
+
+\* = works unprivileged on standard permissions, degrades with `partial`/
+`skipped` + explicit reason on hardening. **Every degradation must carry a
+machine-readable reason — the local analysis phase will surface these to the
+operator.**
+
+`--root` (offline mode, §4) does not change the *permissions* column but zeroes
+the *runtime* column: every collector reading `/proc`, `/sys`, a socket or
+invoking a binary reports `skipped: "offline mode: runtime data unavailable"`.
+The matrix above is therefore the live-mode matrix.
+
+## 8. Supply chain & auditability
+
+The binary is pushed onto someone else's server: the owner must be able to
+verify what it is.
+
+- **Version locking**: `go.sum` + `vendor/modules.txt` carry the full transitive
+  closure (go.mod lists requires under MVS, it is not the closure itself);
+  `go.sum` holds SHA-256 of every module zip + `go.mod`, verified on each
+  build, cross-checked against the `sum.golang.org` transparency log — a
+  tampered proxy or repo fails the build.
+- **Vendor**: `vendor/` committed, builds run with `GOFLAGS=-mod=vendor` →
+  zero network at build time; the auditor reads the *exact* dependency source
+  in the repo. With syft gone this costs a few MB of repo, not hundreds —
+  which is the real reason the auditability argument now holds.
+- **Toolchain pin**: `toolchain` directive in `go.mod` → same Go version
+  everywhere (binary differs otherwise).
+- **Reproducible build**: `CGO_ENABLED=0 -trimpath -buildvcs=false` + ldflags
+  for version/commit/date → two builds of the same commit yield the same
+  sha256. `-buildvcs` is deliberately off: it records `vcs.modified=true` on a
+  dirty tree (different hash) and requires git at build time; the commit is
+  carried by ldflags instead. CI builds twice and compares hashes.
+- **Auditor-side checks**: `go version -m <binary>` prints every dependency
+  version embedded in the binary → cross-check against `go.mod`/`go.sum`;
+  `sha256sum` published next to each release.
+- **CI gates**: `govulncheck ./...`, `go mod verify`, staticcheck, vet,
+  vendor-sync check (`go mod vendor` leaves a clean diff).
+- **Dependency policy**: stdlib first, then a short, explicit allowlist where
+  each entry is justified by a capability we cannot reasonably own. That is the
+  whole list:
+
+  | Module | Why we cannot own it | License |
+  |---|---|---|
+  | `github.com/anchore/go-rpmdb` | rpmdb in sqlite3/NDB/BDB form is the one package format that is genuinely hard; everything else is text | MIT |
+  | `go.yaml.in/yaml/v3` | `keywords.yaml` is hand-edited; JSON cannot carry comments | MIT |
+  | decompression for initrd (§6.6): gzip (stdlib), `klauspost/compress`, `ulikunitz/xz` | bounded format zoo, pure Go | BSD-3 |
+
+  Anything else is a design smell and needs a justification in
+  `DEPENDENCIES.md`, not a `go get`. Corollaries: `CGO_ENABLED=0` is
+  non-negotiable (so never `mattn/go-sqlite3`); no network-capable dependency
+  in the closure (the previous syft closure carried registry clients, cloud
+  SDKs and gRPC for code paths we never call); os-release parsing is ~120 lines
+  in-tree rather than a module. A server owner can read the whole dependency
+  list in ten minutes — that, not the vendor directory, is what makes the
+  binary auditable.
+- **Licenses**: MIT / BSD-3 only → `THIRD_PARTY_NOTICES` in repo; optional
+  `--licenses` flag printing third-party notices from the binary (nice-to-have).
+  No MPL-2.0 obligation, no file-level copyleft review at release time.
+- **No network**: the probe opens no outbound connection. This is asserted, not
+  just reviewed: an integration test installs a `DialContext` that panics on
+  any TCP dial and runs a full audit. The claim is now cheap to defend — with
+  a three-dependency closure there is nothing network-capable to hide behind —
+  but it stays a test, because "we don't call it" is not a property, it is a
+  promise.
+
+## 9. Build & release
+
+- Targets:
+  - **v1 shipped and golden-tested**: `linux/amd64`, `linux/arm64`;
+  - **candidate, not built in v1**: `linux/riscv64` — see below;
+  - **dropped**: `linux/386`. A 32-bit address space buys nothing on the
+    "legacy server" axis (amd64 has been the floor for anything still receiving
+    updates) and costs a class of 64-bit atomic alignment bugs. Revisit only if
+    a real target shows up.
+- **riscv64** is cited as a *potential* target, not an implemented one. RISC-V
+  servers exist commercially today (Scaleway Elastic Metal RV1,
+  <https://labs.scaleway.com/en/em-rv1/>), so the port should not be closed
+  off — it just does not earn a CI slot yet. With syft gone the port is cheap:
+  the only arch-sensitive dependency left is `modernc.org/libc` (per-arch
+  shims, pulled in by go-rpmdb's sqlite backend), and `klauspost/compress`
+  falls back to pure Go where it has no assembly (slower, still correct).
+  Verify with one cross-build when the `packages` collector lands:
+  `GOOS=linux GOARCH=riscv64 CGO_ENABLED=0 go build ./...`. If it compiles,
+  document it in the README as "builds, untested"; if it does not, `-tags
+  norpm` is the documented answer. No entry in the release matrix until
+  somebody actually runs it on hardware.
+- Build tags: none required in v1. `-tags norpm` (§2) is the only candidate;
+  the `containers_image_openpgp` / `exclude_graphdriver_btrfs` tags of the
+  syft era are gone with syft — the Docker HTTP API needs neither.
+- Makefile (or Taskfile): `build`, `build-norpm`, `test`, `lint`,
+  `repro-check`, `release`.
+- Size budget: 15–40 MB stripped depending on `norpm` (go-rpmdb's
+  `modernc.org/sqlite` closure is the bulk). Record the measured size in the
+  README — it is a selling point against the 150 MB syft variant: a static
+  binary you can `scp` over a slow link and audit with `go version -m`.
+  `-ldflags="-s -w"` is acceptable for release builds.
+
+## 10. Deployment
+
+```sh
+scp perquisition host:~/bin/            # not /tmp: often mounted noexec
+ssh host '~/bin/perquisition --pretty' > audit-$(date +%F).json
+# optional integrity check before running:
+ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
+```
+
+- Pre-flight: `~/bin` may not exist and `/home` may be mounted `noexec` (a
+  standard hardening item) — the operator gets an explicit message rather than
+  an opaque `Permission denied`. `/tmp` is acceptable as a *staging* path for
+  the file but is frequently `noexec` too, hence the `~/bin` default.
+- The probe writes nothing outside its private temp dir (§1.2); cleanup
+  (deleting the binary) is the operator's decision, never automatic.
+- SSH has no TTY → all output discipline (§3) is mandatory.
+- `ssh` runs a login-ish shell with a minimal PATH — the probe only depends on
+  its own binary plus the explicit PATH given to exec fallbacks.
+
+## 11. Testing
+
+- **Unit**: parsers against fixtures checked in under `testdata/` — cpuinfo
+  (x86, ARM, summary vs per-core), os-release variants, unit files, sudoers,
+  OpenRC runlevels, `/proc/stat` (with and without steal), cpio archives
+  (newc/odc, gzip/xz/zstd, early-cpio+compressed), and **one package DB per
+  manager** (dpkg status, apk installed, pacman desc, gentoo PF, rpm in all
+  three containers: BDB, NDB, sqlite3 — small binary fixtures, checked in).
+  Collectors read through the injected root (§4), so most collection paths are
+  testable from fixture trees (`testdata/roots/<case>/`) without a container.
+- **Package inventory**: per fixture, assert the exact package/version set
+  against a golden list, and assert the count cross-check of §6.11 catches a
+  truncated file (feed a truncated dpkg `status`, expect `partial` not `ok`).
+- **Fuzz**: initrd cpio/decompressor parsers (`go test -fuzz`), including a
+  decompression-bomb fixture that must stop at the cap instead of growing;
+  package DB parsers too (they read attacker-controlled files).
+- **Golden integration**: run the real binary in containers
+  (debian, ubuntu, alpine, arch, fedora, an old distro) as root and as
+  unprivileged user; compare JSON against golden files with `volatile_paths`
+  stripped; assert the §7 matrix (e.g. sudo is `skipped` non-root) and that
+  the package count matches what the container itself reports
+  (`dpkg-query -W | wc -l`, `rpm -qa | wc -l`, `apk info | wc -l`).
+- **Offline mode**: the same container filesystem audited twice — live
+  (`--root` unset) and mounted read-only into a second container with
+  `--root /mnt/image` — must agree on every config-level collector and report
+  `skipped: "offline mode"` on every runtime one.
+- **Write contract** (§1.2): run under
+  `strace -f -e trace=openat,creat,unlink,rename,renameat` and assert **zero**
+  write-capable syscalls on the host filesystem.
+- **Memory budget** (§4): full audit inside `docker run --memory=256m`; assert
+  `audit.peak_rss_bytes` stays under the limit and that the process is never
+  OOM-killed.
+- **No network** (§8): a `DialContext` that panics on TCP dial, exercised by a
+  full audit.
+- **systemd in CI**: privileged container with systemd, or a VM — assert
+  `should_run_violations` logic on a deliberately failed unit, plus a
+  crash-looping unit (`Restart=always`, `NRestarts>0`) and a timer-triggered
+  oneshot, which must **not** be reported as violations.
+- **Reproducibility**: CI double-build hash comparison.
+
+## 12. Candidate collectors (future — explicitly out of scope v1)
+
+From this spec's discussion:
+
+- memory/swap (`/proc/meminfo`, `/proc/swaps`)
+- filesystems: usage + inodes via `statfs` syscall (no `du` exec), mount
+  options audit (`noexec`,`nosuid`,`nodev`), `/proc/mounts`
+- pending reboot: `/var/run/reboot-required(.pkgs)`, `/etc/needs-restarting`,
+  running kernel vs newest `/boot` kernel
+- users: shells (`/etc/passwd`), locked accounts, sudo group membership
+- sshd configuration (`/etc/ssh/sshd_config`, root for full `Include` scan):
+  `PermitRootLogin`, `PasswordAuthentication`
+- TLS certificate expiry: scan PEM/DER under `/etc/ssl`, `/etc/letsencrypt`,
+  web server configs with `crypto/x509`
+- time sync: chrony/ntpd/timesyncd units + drift evidence
+- cron: `/etc/cron*`, `/var/spool/cron` (root)
+- unix sockets (`/proc/net/unix`)
+- pending package updates (needs exec `apt`/`dnf` — availability unknown,
+  exec-optional by design)
+- processes snapshot (from `TODO.md`: gopsutil or plain `/proc` read)
+- out-of-distro root services (from `TODO.md`): units/binaries outside `/usr`,
+  `/opt` services
+- osquery integration, sift-based search, external recon (TLS, favicon —
+  `TODO.md` §Outside): backlog, not probe material
+
+### Lightweight analyses that could replace what syft gave us
+
+With the SBOM moved to Phase 2, here is the honest inventory of what a *local*
+tool can reconstruct from the probe's data, and what it cannot. Each of these is
+a candidate collector for the probe only if it is a cheap file read.
+
+| Target | Cost in the probe | Value |
+|---|---|---|
+| Go binaries outside the distro (`/opt`, `/usr/local`, `/srv`) | `debug/buildinfo.ReadFile` — stdlib, one read per binary, no exec | **high**: gives the embedded module list + version of every Go service, which is the "out-of-distro root service" case of `TODO.md:137` |
+| snap | `/snap/*/current/meta/snap.yaml` | medium: a parallel package universe, currently invisible |
+| flatpak | `/var/lib/flatpak/app/*/*/*/metadata` | low on servers, medium on workstations |
+| Nix store | names under `/nix/store` encode name-version | medium on Nix hosts only |
+| Python `dist-info` dirs | bounded listing | medium, but mostly already covered by dpkg/rpm on non-venv installs |
+| `.deb`/`.rpm` cache | file names only, versions unparsed | low |
+| file-level SBOM (digest of every file) | full-disk read | **rejected**: incompatible with §1.4, and syft's `file` cataloger was already disabled |
+
+Language ecosystems (`node_modules`, virtualenvs, gems, JARs) stay out of scope:
+enumerating them properly is a different product, and it is where syft's 150
+dependencies actually came from.
+
+### The local phase (Phase 2) owns the standard and the matching
+
+syft and Grype do not disappear — they move to the operator's machine, where
+their weight is free: `packages` facts → CycloneDX/SPDX document → `grype
+sbom:…`. This is the `TODO.md:86-95` workflow, automated. Two consequences for
+the probe contract: the normalized record must carry enough to build a PURL
+(name, version, arch, source, manager, and the distro `ID`/`VERSION_ID` from
+§6.3), and nothing in the probe output may be shaped *for* a specific consumer.
+
+### Distro lifecycle (EOL) knowledge base — separate tool, out of scope here
+
+The probe stays dumb on purpose: a decision made at build time would be stale
+within months. A **local** tool (never run on the audited server) builds and
+refreshes the base, keyed on `(id, version_id)` with an `ID_LIKE` fallback
+(`rocky` → `rhel`, `linuxmint` → `ubuntu`), snapshotted from a maintained
+dataset (e.g. `endoflife.date`, pinned with a refresh script). Its two hard
+requirements on the probe contract:
+
+1. the fields of §6.3 are always present when `/etc/os-release` exists (no
+   "best effort" parsing), because a missing `VERSION_ID` silently reads as
+   "not EOL";
+2. the audit carries a collection timestamp, so EOL is evaluated at audit time
+   rather than at analysis time — an audit from eight months ago must not be
+   re-judged against today's base.
+
+Rolling distros (Arch) and container base images need a different rule than a
+version table; that logic lives in the tool, not in the probe.
+
+## 13. Decided, and still open
+
+### Decided (2026-11-25)
+
+- **syft is out of v1.** The probe emits a normalized *package inventory*
+  (`packages`, §6.11); SPDX/CycloneDX documents are built by the local phase
+  (§12), where syft and Grype can run at full weight. Rationale: 150 modules,
+  50–150 MB of binary and MPL-2.0 obligations to read five text files and one
+  database. The rpmdb is read with `anchore/go-rpmdb` (MIT, pure Go, sqlite3 +
+  NDB + BDB); everything else is a hand-written text parser.
+- **Read-only contract is strict again** (§1.2): syft's rpmdb scratch copy was
+  the only reason to allow `/tmp`, and it is gone. Zero writes, asserted by
+  strace.
+- **Targets**: `linux/amd64` + `linux/arm64` shipped and tested; `linux/386`
+  dropped; `linux/riscv64` cited as a **candidate** target (commercial RISC-V
+  servers exist — Scaleway EM-RV1) but not built in v1 (§9).
+- **Memory**: 200 MB ceiling kept as insurance (`debug.SetMemoryLimit`,
+  `audit.peak_rss_bytes` published); the expected peak with no syft is in the
+  tens of MB.
+- **`--root` is v1** (§4): offline, config-level audit of a mounted image or a
+  container `MergedDir`, with runtime collectors reported `skipped`.
+- **EOL / lifecycle knowledge lives outside the probe** (§12): a separate
+  local tool builds and maintains the base. The probe's only obligation is to
+  always emit `ID`, `ID_LIKE`, `VERSION_ID`, `VERSION_CODENAME`, `PRETTY_NAME`
+  plus the collection timestamp, so EOL is evaluated **at the audit date**, not
+  at analysis date.
+- **`keywords.yaml` is hashed** into the envelope as `probe.config_sha256`
+  (§2, §3).
+
+### Still open
+
+1. Binary name `perquisition` confirmed? (repo name, French for inquest)
+2. License for the project itself (MIT or Apache-2.0?). The dependency set is
+   now MIT/BSD-3 only, so neither choice is constrained from outside — pick on
+   patent-grant vs simplicity grounds.
+3. Package inventory decisions (§6.11): (a) do we ship
+   `--collect-raw-pkgdb`, the base64 of the raw DBs, as fidelity insurance
+   against our own parsers? (b) `keywords.yaml` as YAML (one dependency,
+   comments) or JSON (zero dependencies, no comments)? (c) does `initrd` stay
+   in v1 with three compression modules, or drop to metadata + host-config only
+   and defer the cpio parser to v2?
+4. Default sample window 1 s acceptable for a 1 s audit overhead? (And: is the
+   `load` sample taken alone, before the other collectors, to avoid measuring
+   the probe itself — §6.5?)
+5. Should `--pretty` be the default when STDOUT is a TTY (it never is over
+   SSH — probably not worth it)?
+6. Error reporting: `"error": "string"` in the envelope is free text, which is
+   not the "machine-readable reason" of §7. Adopt
+   `error: {code, message, detail}` with a closed list of codes?
+7. Per-collector `notes[]`: §6.5 and §6.7 both say "field `null` + note" and
+   the envelope has nowhere to put a note.
+8. Envelope identity: add `audit.id`, `/etc/machine-id` and `boot_id` so the
+   local analysis can correlate successive audits of the same host?
+   `requested[]`/`excluded[]` so an absent collector is distinguishable from a
+   collector that was never asked for?
+9. `privileges`: root is not root in a container. Report `CapEff` decoded from
+   `/proc/self/status` (the network collector's foreign-pid mapping depends on
+   `CAP_SYS_PTRACE`, not on `uid == 0`)?
+
+### Collector findings still to arbitrate
+
+Raised in review, not yet decided — listed so they are not lost. Each is a
+correctness gap in a v1 collector, not a feature.
+
+1. **`systemd` misses the most common real failure.** A unit restarting in a
+   loop is `ActiveState=activating`, `SubState=auto-restart` — neither
+   `inactive` nor `failed`, so §6.1's rule ignores it. Add `SubState` and
+   `NRestarts` (systemd ≥ 235) to §6.1.4 and treat `auto-restart` plus
+   `NRestarts > 0` as a violation.
+2. **`systemd` false positives on timer/socket activation.** An inactive unit
+   backed by an active `.timer` or `.socket` is healthy. Exclude units with an
+   active trigger.
+3. **`journalctl` without `-b`** mixes boots: the reported "cause" may be three
+   weeks old. Add `-b` (or `--since` = boot) to §6.1.5.
+4. **Exec exit codes.** §4's "non-zero → `partial`" is wrong for well-known
+   cases: `systemctl is-active` returns 3 for "inactive",
+   `systemctl is-enabled` returns 1 for "disabled". The exec helper needs a
+   per-command allowlist of expected codes.
+5. **`exec.LookPath` cannot take a PATH argument.** It reads `os.Getenv("PATH")`:
+   §1.1/§4 must either implement `lookPathIn(dirs, name)` or state that the
+   child `Env` carries the restricted PATH and the absolute path is resolved
+   manually.
+6. **`sudo` misses alias indirection.** `Cmnd_Alias DEV = /bin/su, /usr/bin/vim`
+   + `alice ALL=(ALL) NOPASSWD: DEV` is equivalent to root and invisible to the
+   current rule. Either expand `Cmnd_Alias`/`User_Alias`, or publish
+   `unresolved_aliases` so the blind spot is explicit.
+7. **`load` measures the probe itself.** The `--sample` window currently
+   overlaps the other collectors. Sample before fan-out, or report the probe's
+   own CPU time consumed during the window.
+8. **Container detection is a 2016 heuristic.** `/.dockerenv` plus
+   `/proc/1/cgroup` (useless under cgroup v2, where it is `0::/`) missing
+   `/run/systemd/container`, `/proc/1/sched` and overlay mounts: `is_container`
+   will read `false` on modern Kubernetes.
