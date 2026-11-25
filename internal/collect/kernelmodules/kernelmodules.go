@@ -1,11 +1,57 @@
-// Package kernelmodules is a registered collector stub.
+// Package kernelmodules reports what the kernel has loaded and what it
+// compiled in (SPECS.md §6.8).
 //
-// Implementation: SPECS.md §6.8. This package is the unit of work: one
-// agent, one branch, one collector. See AGENTS.md for the contract and for the
-// files this package must not touch.
+// The two sources answer different questions: /proc/modules is the loader's
+// view and only knows modules that were loaded (at boot or later), while
+// /sys/module lists those plus every built-in module. A name present in
+// /sys/module and absent from /proc/modules is built-in, and the collector
+// says so explicitly rather than dropping it: "not in /proc/modules" does not
+// mean "not present".
+//
+// Non-root is complete (SPECS.md §7): /proc/modules, /sys/module and the
+// parameter files are world-readable on a standard host. Anything that is not
+// degrades to partial with a machine-readable reason instead of pretending.
 package kernelmodules
 
-import "github.com/athoune/perquisition/internal/engine"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/athoune/perquisition/internal/engine"
+)
+
+// Budgets (SPECS.md §1.4). Nothing here walks, but every read is bounded.
+const (
+	// maxValueBytes is the §6.8 bound: a parameter value larger than 4 KB is
+	// skipped rather than buffered. It is a documented bound, so a skipped
+	// value is a note and a counter, not a degraded status.
+	maxValueBytes = 4 << 10
+	// maxModules bounds the /sys/module listing. The kernel caps the module
+	// count long before this; the cap exists so a hostile tree cannot make
+	// the probe allocate without limit.
+	maxModules = 10_000
+	// maxParams bounds the number of parameter values read per audit.
+	maxParams = 20_000
+)
+
+// maxProcModules is the read budget for /proc/modules. It is a var so a test
+// can exercise truncation without committing a 4 MiB fixture.
+var maxProcModules int64 = 4 << 20
+
+// Reasons are ranked so a result carries the most telling explanation when
+// several things went wrong: input we could not understand beats input we
+// stopped reading, which beats input the user may not read, which beats a
+// subsystem that is simply absent.
+const (
+	rankParse = iota + 1
+	rankBudget
+	rankPermission
+	rankIncomplete
+)
 
 type collector struct{}
 
@@ -18,12 +64,321 @@ func (c *collector) Meta() engine.Meta {
 		RuntimeOnly: true,
 		Privileged:  false,
 		Priority:    50,
-		// Stub marks a registered collector that this build does not implement
-		// yet. Delete this field when Collect does something.
-		Stub: true,
 	}
 }
 
-func (c *collector) Collect(*engine.Context) *engine.Result {
-	return engine.NotImplemented("kernelmodules")
+// reason is one degradation. The first one after ranking becomes the result's
+// Error; the others are attached as notes, because several simultaneous
+// problems are still several problems (SPECS.md §1.3).
+type reason struct {
+	rank int
+	code engine.Code
+	msg  string
+}
+
+type data struct {
+	// Modules is every module the kernel exposes, sorted by name: the loaded
+	// ones from /proc/modules plus the built-in ones only /sys/module knows.
+	Modules []module `json:"modules"`
+	// LoadedCount and BuiltInCount cross-check the split: a consumer must not
+	// have to count array entries to notice a source went missing.
+	LoadedCount  int `json:"loaded_count"`
+	BuiltInCount int `json:"built_in_count"`
+	// ParametersSkipped counts values above the 4 KB bound of §6.8.
+	ParametersSkipped int `json:"parameters_skipped_too_large"`
+	// ParametersUnreadable counts parameter files or directories this user
+	// may not read.
+	ParametersUnreadable int `json:"parameters_unreadable"`
+	// MalformedProcLines counts /proc/modules lines that did not parse and
+	// were dropped: a parser that silently swallows lines is a security lie.
+	MalformedProcLines int `json:"malformed_proc_lines"`
+}
+
+type module struct {
+	Name string `json:"name"`
+	// BuiltIn is the §6.8 distinction: true when /sys/module knows the name
+	// and /proc/modules does not — the kernel compiled it in.
+	BuiltIn bool `json:"built_in"`
+	// SizeBytes, RefCount, State and UsedBy come from /proc/modules. They are
+	// null for built-in modules: the loader never recorded a load for code
+	// the kernel was born with. Null means "not applicable", never 0.
+	SizeBytes *uint64 `json:"size_bytes"`
+	RefCount  *int64  `json:"refcount"`
+	State     *string `json:"state"`
+	// UsedBy is null for built-in modules (the kernel does not report their
+	// dependents) and [] for a loaded module that nothing depends on: "none"
+	// and "unknown" are different facts (SPECS.md §3).
+	UsedBy []string `json:"used_by"`
+	// Parameters are the values under /sys/module/<name>/parameters, sorted
+	// by name. null = not readable here (or budget exhausted before the
+	// scan), [] = the module has no parameters.
+	Parameters []parameter `json:"parameters"`
+}
+
+type parameter struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+func (c *collector) Collect(ctx *engine.Context) *engine.Result {
+	procMods, malformed, truncated, procErr := readProcModules(ctx)
+	if procErr != nil {
+		// No /proc/modules at all: there is no partial answer to give. This
+		// is what an empty root and a non-Linux host look like.
+		return engine.Failed(engine.CodeNotFound, "/proc/modules is not readable on this host", procErr)
+	}
+	if len(procMods) == 0 && malformed > 0 {
+		return engine.Failed(engine.CodeParseFailed,
+			fmt.Sprintf("/proc/modules could not be understood: none of its %d lines parsed", malformed), nil)
+	}
+
+	out := data{
+		Modules:            make([]module, 0, len(procMods)),
+		LoadedCount:        len(procMods),
+		MalformedProcLines: malformed,
+	}
+	var reasons []reason
+	var notes []string
+	if malformed > 0 {
+		reasons = append(reasons, reason{rankParse, engine.CodeParseFailed,
+			fmt.Sprintf("%d malformed lines in /proc/modules were dropped", malformed)})
+	}
+	if truncated {
+		reasons = append(reasons, reason{rankBudget, engine.CodeBudget,
+			fmt.Sprintf("/proc/modules was cut at the %d-byte read budget", maxProcModules)})
+	}
+
+	sysNames, sysOverBudget, sysErr := readSysModules(ctx)
+	sysSet := make(map[string]bool, len(sysNames))
+	for _, name := range sysNames {
+		sysSet[name] = true
+	}
+	if sysErr != nil {
+		reasons = append(reasons, reason{rankIncomplete, engine.CodeIncomplete,
+			"/sys/module is not readable: built-in modules and all parameters are unknown"})
+	}
+	if sysOverBudget {
+		reasons = append(reasons, reason{rankBudget, engine.CodeBudget,
+			fmt.Sprintf("/sys/module listing was cut at the %d-module budget", maxModules)})
+	}
+
+	out.Modules = append(out.Modules, procMods...)
+	inProc := make(map[string]bool, len(procMods))
+	for _, m := range procMods {
+		inProc[m.Name] = true
+	}
+	// Present in /sys/module, absent from /proc/modules: built-in (§6.8).
+	for _, name := range sysNames {
+		if inProc[name] {
+			continue
+		}
+		out.BuiltInCount++
+		out.Modules = append(out.Modules, module{Name: name, BuiltIn: true})
+	}
+	sort.Slice(out.Modules, func(i, j int) bool { return out.Modules[i].Name < out.Modules[j].Name })
+
+	// Loaded but invisible in sysfs: their parameters cannot be collected.
+	// Should not happen on a live host; when it does, the note says so and
+	// the parameters stay null rather than silently empty.
+	if sysErr == nil {
+		var orphaned []string
+		for _, m := range procMods {
+			if !sysSet[m.Name] {
+				orphaned = append(orphaned, m.Name)
+			}
+		}
+		if len(orphaned) > 0 {
+			sort.Strings(orphaned)
+			notes = append(notes, fmt.Sprintf(
+				"%d loaded modules have no /sys/module entry, their parameters are unknown: %s",
+				len(orphaned), joinNames(orphaned, 5)))
+		}
+	}
+
+	// Parameters, one sysfs directory per module, across a shared budget.
+	budget := 0
+	budgetHit := false
+	for i := range out.Modules {
+		if !sysSet[out.Modules[i].Name] {
+			continue
+		}
+		if budget >= maxParams {
+			budgetHit = true
+			break
+		}
+		scan := readParameters(ctx, out.Modules[i].Name, &budget)
+		out.ParametersSkipped += scan.tooLarge
+		out.ParametersUnreadable += scan.unreadable
+		if scan.stopped {
+			// Leave this module's parameters null: a half-scanned list
+			// reads like a complete one, which is exactly the silent gap
+			// §1.3 forbids.
+			budgetHit = true
+			break
+		}
+		out.Modules[i].Parameters = scan.values
+	}
+	if budgetHit {
+		reasons = append(reasons, reason{rankBudget, engine.CodeBudget,
+			fmt.Sprintf("parameter budget of %d values exhausted: remaining modules report no parameters", maxParams)})
+	}
+	if out.ParametersUnreadable > 0 {
+		reasons = append(reasons, reason{rankPermission, engine.CodePermission,
+			fmt.Sprintf("%d module parameter entries are not readable by this user", out.ParametersUnreadable)})
+	}
+	if out.ParametersSkipped > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"%d parameter values over the %d-byte bound were skipped (SPECS.md §6.8)",
+			out.ParametersSkipped, maxValueBytes))
+	}
+
+	if len(reasons) == 0 {
+		res := engine.OK(out)
+		for _, n := range notes {
+			res = res.WithNote(n)
+		}
+		return res
+	}
+	sort.SliceStable(reasons, func(i, j int) bool { return reasons[i].rank < reasons[j].rank })
+	res := engine.Partial(reasons[0].code, reasons[0].msg, out)
+	for _, r := range reasons[1:] {
+		res = res.WithNote(r.msg)
+	}
+	for _, n := range notes {
+		res = res.WithNote(n)
+	}
+	return res
+}
+
+// readProcModules parses /proc/modules, one line per loaded module:
+//
+//	name size refcount used-by state [address]
+//
+// used-by is a comma-separated list without spaces, or "-" when nothing
+// depends on the module. Trailing fields (the address, kernel flags) are
+// ignored: they vary per boot and must not enter the output (SPECS.md §1.6).
+func readProcModules(ctx *engine.Context) (mods []module, malformed int, truncated bool, err error) {
+	b, truncated, err := ctx.Root.ReadFileLimited("/proc/modules", maxProcModules)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	mods = []module{}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			malformed++
+			continue
+		}
+		size, errSize := strconv.ParseUint(fields[1], 10, 64)
+		refcount, errRef := strconv.ParseInt(fields[2], 10, 64)
+		if errSize != nil || errRef != nil {
+			malformed++
+			continue
+		}
+		var usedBy []string
+		if fields[3] == "-" {
+			usedBy = []string{} // reported with no dependents: [] not null
+		} else {
+			usedBy = strings.Split(fields[3], ",")
+			sort.Strings(usedBy)
+		}
+		state := fields[4]
+		mods = append(mods, module{
+			Name:      fields[0],
+			SizeBytes: &size,
+			RefCount:  &refcount,
+			State:     &state,
+			UsedBy:    usedBy,
+		})
+	}
+	return mods, malformed, truncated, nil
+}
+
+// readSysModules lists the names under /sys/module. ReadDir output is already
+// sorted by the root (SPECS.md §1.6); overBudget reports the module-count cap.
+func readSysModules(ctx *engine.Context) (names []string, overBudget bool, err error) {
+	entries, err := ctx.Root.ReadDir("/sys/module")
+	if err != nil {
+		return nil, false, err
+	}
+	names = make([]string, 0, len(entries))
+	for _, e := range entries {
+		if len(names) >= maxModules {
+			return names, true, nil
+		}
+		// Module entries are directories. A symlink is tolerated because a
+		// distribution may link one; anything else is not a module.
+		if e.IsDir() || (e.Type()&fs.ModeSymlink != 0 && ctx.Root.IsDir("/sys/module/"+e.Name())) {
+			names = append(names, e.Name())
+		}
+	}
+	return names, false, nil
+}
+
+// paramScan is one module's parameter directory. values is nil only when the
+// directory itself could not be read (unknown); an empty non-nil slice means
+// the module has no parameters.
+type paramScan struct {
+	values     []parameter
+	tooLarge   int
+	unreadable int
+	stopped    bool
+}
+
+// readParameters reads /sys/module/<name>/parameters through the shared
+// budget. Values over maxValueBytes are skipped by design (§6.8); a file that
+// cannot be read counts as unreadable so the permission gap reaches the
+// envelope instead of disappearing.
+func readParameters(ctx *engine.Context, name string, budget *int) paramScan {
+	dir := "/sys/module/" + name + "/parameters"
+	entries, err := ctx.Root.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return paramScan{values: []parameter{}} // no parameters: an answer, not a gap
+		}
+		return paramScan{unreadable: 1}
+	}
+
+	out := paramScan{values: []parameter{}}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		if *budget >= maxParams {
+			out.stopped = true
+			out.values = nil
+			return out
+		}
+		*budget++
+		b, truncated, err := ctx.Root.ReadFileLimited(dir+"/"+e.Name(), maxValueBytes)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // raced with an unload: the module simply left
+			}
+			out.unreadable++
+			continue
+		}
+		if truncated {
+			out.tooLarge++
+			continue
+		}
+		out.values = append(out.values, parameter{
+			Name:  e.Name(),
+			Value: strings.TrimSpace(string(b)),
+		})
+	}
+	sort.Slice(out.values, func(i, j int) bool { return out.values[i].Name < out.values[j].Name })
+	return out
+}
+
+// joinNames renders at most n names for a human note: notes are context, not
+// data (SPECS.md §3), so one long list must not flood the envelope.
+func joinNames(names []string, n int) string {
+	if len(names) > n {
+		return strings.Join(names[:n], ", ") + fmt.Sprintf(" and %d more", len(names)-n)
+	}
+	return strings.Join(names, ", ")
 }

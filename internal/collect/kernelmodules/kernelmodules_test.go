@@ -1,0 +1,301 @@
+package kernelmodules
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/athoune/perquisition/internal/engine"
+	"github.com/athoune/perquisition/internal/engine/enginetest"
+)
+
+// Two loaded modules: one with no dependents, one with two (listed in kernel
+// order, which the collector must sort).
+const procModulesFixture = `ext4 458752 1 - Live 0xffffffffc0234000
+nf_conntrack 172032 2 xt_conntrack,iptable_filter Live 0xffffffffc01f5000
+`
+
+func TestLoadedAndBuiltInModulesAreDistinguished(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules":                                procModulesFixture,
+		"/sys/module/ext4/parameters/debug":            "N\n",
+		"/sys/module/nf_conntrack/parameters/hashsize": "16384\n",
+		// usbcore exists only in /sys/module: the kernel built it in.
+		"/sys/module/usbcore/parameters/usbfs_snoop": "Y\n",
+	})
+
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+
+	if out.LoadedCount != 2 || out.BuiltInCount != 1 {
+		t.Fatalf("counts = %d loaded / %d built-in", out.LoadedCount, out.BuiltInCount)
+	}
+	if len(out.Modules) != 3 {
+		t.Fatalf("got %d modules, want 3 (sorted by name)", len(out.Modules))
+	}
+	for i, want := range []string{"ext4", "nf_conntrack", "usbcore"} {
+		if out.Modules[i].Name != want {
+			t.Fatalf("modules[%d] = %q, want %q (output must be sorted)", i, out.Modules[i].Name, want)
+		}
+	}
+
+	ext4 := out.Modules[0]
+	if ext4.BuiltIn {
+		t.Error("ext4 comes from /proc/modules: it is loaded, not built-in")
+	}
+	if ext4.SizeBytes == nil || *ext4.SizeBytes != 458752 {
+		t.Errorf("size_bytes = %v, want 458752", ext4.SizeBytes)
+	}
+	if ext4.RefCount == nil || *ext4.RefCount != 1 {
+		t.Errorf("refcount = %v, want 1", ext4.RefCount)
+	}
+	if ext4.State == nil || *ext4.State != "Live" {
+		t.Errorf("state = %v, want Live", ext4.State)
+	}
+	if ext4.UsedBy == nil || len(ext4.UsedBy) != 0 {
+		t.Errorf("used_by = %v, want [] (no dependents is a fact, not unknown)", ext4.UsedBy)
+	}
+	if len(ext4.Parameters) != 1 || ext4.Parameters[0].Value != "N" {
+		t.Errorf("parameters = %+v", ext4.Parameters)
+	}
+
+	nf := out.Modules[1]
+	if nf.UsedBy == nil || len(nf.UsedBy) != 2 ||
+		nf.UsedBy[0] != "iptable_filter" || nf.UsedBy[1] != "xt_conntrack" {
+		t.Errorf("used_by = %v, want sorted [iptable_filter xt_conntrack]", nf.UsedBy)
+	}
+
+	usbcore := out.Modules[2]
+	if !usbcore.BuiltIn {
+		t.Error("a /sys/module-only name must be reported as built-in (SPECS.md §6.8)")
+	}
+	if usbcore.SizeBytes != nil || usbcore.RefCount != nil || usbcore.State != nil || usbcore.UsedBy != nil {
+		t.Errorf("built-in module must carry nulls, got %+v", usbcore)
+	}
+	if len(usbcore.Parameters) != 1 || usbcore.Parameters[0].Name != "usbfs_snoop" {
+		t.Errorf("built-in parameters = %+v", usbcore.Parameters)
+	}
+
+	// Null vs empty is the contract with Phase 2: marshal it, do not trust
+	// the struct alone.
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	js := string(b)
+	for _, want := range []string{`"size_bytes":null`, `"used_by":null`, `"used_by":[]`, `"built_in":true`} {
+		if !strings.Contains(js, want) {
+			t.Errorf("output lacks %s: %s", want, js)
+		}
+	}
+}
+
+func TestNoProcModulesIsAnError(t *testing.T) {
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, t.TempDir(), enginetest.Options{})
+	if res.Status != engine.StatusError || res.Error.Code != engine.CodeNotFound {
+		t.Fatalf("got %s/%v, want error/not_found", res.Status, res.Error)
+	}
+}
+
+func TestMissingSysModuleIsPartial(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules": "ext4 458752 1 - Live 0x0\n",
+	})
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeIncomplete {
+		t.Fatalf("got %s/%v, want partial/incomplete_data", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.LoadedCount != 1 || out.BuiltInCount != 0 {
+		t.Errorf("counts = %d/%d", out.LoadedCount, out.BuiltInCount)
+	}
+	if out.Modules[0].Parameters != nil {
+		t.Errorf("parameters must be null when /sys/module is unreadable, got %+v",
+			out.Modules[0].Parameters)
+	}
+}
+
+// A loaded module missing from an otherwise readable /sys/module is a race or
+// a restriction, not a fatal error: the parameters are unknown, and the note
+// says which modules are affected.
+func TestLoadedModuleWithoutSysfsEntryIsNoted(t *testing.T) {
+	// nf_conntrack is loaded but has no /sys/module entry in this fixture.
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules":                     procModulesFixture,
+		"/sys/module/ext4/parameters/debug": "N\n",
+	})
+
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	if !hasNote(res, "no /sys/module entry") {
+		t.Errorf("missing orphaned-module note: %v", res.Notes)
+	}
+	out := res.Data.(data)
+	if out.Modules[0].Parameters == nil {
+		t.Error("ext4 is in sysfs: its parameters must be read")
+	}
+	if out.Modules[1].Parameters != nil {
+		t.Error("nf_conntrack has no sysfs entry: parameters must stay null")
+	}
+}
+
+func TestOversizedParameterValueIsSkipped(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules":                   "ext4 458752 1 - Live 0x0\n",
+		"/sys/module/ext4/parameters/big": strings.Repeat("x", maxValueBytes+1),
+	})
+
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	// The 4 KB bound is documented design (§6.8): a note and a counter, not
+	// a degraded status.
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.ParametersSkipped != 1 {
+		t.Errorf("parameters_skipped_too_large = %d, want 1", out.ParametersSkipped)
+	}
+	if len(out.Modules[0].Parameters) != 0 {
+		t.Errorf("the oversized value must not be buffered: %+v", out.Modules[0].Parameters)
+	}
+	if !hasNote(res, "skipped") {
+		t.Errorf("missing skip note: %v", res.Notes)
+	}
+}
+
+func TestUnreadableParameterDegradesToPartial(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file: permission cannot be simulated")
+	}
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules":                      "ext4 458752 1 - Live 0x0\n",
+		"/sys/module/ext4/parameters/secret": "value\n",
+	})
+	secret := filepath.Join(dir, "sys", "module", "ext4", "parameters", "secret")
+	if err := os.Chmod(secret, 0); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodePermission {
+		t.Fatalf("got %s/%v, want partial/permission_denied", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.ParametersUnreadable != 1 {
+		t.Errorf("parameters_unreadable = %d, want 1", out.ParametersUnreadable)
+	}
+	if out.LoadedCount != 1 || out.Modules[0].SizeBytes == nil {
+		t.Error("the readable data must still be delivered with the partial result")
+	}
+}
+
+func TestMalformedProcLinesDegradeToPartial(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules": "ext4 458752 1 - Live 0x0\ngarbage line\n",
+	})
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeParseFailed {
+		t.Fatalf("got %s/%v, want partial/parse_error", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.MalformedProcLines != 1 {
+		t.Errorf("malformed_proc_lines = %d, want 1", out.MalformedProcLines)
+	}
+	if out.LoadedCount != 1 || out.Modules[0].Name != "ext4" {
+		t.Errorf("the parseable module must survive: %+v", out.Modules)
+	}
+}
+
+// A /proc/modules where nothing parses means the format is not what we think:
+// no usable data at all is an error, not a partial success.
+func TestWhollyUnparsableProcModulesIsAnError(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules": "one two three four five six\n",
+	})
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusError || res.Error.Code != engine.CodeParseFailed {
+		t.Fatalf("got %s/%v, want error/parse_error", res.Status, res.Error)
+	}
+}
+
+func TestProcModulesTruncationIsABudgetStop(t *testing.T) {
+	old := maxProcModules
+	maxProcModules = 20 // cut mid-address, like a real size cap would
+	t.Cleanup(func() { maxProcModules = old })
+
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules": "ext4 458752 1 - Live 0x0\nnf_conntrack 1 - Live 0x0\n",
+	})
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeBudget {
+		t.Fatalf("got %s/%v, want partial/budget_exceeded", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.LoadedCount != 1 || out.Modules[0].Name != "ext4" {
+		t.Errorf("the lines that did fit must be reported: %+v", out.Modules)
+	}
+}
+
+// A kernel built with no loadable-module support still answers: /proc/modules
+// is empty (a fact), /sys/module carries the built-ins.
+func TestEmptyProcModulesWithBuiltInsIsOK(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules": "",
+		"/sys/module/usbcore/parameters/usbfs_snoop": "Y\n",
+	})
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.LoadedCount != 0 || out.BuiltInCount != 1 || !out.Modules[0].BuiltIn {
+		t.Errorf("counts = %d/%d, modules = %+v", out.LoadedCount, out.BuiltInCount, out.Modules)
+	}
+}
+
+// The metadata is a contract with the engine, not a comment: --root relies on
+// RuntimeOnly, the release check relies on Stub being gone.
+func TestMetaDeclaresTheRuntimeContract(t *testing.T) {
+	meta := enginetest.Lookup(t, "kernelmodules").Meta()
+	if meta.Stub {
+		t.Error("Stub must be deleted once Collect does something")
+	}
+	if !meta.RuntimeOnly {
+		t.Error("/proc and /sys are runtime data: --root must skip this collector")
+	}
+	if meta.Prerequisite {
+		t.Error("kernelmodules publishes no facts for other collectors")
+	}
+	if meta.Exclusive {
+		t.Error("kernelmodules has no measurement window; it must share its wave")
+	}
+	if meta.Summary == "" {
+		t.Error("Meta.Summary is required for --list-collectors")
+	}
+}
+
+func hasNote(res *engine.Result, substr string) bool {
+	for _, note := range res.Notes {
+		if strings.Contains(note.Message, substr) {
+			return true
+		}
+	}
+	return false
+}
