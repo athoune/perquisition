@@ -187,6 +187,7 @@ are shared contracts, and everyone pays for them.
 | `cpu` | implemented — the reference for architecture-dependent `/proc` parsing and for committed fixture roots (`testdata/roots/<name>/`) |
 | `openrc` | implemented — the reference for gating on an init fact, for a fake-exec test PATH, and for a file-based fallback that refuses to guess |
 | `selinux` | implemented — the reference for a closed state vocabulary (`enforcing`/`permissive`/`disabled`/`not_booted`/`unknown`) where config and runtime never get averaged |
-| the other four | stubs |
+| `sudo` | implemented — the reference for a real grammar (rules, tags, aliases, includes) that publishes what it cannot certify instead of guessing |
+| the other three | stubs |
 
 `make stubs` prints the remaining ones, with their file paths.

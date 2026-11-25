@@ -1,9 +1,9 @@
 # SPECS — perquisition
 
 Status: draft v0.4 (2026-11-25) — v1 scope is decided and the skeleton is
-implemented: engine, contracts and nine collectors (`init`, `distribution`,
-`load`, `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`); the other
-four are registered stubs.
+implemented: engine, contracts and ten collectors (`init`, `distribution`,
+`load`, `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`);
+the other three are registered stubs.
 Changes from v0.3: the envelope is decided (structured `error`, `notes[]`,
 `audit.id`/`machine_id`/`boot_id`/`requested[]`, `cap_eff`), the os-release
 parser is in-tree rather than a module, and the parallel-work contract is
