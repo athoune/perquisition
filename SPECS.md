@@ -1,9 +1,12 @@
 # SPECS — perquisition
 
-Status: draft v0.4 (2026-11-25) — v1 scope is decided and the skeleton is
-implemented: engine, contracts and twelve collectors (`init`, `distribution`,
-`load`, `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
-`packages`, `kernelmodules`); `systemd` is the last registered stub.
+Status: draft v0.4 (2026-11-25) — v1 scope is decided and **all thirteen
+collectors are implemented** (`init`, `distribution`, `load`, `ansible`,
+`apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
+`kernelmodules`, `systemd`): engine, contracts and collector code are
+feature-complete. What is missing before a release is validation, not code —
+the golden integration runs of §11, the strace write-contract check and the CI
+gates of §8.
 Changes from v0.3: the envelope is decided (structured `error`, `notes[]`,
 `audit.id`/`machine_id`/`boot_id`/`requested[]`, `cap_eff`), the os-release
 parser is in-tree rather than a module, and the parallel-work contract is
@@ -228,11 +231,16 @@ Sources, in order:
 1. `systemctl list-units --type=service --all --no-legend --no-pager --plain`
 2. `systemctl list-unit-files --type=service --no-legend --no-pager --plain`
 3. `systemctl --failed --no-legend --no-pager`
-4. `systemctl show <unit>` with properties: `ActiveState`, `UnitFileState`,
-   `Type`, `RemainAfterExit`, `Result`, `ExecMainStatus`, `ExecMainCode`,
-   `StatusText`, `ConditionResult`, `FragmentPath`, `NeedDaemonReload`
+4. `systemctl show <unit>` with properties: `ActiveState`, `SubState`,
+   `NRestarts`, `UnitFileState`, `Type`, `RemainAfterExit`, `Result`,
+   `ExecMainStatus`, `ExecMainCode`, `StatusText`, `ConditionResult`,
+   `FragmentPath`, `NeedDaemonReload`; plus one `list-units` round over
+   `.timer`/`.socket`/`.path`, because an inactive service with an active
+   trigger is healthy (§13 finding 2).
 5. Cause enrichment (best effort, may be denied without root):
-   `journalctl -n 40 --no-pager -u <unit>`, else `systemctl status -n 40 <unit>`
+   `journalctl -b -n 40 --no-pager -u <unit>`, else
+   `systemctl status -n 40 <unit>`. `-b`: a tail that mixes two boots is not a
+   cause (§13 finding 3).
 6. File-based fallback when `systemctl` is absent: parse unit files under
    `/etc/systemd/system`, `/lib/systemd/system`, `/usr/lib/systemd/system`
    and enabled symlinks in `*.wants/` — gives installed/enabled state only,
@@ -247,7 +255,18 @@ Sources, in order:
 - `masked`, `static`, `indirect`, `alias`, `generated`, `transient` excluded;
 - `ConditionResult = false` reported separately as "intentionally not started
   (condition unmet)", not as a failure;
-- every `failed` unit is always reported with its cause.
+- a unit in `SubState=auto-restart` is a violation whatever its unit-file
+  state says: the manager itself is reporting that it is restarting a unit
+  that failed. That is the most common real failure, and it is neither
+  `inactive` nor `failed`, so the rule above misses it (§13 finding 1).
+  `NRestarts` is published, not gated on — `SubState` already is the
+  manager's own statement;
+- an inactive candidate whose `.timer`, `.socket` or `.path` is active is
+  healthy: activation, not a stopped daemon (§13 finding 2). When the
+  activation listing did not answer, the unit is counted as unjudged, never
+  assumed healthy — an unknown excuse is not an absent excuse (AGENTS.md
+  rule 8);
+- every `failed` unit is always reported with its cause, enabled or not.
 
 Data: full service list (name, load, active, sub, unit-file state), the
 `should_run_violations[]` array with cause fields, `failed[]` with cause,
@@ -881,31 +900,44 @@ Phase 2 is built on (the four former open questions 5–8):
 Raised in review, not yet decided — listed so they are not lost. Each is a
 correctness gap in a v1 collector, not a feature.
 
-1. **`systemd` misses the most common real failure.** A unit restarting in a
-   loop is `ActiveState=activating`, `SubState=auto-restart` — neither
-   `inactive` nor `failed`, so §6.1's rule ignores it. Add `SubState` and
-   `NRestarts` (systemd ≥ 235) to §6.1.4 and treat `auto-restart` plus
-   `NRestarts > 0` as a violation.
-2. **`systemd` false positives on timer/socket activation.** An inactive unit
-   backed by an active `.timer` or `.socket` is healthy. Exclude units with an
-   active trigger.
-3. **`journalctl` without `-b`** mixes boots: the reported "cause" may be three
-   weeks old. Add `-b` (or `--since` = boot) to §6.1.5.
+1. ~~**`systemd` misses the most common real failure.**~~ **Resolved in the
+   collector**: `SubState` and `NRestarts` are read, and `auto-restart` is a
+   violation. The implementation gates on `SubState` alone and publishes
+   `NRestarts`: the manager saying "I am restarting a failed unit" is the
+   fact, and `NRestarts > 0` adds nothing to it.
+2. ~~**`systemd` false positives on timer/socket activation.**~~ **Resolved in
+   the collector**: one extra listing round covers `.timer`/`.socket`/`.path`,
+   and a failed listing leaves the affected units *unjudged* rather than
+   healthy.
+3. ~~**`journalctl` without `-b` mixes boots.**~~ **Resolved in the
+   collector**: `-b` is on the cause command. `--since` is not needed; `-b` is
+   the same fact, expressed by systemd itself.
 4. ~~**Exec exit codes.**~~ **Resolved in the skeleton**: `execx.Opts.AllowExit`
    is a per-call allowlist, so `systemctl is-active` returning 3 is an answer,
    not a failure.
 5. ~~**`exec.LookPath` cannot take a PATH argument.**~~ **Resolved in the
    skeleton**: `execx.LookPathIn(dirs, name)` resolves against the explicit,
    configured PATH and never reads `os.Getenv("PATH")`.
-6. **`sudo` misses alias indirection.** `Cmnd_Alias DEV = /bin/su, /usr/bin/vim`
-   + `alice ALL=(ALL) NOPASSWD: DEV` is equivalent to root and invisible to the
-   current rule. Either expand `Cmnd_Alias`/`User_Alias`, or publish
-   `unresolved_aliases` so the blind spot is explicit.
+6. ~~**`sudo` misses alias indirection.**~~ **Resolved in the collector**, by
+   the second option: `User_Alias` and `Cmnd_Alias` are expanded against the
+   definitions it can read, and anything it cannot certify — an undefined or
+   cyclic alias, or one that expands to something other than `ALL` — lands in
+   `unresolved_aliases[]` and makes the result `partial`, so the blind spot is
+   published instead of hidden. The remaining gap is a *literal* command:
+   `NOPASSWD: /bin/bash` is now in `nopasswd_commands[]`, and root-equivalence
+   is a local judgment.
 7. ~~**`load` measures the probe itself.**~~ **Resolved in the skeleton**:
    `Meta.Exclusive` gives the collector a wave of its own before the fan-out,
    so the window measures the host and not the audit. The scheduling mechanism
    is generic; `load` is currently its only user.
-8. **Container detection is a 2016 heuristic.** The skeleton already reads
+8. **A failed oneshot is not a should-run violation.** §6.1's oneshot
+   exception is written against `ActiveState ∈ {inactive, failed}`, so a
+   oneshot that *ran and failed* is excused from `should_run_violations`. It
+   still appears in `failed[]` with its cause, so nothing is hidden, but the
+   classification is arguably wrong: an inactive oneshot completed, a failed
+   one did not. Either narrow the exception to `inactive`, or document that
+   `failed[]` is the array to read for oneshots.
+9. **Container detection is a 2016 heuristic.** The skeleton already reads
    `/.dockerenv`, `/run/.containerenv`, `/run/systemd/container`,
    `/proc/1/cgroup` (including cgroup v2 spellings), `/proc/1/sched` (the
    initial-namespace PID, which survives cgroup v2) and overlay mounts — but

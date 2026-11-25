@@ -206,6 +206,10 @@ are shared contracts, and everyone pays for them.
 | `sudo` | implemented — the reference for a real grammar (rules, tags, aliases, includes) that publishes what it cannot certify instead of guessing |
 | `packages` | implemented — the reference for a collector that parses five formats, owns `internal/pkgdb/`, cross-checks every parse against the manager's own tally, and is the only one allowed a dependency |
 | `kernelmodules` | implemented — the reference for a two-source diff (`/proc` versus `/sys`) where the difference *is* the fact, and for never blaming the host for a budget we imposed |
-| `systemd` | stub — the last one |
+| `systemd` | implemented — the reference for a rule with exceptions (oneshot, crash loop, active trigger) where the facts that would excuse a unit are read *before* it is judged |
 
-`make stubs` prints the remaining ones, with their file paths.
+All thirteen v1 collectors are implemented; nothing is a stub. `Meta.Stub`
+stays in the contract for future work: it is how a registered-but-unwritten
+collector keeps the envelope complete, and `make stubs` prints whichever
+remain. New collector work still follows the one-agent-one-package rule
+above.
