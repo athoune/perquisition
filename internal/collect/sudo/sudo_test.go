@@ -378,3 +378,94 @@ func hasNote(res *engine.Result, substr string) bool {
 	}
 	return false
 }
+
+// §6.11 asks for NOPASSWD:ALL, but `NOPASSWD: /bin/bash` is a root shell
+// without a password: publishing it as a fact keeps an `ok` answer honest
+// without turning every host with one specific NOPASSWD rule into `partial`.
+// Negations are exclusions, not grants, and aliases stay in
+// unresolved_aliases where the local phase can judge them.
+func TestSpecificNopasswdCommandsArePublished(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/sudoers": `alice ALL=(ALL) NOPASSWD: /bin/bash
+%wheel ALL=(ALL) NOPASSWD: /bin/su, /usr/bin/vim
+bob ALL=(ALL) NOPASSWD: ALL
+dave ALL=(ALL) NOPASSWD: !/bin/su, /usr/bin/systemctl restart nginx
+`,
+	})
+
+	c := enginetest.Lookup(t, "sudo")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("a specific NOPASSWD grant is a fact, not a degradation: %s (%v)",
+			res.Status, res.Error)
+	}
+
+	out := res.Data.(data)
+	// The full grant is still the only thing in hits.
+	if got, want := hits(out), norm([]string{"/etc/sudoers:3 bob NOPASSWD ALL"}); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("hits =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	var got []string
+	for _, g := range out.Grants {
+		got = append(got, g.File+":"+strconv.Itoa(g.Line)+" "+g.Subject+" "+g.Command)
+	}
+	want := []string{
+		"/etc/sudoers:1 alice /bin/bash",
+		"/etc/sudoers:2 %wheel /bin/su",
+		"/etc/sudoers:2 %wheel /usr/bin/vim",
+		"/etc/sudoers:4 dave /usr/bin/systemctl restart nginx",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("nopasswd_commands =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, g := range out.Grants {
+		if g.Command == "!/bin/su" || strings.HasPrefix(g.Command, "!") {
+			t.Errorf("negation published as a grant: %+v", g)
+		}
+	}
+	if len(out.UnresolvedAliases) != 0 {
+		t.Errorf("unresolved_aliases = %v, want none", out.UnresolvedAliases)
+	}
+
+	// The field must be an empty array, never null, and named as documented.
+	if raw := enginetest.JSON(t, out); !strings.Contains(raw, `"nopasswd_commands":`) {
+		t.Errorf("payload does not carry nopasswd_commands: %s", raw)
+	}
+	empty := enginetest.Tree(t, map[string]string{
+		"/etc/sudoers": "root ALL=(ALL:ALL) ALL\n",
+	})
+	res = enginetest.Run(t, c, empty, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s", res.Status)
+	}
+	if raw := enginetest.JSON(t, res.Data.(data)); !strings.Contains(raw, `"nopasswd_commands": []`) {
+		t.Errorf("an empty grant list must marshal as [], got %s", raw)
+	}
+}
+
+// The alias path must not double-report: an alias behind NOPASSWD is published
+// as unresolved (root-equivalence is a local judgment), never expanded into
+// nopasswd_commands as if the probe had certified the commands.
+func TestAliasesAreNotExpandedIntoGrants(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/sudoers": `Cmnd_Alias SHELLS = /bin/su, /bin/bash
+carol ALL=(ALL) NOPASSWD: SHELLS
+`,
+	})
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "sudo"), dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeIncomplete {
+		t.Fatalf("got %s/%v, want partial/incomplete_data", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if len(out.Hits) != 0 {
+		t.Errorf("hits = %v, an alias is not a certified ALL grant", out.Hits)
+	}
+	if len(out.Grants) != 0 {
+		t.Errorf("nopasswd_commands = %v, the alias must stay unresolved", out.Grants)
+	}
+	if len(out.UnresolvedAliases) != 1 || out.UnresolvedAliases[0] != "SHELLS" {
+		t.Errorf("unresolved_aliases = %v, want [SHELLS]", out.UnresolvedAliases)
+	}
+}

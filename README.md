@@ -24,7 +24,7 @@ collector layout are in place, and ten collectors are implemented.
 | `cpu` | implemented | `/proc/cpuinfo` identity across x86/ARM layouts, features, `/sys` topology and count cross-check |
 | `openrc` | implemented | runlevels from `/etc/runlevels`, state from `rc-status`, `/run/openrc` file fallback for images |
 | `selinux` | implemented | selinuxfs enforce/policyvers, `/etc/selinux/config`, boot parameters, our own context; `disabled`/`not_booted`/`unknown` kept apart |
-| `sudo` | implemented | `NOPASSWD: ALL` and `!authenticate` from sudoers + includes, anchored `file:line`; `sudo -n -l` fallback, `partial` by construction |
+| `sudo` | implemented | `NOPASSWD: ALL` + `!authenticate` from sudoers and includes, specific `NOPASSWD` commands in `nopasswd_commands[]`, aliases in `unresolved_aliases[]`, all anchored `file:line`; `sudo -n -l` fallback, `partial` by construction |
 | `systemd`, `kernelmodules`, `packages` | **stub** | registered, report `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
 
 `make stubs` lists what is left. The binary already produces a complete,

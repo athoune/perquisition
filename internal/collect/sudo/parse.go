@@ -41,6 +41,8 @@ type parser struct {
 	files       []struct{ path, text string }
 	hits        []hit
 	hitSeen     map[string]bool
+	grants      []grant // NOPASSWD on a specific command
+	grantSeen   map[string]bool
 	userAliases map[string][]string
 	cmdAliases  map[string][]string
 	unresolved  map[string]bool // aliases behind NOPASSWD rules needing review
@@ -53,6 +55,7 @@ func newParser(keywords []string) *parser {
 	return &parser{
 		keywords:    keywords,
 		hitSeen:     make(map[string]bool),
+		grantSeen:   make(map[string]bool),
 		userAliases: make(map[string][]string),
 		cmdAliases:  make(map[string][]string),
 		unresolved:  make(map[string]bool),
@@ -139,30 +142,52 @@ func (p *parser) parseRule(file string, ln int, line string) bool {
 		return false
 	}
 	// Each rule is a fresh command list: tags never leak between rules.
-	saw, grantsAll, _ := p.scanCommands(right, "")
-	if !saw {
+	sc := p.scanCommands(right, "")
+	if !sc.saw {
 		return false // syntactically a rule, but without one command
 	}
-	if grantsAll {
-		subjects, failed := p.expandSubjects(users)
-		for _, name := range failed {
-			p.failed[name] = true
-			p.unresolved[name] = true
-		}
+	if !sc.grantsAll && len(sc.commands) == 0 {
+		return true // a rule with nothing passwordless to report
+	}
+	subjects, failed := p.expandSubjects(users)
+	for _, name := range failed {
+		p.failed[name] = true
+		p.unresolved[name] = true
+	}
+	if sc.grantsAll {
 		for _, s := range subjects {
 			p.addHit(hit{Subject: s, Tag: "NOPASSWD", Command: "ALL", File: file, Line: ln})
+		}
+	}
+	for _, cmd := range sc.commands {
+		for _, s := range subjects {
+			p.addGrant(grant{Subject: s, Command: cmd, File: file, Line: ln})
 		}
 	}
 	return true
 }
 
+// scanResult is what one command list yielded. commands holds the NOPASSWD
+// grants that name a specific command rather than ALL: the fact §6.11 asks for
+// is `ALL`, but `NOPASSWD: /bin/su` is also a root shell without a password,
+// and leaving it invisible would make an `ok` answer wrong rather than narrow.
+type scanResult struct {
+	saw       bool
+	grantsAll bool
+	nextTag   string
+	commands  []string
+}
+
 // scanCommands walks one comma-separated command list with sticky tags
 // (sudo carries NOPASSWD forward until PASSWD overrides it). The tag enters
-// as `tag` and leaves as the returned value, so a rule line starts clean
-// while successive `sudo -n -l` output lines inherit each other's state, as
-// sudo itself does. It also reports whether any command was present and
-// records every NOPASSWD alias reference it meets.
-func (p *parser) scanCommands(right, tag string) (saw, grantsAll bool, next string) {
+// as `tag` and leaves in nextTag, so a rule line starts clean while successive
+// `sudo -n -l` output lines inherit each other's state, as sudo itself does.
+// It also reports whether any command was present and records every NOPASSWD
+// alias reference it meets.
+func (p *parser) scanCommands(right, tag string) scanResult {
+	var res scanResult
+	defer func() { res.nextTag = tag }()
+
 	for _, seg := range splitTop(right, ',') {
 		seg = strings.TrimSpace(seg)
 		if seg == "" {
@@ -172,7 +197,7 @@ func (p *parser) scanCommands(right, tag string) (saw, grantsAll bool, next stri
 		if strings.HasPrefix(seg, "(") {
 			end := matchParen(seg)
 			if end < 0 {
-				return false, grantsAll, tag
+				return res // an unbalanced runas list: nothing trusted after it
 			}
 			seg = strings.TrimSpace(seg[end+1:])
 		}
@@ -187,42 +212,54 @@ func (p *parser) scanCommands(right, tag string) (saw, grantsAll bool, next stri
 		if seg == "" {
 			continue
 		}
-		saw = true
+		res.saw = true
 		if tag != "NOPASSWD" {
 			continue
 		}
-		if p.nopasswdCommand(seg) {
-			grantsAll = true
+		all, cmd := p.nopasswdCommand(seg)
+		if all {
+			res.grantsAll = true
+			continue
+		}
+		if cmd != "" {
+			res.commands = append(res.commands, cmd)
 		}
 	}
-	return saw, grantsAll, tag
+	return res
 }
 
-// nopasswdCommand judges one command under a NOPASSWD tag. A verdict of
-// "grants ALL" is certified (literal ALL, or an alias expanding to ALL);
-// anything else alias-shaped is published for local review, because the
-// probe cannot certify root-equivalence of /bin/su (SPECS.md §13, finding 6).
-func (p *parser) nopasswdCommand(seg string) bool {
+// nopasswdCommand judges one command under a NOPASSWD tag. grantsAll is true
+// when the command is certified as a full grant (literal ALL, or an alias
+// expanding to ALL). literal is the command as written when the grant is real
+// but specific — `NOPASSWD: /bin/su` is a root shell without a password, not
+// nothing — and empty for ALL, for negations and for anything alias-shaped,
+// which is published through unresolved_aliases instead (SPECS.md §13,
+// finding 6: the probe cannot certify root-equivalence of /bin/su, so it
+// reports the fact and lets the local phase judge).
+func (p *parser) nopasswdCommand(seg string) (grantsAll bool, literal string) {
 	if strings.HasPrefix(seg, "!") {
-		// A negation is an exclusion, never a grant of ALL. It may still
-		// hide an alias worth reviewing.
+		// A negation is an exclusion, never a grant. It may still hide an
+		// alias worth reviewing.
 		if name, ok := aliasName(strings.TrimSpace(seg[1:])); ok {
 			p.unresolved[name] = true
 		}
-		return false
+		return false, ""
 	}
 	core := strings.Trim(seg, " \t\"'")
+	if core == "" {
+		return false, ""
+	}
 	if core == "ALL" {
-		return true
+		return true, ""
 	}
 	name, ok := aliasName(core)
 	if !ok {
-		return false // a plain command: not ALL, nothing to publish
+		return false, core // a specific command: a fact, not a verdict
 	}
 	if _, defined := p.cmdAliases[name]; !defined {
 		p.unresolved[name] = true
 		p.failed[name] = true
-		return false
+		return false, ""
 	}
 	all, complete := p.cmdGrantsAll(name, make(map[string]bool))
 	switch {
@@ -234,7 +271,7 @@ func (p *parser) nopasswdCommand(seg string) bool {
 		// exact blind spot finding 6 describes.
 		p.unresolved[name] = true
 	}
-	return all && complete
+	return all && complete, ""
 }
 
 // cmdGrantsAll expands a Cmnd_Alias reference. complete is false when the
@@ -458,8 +495,9 @@ func (p *parser) parseSudoList(out []byte) bool {
 				}
 			}
 		case section == sectionCommands:
-			saw, grantsAll, next := p.scanCommands(t, tag)
-			tag = next
+			sc := p.scanCommands(t, tag)
+			tag = sc.nextTag
+			saw := sc.saw
 			if !saw {
 				p.unparsed++
 				if p.unparsedAt == "" {
@@ -467,8 +505,15 @@ func (p *parser) parseSudoList(out []byte) bool {
 				}
 				continue
 			}
-			if grantsAll && subject != "" {
+			if subject == "" {
+				continue
+			}
+			if sc.grantsAll {
 				p.addHit(hit{Subject: subject, Tag: "NOPASSWD", Command: "ALL",
+					File: sudoListArtifact, Line: ln})
+			}
+			for _, cmd := range sc.commands {
+				p.addGrant(grant{Subject: subject, Command: cmd,
 					File: sudoListArtifact, Line: ln})
 			}
 		}
@@ -483,6 +528,35 @@ func (p *parser) addHit(h hit) {
 	}
 	p.hitSeen[key] = true
 	p.hits = append(p.hits, h)
+}
+
+func (p *parser) addGrant(g grant) {
+	key := fmt.Sprintf("%s\x00%d\x00%s\x00%s", g.File, g.Line, g.Subject, g.Command)
+	if p.grantSeen[key] {
+		return
+	}
+	p.grantSeen[key] = true
+	p.grants = append(p.grants, g)
+}
+
+// sortedGrants orders the specific NOPASSWD grants the way hits are ordered,
+// so two runs on the same files agree (SPECS.md §1.6).
+func (p *parser) sortedGrants() []grant {
+	out := make([]grant, len(p.grants))
+	copy(out, p.grants)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].File != out[j].File {
+			return out[i].File < out[j].File
+		}
+		if out[i].Line != out[j].Line {
+			return out[i].Line < out[j].Line
+		}
+		if out[i].Subject != out[j].Subject {
+			return out[i].Subject < out[j].Subject
+		}
+		return out[i].Command < out[j].Command
+	})
+	return out
 }
 
 func (p *parser) sortedHits() []hit {

@@ -482,6 +482,13 @@ packages need docker group/root.
   (0440) → extract subjects (user/group/%group) carrying `NOPASSWD: ALL`
   (and `NOPASSWD:` + `ALL` command variants), plus `Defaults !authenticate`
   and `Defaults:!authenticate`. Each hit: `{subject, tag, command, file:line}`.
+- A `NOPASSWD` rule pinned to a specific command is not a full grant, but it is
+  not nothing either: `NOPASSWD: /bin/bash` is a root shell without a password.
+  Those are published in `nopasswd_commands[]` as
+  `{subject, command, file:line}`, without degrading the status — the local
+  phase judges root-equivalence, the probe reports the fact. Commands reached
+  through a `Cmnd_Alias` stay in `unresolved_aliases[]` instead: expanding them
+  would be certifying what this collector cannot certify (§13, finding 6).
 - Non-root: attempt `sudo -n -l` (passwordless list, no prompt thanks to `-n`);
   parse output best-effort. If refused → `skipped: "requires root to read
   /etc/sudoers"` (never `ok` with empty data — absence of evidence ≠ evidence

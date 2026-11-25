@@ -57,6 +57,15 @@ type hit struct {
 	Line    int    `json:"line"`
 }
 
+// grant is a NOPASSWD rule pinned to a specific command. Same anchoring as
+// hit, minus the tag: the tag is always NOPASSWD by definition.
+type grant struct {
+	Subject string `json:"subject"`
+	Command string `json:"command"`
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+}
+
 type data struct {
 	// Source is where the answer came from: the sudoers files (complete) or
 	// `sudo -n -l` (invoking user only).
@@ -64,6 +73,13 @@ type data struct {
 	// Files lists every sudoers file parsed, in read order.
 	Files []string `json:"files"`
 	Hits  []hit    `json:"hits"`
+	// Grants lists the NOPASSWD rules that name a specific command instead of
+	// ALL. They are not `hits` — the spec's fact is a full grant — but they
+	// are not nothing either: `NOPASSWD: /bin/bash` is a root shell without a
+	// password. Publishing them keeps an `ok` answer honest without turning
+	// every host with one `NOPASSWD: /usr/sbin/something` rule into `partial`;
+	// judging root-equivalence stays a local task (SPECS.md §6.11).
+	Grants []grant `json:"nopasswd_commands"`
 	// UnresolvedAliases lists the aliases behind NOPASSWD rules whose
 	// effective grant the probe cannot certify: expansion failed (definition
 	// unreadable or cyclic), or expansion succeeded but the commands are not
@@ -85,7 +101,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		if len(g.truncated) > 0 || g.budget != "" {
 			// Present, but refused before a single line was parsed.
 			out := data{Source: "sudoers", Files: []string{},
-				Hits: []hit{}, UnresolvedAliases: []string{}}
+				Hits: []hit{}, Grants: []grant{}, UnresolvedAliases: []string{}}
 			return withGatherNotes(finish(g.report(), p, out), g)
 		}
 		return engine.Skippedf(engine.CodeNotFound,
@@ -101,6 +117,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		Source:            "sudoers",
 		Files:             fileNames(g.files),
 		Hits:              p.sortedHits(),
+		Grants:            p.sortedGrants(),
 		UnresolvedAliases: p.sortedSet(p.unresolved),
 	}
 	return withGatherNotes(finish(g.report(), p, out), g)
@@ -239,6 +256,7 @@ func (c *collector) fallback(ctx *engine.Context) *engine.Result {
 		Source:            "sudo -n -l",
 		Files:             []string{},
 		Hits:              p.sortedHits(),
+		Grants:            p.sortedGrants(),
 		UnresolvedAliases: p.sortedSet(p.unresolved),
 	}
 	if !sawCommands {
