@@ -186,6 +186,7 @@ are shared contracts, and everyone pays for them.
 | `network` | implemented — the reference for an exec fallback behind a capability check, and for evidence-based partials |
 | `cpu` | implemented — the reference for architecture-dependent `/proc` parsing and for committed fixture roots (`testdata/roots/<name>/`) |
 | `openrc` | implemented — the reference for gating on an init fact, for a fake-exec test PATH, and for a file-based fallback that refuses to guess |
-| the other five | stubs |
+| `selinux` | implemented — the reference for a closed state vocabulary (`enforcing`/`permissive`/`disabled`/`not_booted`/`unknown`) where config and runtime never get averaged |
+| the other four | stubs |
 
 `make stubs` prints the remaining ones, with their file paths.
