@@ -184,6 +184,7 @@ are shared contracts, and everyone pays for them.
 | `ansible` | implemented — the reference for a multi-signal heuristic collector |
 | `apparmor` | implemented — the reference for null-plus-note degradation and gated exec fallbacks |
 | `network` | implemented — the reference for an exec fallback behind a capability check, and for evidence-based partials |
-| the other seven | stubs |
+| `cpu` | implemented — the reference for architecture-dependent `/proc` parsing and for committed fixture roots (`testdata/roots/<name>/`) |
+| the other six | stubs |
 
 `make stubs` prints the remaining ones, with their file paths.
