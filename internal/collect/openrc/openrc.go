@@ -183,7 +183,8 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 
 	// 2. softlevel is what OpenRC itself writes when it runs; it doubles as the
 	// boot marker for the file fallback and as the current runlevel.
-	softRaw, softTruncated, softErr := ctx.Root.ReadFileLimited(path.Join(svcDir, softlevelFile), 4096)
+	softPath := path.Join(svcDir, softlevelFile)
+	softRaw, softTruncated, softErr := ctx.Root.ReadFileLimited(softPath, 4096)
 	booted := softErr == nil && !softTruncated
 	if s := strings.TrimSpace(string(softRaw)); booted && s != "" {
 		out.CurrentRunlevel = &s
@@ -304,8 +305,18 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	if state != nil && out.StateSource == stateRunOpenRC {
 		res = res.WithNote("file-based state cannot tell a crashed daemon from a started one (that needs rc-status)")
 	}
-	if state != nil && softOk(softErr, softTruncated) && out.CurrentRunlevel == nil {
-		res = res.WithNotePath("softlevel is empty: the current runlevel is unknown", path.Join(svcDir, softlevelFile))
+	// A null current_runlevel is only honest if the reason reaches the reader:
+	// "no runlevel" and "we could not read the file that names it" are
+	// different facts (SPECS.md §1.3).
+	if state != nil {
+		switch {
+		case softErr != nil:
+			res = res.WithNotePath("softlevel is absent or unreadable: the current runlevel is unknown", softPath)
+		case softTruncated:
+			res = res.WithNotePath("softlevel exceeds its read budget: the current runlevel is unknown", softPath)
+		case out.CurrentRunlevel == nil:
+			res = res.WithNotePath("softlevel is empty: the current runlevel is unknown", softPath)
+		}
 	}
 	if state != nil && (ctx.Root.Exists(path.Join(svcDir, "rc.starting")) || ctx.Root.Exists(path.Join(svcDir, "rc.stopping"))) {
 		res = res.WithNote("runlevel transition in progress (rc.starting/rc.stopping): states may be transient")
@@ -334,6 +345,12 @@ func initGate(ctx *engine.Context) *engine.Result {
 		return nil
 	case "":
 		return engine.Skipped(engine.CodeNotFound, "init system not detected")
+	case "unknown":
+		// The init collector answers "unknown" when it found no evidence
+		// either way (SPECS.md §5). That is not the same fact as "not
+		// OpenRC", and saying so would be the guess facts exist to prevent.
+		return engine.Skipped(engine.CodeNotFound,
+			"init system reported as unknown: cannot tell whether OpenRC is in use")
 	case "busybox":
 		// SPECS.md §6.2: legacy busybox init without OpenRC is a skip, with
 		// sysvinit support explicitly out of scope for now.
@@ -522,20 +539,10 @@ func classify(m map[string]bool) string {
 // failed services, bounded by maxCauseLookups. It never fails the collector:
 // a missing binary, offline mode or a refused command all end as notes.
 func collectCauses(ctx *engine.Context, out *data) []string {
-	seen := map[string]bool{}
-	var names []string
-	for _, list := range [][]finding{out.Violations, out.Failed} {
-		for _, f := range list {
-			if !seen[f.Name] {
-				seen[f.Name] = true
-				names = append(names, f.Name)
-			}
-		}
-	}
+	names := causeTargets(out)
 	if len(names) == 0 {
 		return nil
 	}
-	sort.Strings(names)
 
 	if ctx.Offline {
 		return []string{"offline mode: causes not collected (rc-service is never executed against a mounted tree)"}
@@ -550,7 +557,7 @@ func collectCauses(ctx *engine.Context, out *data) []string {
 	for i, name := range names {
 		if i >= maxCauseLookups {
 			notes = append(notes, fmt.Sprintf(
-				"causes collected for %d of %d service(s) needing one (rc-service budget %d)",
+				"causes collected for %d of %d service(s) needing one (rc-service budget %d; failed services first)",
 				collected, len(names), maxCauseLookups))
 			break
 		}
@@ -567,6 +574,30 @@ func collectCauses(ctx *engine.Context, out *data) []string {
 		notes = append(notes, fmt.Sprintf("rc-service status failed for %d service(s): %v", failed, lastErr))
 	}
 	return notes
+}
+
+// causeTargets orders the services that deserve a cause, within the budget of
+// maxCauseLookups. Failed and crashed services come first: the budget exists
+// for the 3 a.m. case, and "a daemon is crashing" is that case — an enabled-
+// but-stopped service further down the alphabet is not. Each group is sorted,
+// so the cut is deterministic (SPECS.md §1.6) and the same host always keeps
+// the same causes.
+func causeTargets(out *data) []string {
+	seen := make(map[string]bool)
+	var names []string
+	for _, list := range [][]finding{out.Failed, out.Violations} {
+		group := make([]string, 0, len(list))
+		for _, f := range list {
+			if seen[f.Name] {
+				continue // already counted under a more telling group
+			}
+			seen[f.Name] = true
+			group = append(group, f.Name)
+		}
+		sort.Strings(group)
+		names = append(names, group...)
+	}
+	return names
 }
 
 func attachCause(out *data, name, cause string) {
@@ -647,5 +678,3 @@ func copyStrings(in []string) []string {
 	sort.Strings(out)
 	return out
 }
-
-func softOk(err error, truncated bool) bool { return err == nil && !truncated }

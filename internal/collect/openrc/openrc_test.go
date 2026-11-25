@@ -530,3 +530,107 @@ func TestEnabledServiceWithoutStateIsIncomplete(t *testing.T) {
 		}
 	}
 }
+
+// The init collector answers "unknown" when it found no evidence either way.
+// That is not the same fact as "this host is not OpenRC", and the skip must not
+// dress it up as one — a wrong negative sends someone to a server at 3 a.m.
+func TestUnknownInitIsNotAVerdict(t *testing.T) {
+	res := collect(t, "", "unknown", enginetest.Options{}, nil)
+	if res.Status != engine.StatusSkipped || res.Error.Code != engine.CodeNotFound {
+		t.Fatalf("got %s/%v, want skipped/not_found", res.Status, res.Error)
+	}
+	msg := res.Error.Message
+	if !strings.Contains(msg, "unknown") {
+		t.Errorf("the message must repeat the fact, got %q", msg)
+	}
+	if strings.Contains(msg, "not the init system") {
+		t.Errorf("unknown is not a verdict about OpenRC, got %q", msg)
+	}
+}
+
+// A null current_runlevel has three possible reasons, and the reader must be
+// told which one it is: absent/unreadable is not "no runlevel set".
+func TestUnreadableSoftlevelIsExplained(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file modes; the unreadable case needs a non-root runner")
+	}
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/init.d/sshd":            "",
+		"/etc/runlevels/default/sshd": "",
+		"/run/openrc/softlevel":       "default\n",
+	})
+	soft := filepath.Join(dir, "run", "openrc", "softlevel")
+	if err := os.Chmod(soft, 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(soft, 0o644) })
+
+	statusBin := fakeBin(t, "rc-status", rcStatusScript("Runlevel: default\n sshd [ started ]"), "")
+	res := collect(t, dir, "openrc", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{statusBin}
+	})
+	out := res.Data.(data)
+	if out.CurrentRunlevel != nil {
+		t.Errorf("current_runlevel = %v, want null", out.CurrentRunlevel)
+	}
+	if !strings.Contains(noteText(res), "softlevel is absent or unreadable") {
+		t.Errorf("the null needs a reason, got %v", res.Notes)
+	}
+}
+
+// The cause budget is spent where it buys the most: crashing services first,
+// then the stopped ones, alphabetically inside each group. A host with three
+// failures must never explain three ordinary stopped services and leave the
+// crashes without a cause.
+func TestCauseBudgetPrefersFailedServices(t *testing.T) {
+	stopped := []string{"alpha-stop", "bravo-stop", "charlie-stop"}
+	failed := []string{"xray-fail", "yankee-fail", "zulu-fail"}
+
+	tree := map[string]string{}
+	transcript := "Runlevel: default\n"
+	for _, name := range append(append([]string{}, stopped...), failed...) {
+		tree["/etc/init.d/"+name] = ""
+		tree["/etc/runlevels/default/"+name] = ""
+	}
+	for _, name := range stopped {
+		transcript += " " + name + " [ stopped ]\n"
+	}
+	for _, name := range failed {
+		transcript += " " + name + " [ failed ]\n"
+	}
+	dir := enginetest.Tree(t, tree)
+
+	statusBin := fakeBin(t, "rc-status", rcStatusScript(transcript), "")
+	serviceBin := fakeBin(t, "rc-service", `#!/bin/sh
+printf ' * %s: not running\n' "$1"
+`, "")
+
+	res := collect(t, dir, "openrc", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{statusBin, serviceBin}
+	})
+	out := res.Data.(data)
+
+	causeOf := map[string]string{}
+	for _, f := range append(append([]finding{}, out.Failed...), out.Violations...) {
+		if f.Cause != nil {
+			causeOf[f.Name] = *f.Cause
+		}
+	}
+	for _, name := range failed {
+		if _, ok := causeOf[name]; !ok {
+			t.Errorf("failed service %s got no cause; the budget went to ordinary stopped services", name)
+		}
+	}
+	// Two slots left: the alphabetically first stopped services.
+	for _, name := range []string{"alpha-stop", "bravo-stop"} {
+		if _, ok := causeOf[name]; !ok {
+			t.Errorf("%s should have received one of the remaining cause slots", name)
+		}
+	}
+	if _, ok := causeOf["charlie-stop"]; ok {
+		t.Error("charlie-stop must be the one left without a cause, not a failed service")
+	}
+	if n := strings.Count(noteText(res), "failed services first"); n != 1 {
+		t.Errorf("the budget note must say where the slots went, got %v", res.Notes)
+	}
+}
