@@ -1,0 +1,8 @@
+Processor	: ARMv6-compatible processor rev 7 (v6l)
+BogoMIPS	: 694.68
+Features	: swp half thumb fastmult vfp edsp java tls
+CPU implementer	: 0x41
+CPU architecture: 7
+CPU variant	: 0x0
+CPU part	: 0x926
+CPU revision	: 7
