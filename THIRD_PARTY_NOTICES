@@ -5,6 +5,8 @@ The probe is distributed as a static binary. This file lists what is inside it
 and under which license. The allowlist policy is `DEPENDENCIES.md` §2; each
 entry there has to justify its existence.
 
+perquisition itself is MIT — see `LICENSE` in the repository root.
+
 Every module below is MIT or BSD-3-Clause. There is no Apache-2.0 obligation,
 no MPL-2.0 file-level copyleft, and no cgo.
 

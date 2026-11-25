@@ -847,6 +847,11 @@ version table; that logic lives in the tool, not in the probe.
   spec (hand-rolled cpio + a compression zoo for one Clevis signal), and
   dropping syft removed the only justification for the modules it needed. Its
   design is kept in §12 so the work is not thrown away.
+- **The project is MIT.** The dependency closure is MIT / BSD-3 only, so MIT
+  adds no obligation we are not already carrying, and it stays one paragraph
+  that a server owner can read in a minute — the same argument as the
+  two-entry allowlist. Apache-2.0's explicit patent grant was the alternative;
+  it costs a longer file to read and buys nothing the closure requires.
 
 Decided while implementing the skeleton, because they define the envelope that
 Phase 2 is built on (the four former open questions 5–8):
@@ -867,11 +872,8 @@ Phase 2 is built on (the four former open questions 5–8):
 ### Still open
 
 1. Binary name `perquisition` confirmed? (repo name, French for inquest)
-2. License for the project itself (MIT or Apache-2.0?). The dependency set is
-   now MIT only, so neither choice is constrained from outside — pick on
-   patent-grant vs simplicity grounds.
-3. Default sample window 1 s acceptable for a 1 s audit overhead?
-4. Should `--pretty` be the default when STDOUT is a TTY (it never is over
+2. Default sample window 1 s acceptable for a 1 s audit overhead?
+3. Should `--pretty` be the default when STDOUT is a TTY (it never is over
    SSH — probably not worth it)?
 
 ### Collector findings still to arbitrate

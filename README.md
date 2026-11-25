@@ -99,5 +99,7 @@ merges stay boring.
 
 ## License
 
-Not decided yet — see `SPECS.md` §13, open question 2 (MIT vs Apache-2.0). The
-dependency closure is MIT only, so neither choice is constrained from outside.
+MIT — see [`LICENSE`](LICENSE). The dependency closure is MIT / BSD-3 only
+(notices in [`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES)), so the whole
+repository, vendored code included, is under permissive terms with no
+file-level copyleft to review at release time.
