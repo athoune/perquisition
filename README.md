@@ -11,7 +11,7 @@ SQLite) and the MCP server are later phases. The full design lives in
 ## Status
 
 This repository is the **skeleton**: the engine, the contracts and the
-collector layout are in place, and eleven collectors are implemented.
+collector layout are in place, and twelve collectors are implemented.
 
 | Collector | State | Notes |
 |---|---|---|
@@ -26,7 +26,8 @@ collector layout are in place, and eleven collectors are implemented.
 | `selinux` | implemented | selinuxfs enforce/policyvers, `/etc/selinux/config`, boot parameters, our own context; `disabled`/`not_booted`/`unknown` kept apart |
 | `sudo` | implemented | `NOPASSWD: ALL` + `!authenticate` from sudoers and includes, specific `NOPASSWD` commands in `nopasswd_commands[]`, aliases in `unresolved_aliases[]`, all anchored `file:line`; `sudo -n -l` fallback, `partial` by construction |
 | `packages` | implemented | dpkg, apk, pacman, rpm, gentoo into one normalized inventory, each parse cross-checked against the manager's own tally; container packages via the Docker HTTP API over its unix socket; `--collect-raw-pkgdb` opt-in |
-| `systemd`, `kernelmodules` | **stub** | registered, report `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
+| `kernelmodules` | implemented | loaded modules from `/proc/modules`, built-in ones from the `/sys/module` difference, readable parameters under the 4 KB bound |
+| `systemd` | **stub** | registered, reports `skipped`/`not_implemented`, and `--list-collectors` shows `stub` |
 
 `make stubs` lists what is left. The binary already produces a complete,
 schema-valid envelope with every collector present, which is what makes parallel
