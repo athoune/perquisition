@@ -145,7 +145,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	}
 	if truncated {
 		reasons = append(reasons, reason{rankBudget, engine.CodeBudget,
-			fmt.Sprintf("/proc/modules was cut at the %d-byte read budget", maxProcModules)})
+			fmt.Sprintf("/proc/modules was cut at the %d-byte read budget: module counts are a lower bound", maxProcModules)})
 	}
 
 	sysNames, sysOverBudget, sysErr := readSysModules(ctx)
@@ -257,13 +257,23 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 // used-by is a comma-separated list without spaces, or "-" when nothing
 // depends on the module. Trailing fields (the address, kernel flags) are
 // ignored: they vary per boot and must not enter the output (SPECS.md §1.6).
+// When maxProcModules cut the read, the trailing fragment of the last line is
+// dropped before parsing: a piece of a line is not a line.
 func readProcModules(ctx *engine.Context) (mods []module, malformed int, truncated bool, err error) {
 	b, truncated, err := ctx.Root.ReadFileLimited("/proc/modules", maxProcModules)
 	if err != nil {
 		return nil, 0, false, err
 	}
+	lines := strings.Split(string(b), "\n")
+	if truncated && len(lines) > 0 && lines[len(lines)-1] != "" {
+		// Our own budget cut the last line short: that fragment is a piece
+		// of a line, not a line. Parsing it would report a state of "Liv"
+		// as fact, or count it as malformed and blame the kernel's file for
+		// a cut we made — the budget reason already says what happened.
+		lines = lines[:len(lines)-1]
+	}
 	mods = []module{}
-	for _, line := range strings.Split(string(b), "\n") {
+	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}

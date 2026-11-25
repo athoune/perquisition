@@ -235,7 +235,9 @@ func TestWhollyUnparsableProcModulesIsAnError(t *testing.T) {
 
 func TestProcModulesTruncationIsABudgetStop(t *testing.T) {
 	old := maxProcModules
-	maxProcModules = 20 // cut mid-address, like a real size cap would
+	// Budget lands inside the second line: the first line fits whole, the
+	// fragment of the second must not be reported at all.
+	maxProcModules = int64(len("ext4 458752 1 - Live 0x0\n") + 5)
 	t.Cleanup(func() { maxProcModules = old })
 
 	dir := enginetest.Tree(t, map[string]string{
@@ -249,6 +251,35 @@ func TestProcModulesTruncationIsABudgetStop(t *testing.T) {
 	out := res.Data.(data)
 	if out.LoadedCount != 1 || out.Modules[0].Name != "ext4" {
 		t.Errorf("the lines that did fit must be reported: %+v", out.Modules)
+	}
+}
+
+// Our own budget cut /proc/modules mid-line. The fragment must be dropped:
+// parsed as-is, "... iptable_filter Liv" would come back as a module in state
+// "Liv", and counted as malformed it would blame the kernel's file for a cut
+// we made ourselves — the budget reason is the true one.
+func TestFragmentFromBudgetCutIsDroppedNotParsed(t *testing.T) {
+	old := maxProcModules
+	// Cut inside the second line's state field, right after "Liv".
+	maxProcModules = int64(strings.Index(procModulesFixture, "Live 0xffffffffc01f5000") + 3)
+	t.Cleanup(func() { maxProcModules = old })
+
+	dir := enginetest.Tree(t, map[string]string{"/proc/modules": procModulesFixture})
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeBudget {
+		t.Fatalf("got %s/%v, want partial/budget_exceeded", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.MalformedProcLines != 0 {
+		t.Errorf("malformed_proc_lines = %d: our own cut is a budget stop, not a kernel error",
+			out.MalformedProcLines)
+	}
+	if out.LoadedCount != 1 || out.Modules[0].Name != "ext4" {
+		t.Errorf("only the intact line must be reported: %+v", out.Modules)
+	}
+	if st := out.Modules[0].State; st == nil || *st != "Live" {
+		t.Errorf("state = %v, want Live", st)
 	}
 }
 
