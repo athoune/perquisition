@@ -22,3 +22,9 @@ Version: 3.0.11-1~deb12u2
 Description: Secure Sockets Layer toolkit - cryptographic utility
  This package is part of the OpenSSL project.
 
+
+Package: docker-buildx
+Status: install ok not-installed
+Priority: optional
+Section: admin
+Architecture: arm64

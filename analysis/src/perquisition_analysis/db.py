@@ -91,7 +91,12 @@ CREATE TABLE IF NOT EXISTS package (
     position       INTEGER NOT NULL,
     manager        TEXT NOT NULL,
     name           TEXT NOT NULL,
-    version        TEXT NOT NULL,
+    -- NULL is a fact here, not a gap: dpkg keeps entries it never unpacked
+    -- (`install ok not-installed`, typically a foreign architecture) and
+    -- records no version for them (SPECS.md §6.10: absent is null, never "").
+    -- An unqueryable NULL would be worse than the honest one, which is why
+    -- the loader still refuses an empty string.
+    version        TEXT,
     arch           TEXT,
     source         TEXT,
     source_version TEXT,
@@ -273,12 +278,22 @@ def _insert_packages(
         where = f"packages[{position}]"
         if not isinstance(record, dict):
             raise DatabaseError(f"{where} must be an object, got {type(record).__name__}")
-        # §6.10: every manager's parse yields a name and a version or drops the
-        # record entirely, so a record without them is a contract violation —
-        # loud here, not a NULL quietly unqueryable in the report.
-        for key in ("manager", "name", "version"):
+        # §6.10: manager and name are always present. `version` may be null —
+        # dpkg keeps entries it never unpacked and records no version for them,
+        # so the probe reports `"version": null` rather than dropping the entry
+        # and disagreeing with the database's own tally. A *missing* field and
+        # an empty string are still violations: loud here, not a NULL quietly
+        # unqueryable in the report.
+        for key in ("manager", "name"):
             if not isinstance(record.get(key), str) or not record[key]:
                 raise DatabaseError(f"{where}.{key} is missing or empty")
+        if "version" not in record:
+            raise DatabaseError(f"{where}.version is missing")
+        version = record["version"]
+        if version is not None and (not isinstance(version, str) or not version):
+            raise DatabaseError(
+                f"{where}.version must be a non-empty string or null, got {version!r}"
+            )
         epoch = record.get("epoch")
         conn.execute(
             """

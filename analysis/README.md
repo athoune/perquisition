@@ -54,6 +54,13 @@ Decisions worth knowing:
   through `json_extract(collector_result.data, '$.…')` — a projection that
   drops a field is a bug found only after it is trusted. Adding a table means
   the projection became the thing you query every day.
+- **`package.version` can be NULL, and the NULL is a fact.** dpkg keeps
+  entries it never unpacked (`install ok not-installed`, typically a foreign
+  architecture) and records no `Version:` for them; the probe reports
+  `"version": null` rather than dropping the entry and disagreeing with the
+  database's own tally (SPECS.md §1.3 — `null` plus a note beats a confident
+  wrong value). So `WHERE version IS NULL` is a real query, and `version = ''`
+  never happens: an empty string is refused at load time, like a missing field.
 - **`data` keeps the JSON.** The SQLite is a lossless projection of the JSON,
   never a replacement for it; the raw audit file remains the source of truth.
 

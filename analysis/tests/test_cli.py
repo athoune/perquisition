@@ -15,7 +15,7 @@ def test_load_writes_a_database(tmp_path: Path, capsys) -> None:
     assert db.exists()
     out = capsys.readouterr().out
     assert "00000000-0000-4000-8000-000000000001" in out
-    assert "packages=3" in out
+    assert "packages=4" in out
     assert "ok=" in out and "skipped=" in out
 
 
@@ -69,7 +69,7 @@ def test_summary_prints_the_inventory(tmp_path: Path, capsys) -> None:
     assert "host='fixture'" in out
     assert "distribution" in out
     assert "offline_mode" in out
-    assert "3 records, 1 managers" in out
+    assert "4 records, 1 managers" in out
 
 
 def test_summary_on_empty_database(tmp_path: Path, capsys) -> None:

@@ -10,8 +10,8 @@
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-11-26T19:47:33.432Z",
-    "finished_at": "2026-11-26T19:47:33.434Z",
+    "started_at": "2026-11-26T22:44:56.515Z",
+    "finished_at": "2026-11-26T22:44:56.517Z",
     "duration_ms": 1,
     "hostname": "fixture",
     "machine_id": null,
@@ -217,6 +217,18 @@
           },
           {
             "manager": "dpkg",
+            "name": "docker-buildx",
+            "version": null,
+            "arch": "arm64",
+            "source": "docker-buildx",
+            "source_version": null,
+            "status": "install ok not-installed",
+            "epoch": null,
+            "release": null,
+            "db": "/var/lib/dpkg/status"
+          },
+          {
+            "manager": "dpkg",
             "name": "openssl",
             "version": "3.0.11-1~deb12u2",
             "arch": "amd64",
@@ -233,8 +245,8 @@
             "manager": "dpkg",
             "db": "/var/lib/dpkg/status",
             "found": true,
-            "count": 3,
-            "tally": 3
+            "count": 4,
+            "tally": 4
           },
           {
             "manager": "apk",

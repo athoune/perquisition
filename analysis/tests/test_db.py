@@ -79,9 +79,17 @@ def test_packages_are_projected_sorted(conn: sqlite3.Connection) -> None:
     rows = conn.execute(
         "SELECT manager, name, version, arch FROM package ORDER BY name"
     ).fetchall()
-    assert [r["name"] for r in rows] == ["base-files", "bash", "openssl"]
+    # docker-buildx is the entry dpkg keeps without a version (never
+    # unpacked): sorted by name like every other record, stored as NULL.
+    assert [r["name"] for r in rows] == [
+        "base-files",
+        "bash",
+        "docker-buildx",
+        "openssl",
+    ]
     assert all(r["manager"] == "dpkg" for r in rows)
-    openssl = rows[2]
+    assert rows[2]["version"] is None
+    openssl = rows[3]
     assert openssl["version"] == "3.0.11-1~deb12u2"
     assert openssl["arch"] == "amd64"
 
@@ -111,7 +119,7 @@ def test_duplicate_audit_is_refused_then_forced(
     load(conn, envelope, force=True)
     # The replacement must not have doubled anything.
     assert conn.execute("SELECT COUNT(*) FROM audit").fetchone()[0] == 1
-    assert conn.execute("SELECT COUNT(*) FROM package").fetchone()[0] == 3
+    assert conn.execute("SELECT COUNT(*) FROM package").fetchone()[0] == 4
 
 
 def test_two_audits_live_side_by_side(
@@ -122,12 +130,36 @@ def test_two_audits_live_side_by_side(
     second["audit"]["id"] = "00000000-0000-4000-8000-000000000002"
     load(conn, second)
     assert conn.execute("SELECT COUNT(*) FROM audit").fetchone()[0] == 2
-    assert conn.execute("SELECT COUNT(*) FROM package").fetchone()[0] == 6
+    assert conn.execute("SELECT COUNT(*) FROM package").fetchone()[0] == 8
     per_audit = conn.execute(
         "SELECT audit_id, COUNT(*) AS n FROM package GROUP BY audit_id"
         " ORDER BY audit_id"
     ).fetchall()
-    assert [r["n"] for r in per_audit] == [3, 3]
+    assert [r["n"] for r in per_audit] == [4, 4]
+
+
+def test_a_versionless_package_stores_null(conn: sqlite3.Connection) -> None:
+    # dpkg keeps entries it never unpacked (`install ok not-installed`,
+    # typically a foreign architecture) and writes no `Version:` for them.
+    # The probe reports `"version": null` rather than dropping the entry and
+    # disagreeing with the database's own tally; the loader must store NULL.
+    load_file(conn, FIXTURE)
+    row = conn.execute(
+        "SELECT version, status FROM package WHERE name = 'docker-buildx'"
+    ).fetchone()
+    assert row["version"] is None
+    assert row["status"] == "install ok not-installed"
+
+
+def test_an_empty_version_is_refused(
+    conn: sqlite3.Connection, envelope: dict
+) -> None:
+    # Null is a fact; "" is a value-shaped hole. Same field, two meanings.
+    broken = json.loads(json.dumps(envelope))
+    broken["results"]["packages"]["data"]["packages"][1]["version"] = ""
+    with pytest.raises(DatabaseError, match=r"packages\[1\]\.version"):
+        load(conn, broken)
+    assert conn.execute("SELECT COUNT(*) FROM audit").fetchone()[0] == 0
 
 
 def test_a_bad_package_record_loads_nothing(
