@@ -19,7 +19,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +51,11 @@ type Runner struct {
 	Timeout time.Duration
 	// MaxOutput caps each captured stream.
 	MaxOutput int
+	// Log receives one line per command: start before the (possibly long)
+	// call, done after it. Nil discards them. An exec is the only thing a
+	// collector can block on for seconds, so it is where a silent run has
+	// to speak.
+	Log *slog.Logger
 }
 
 // Opts customises a single call.
@@ -137,6 +144,12 @@ func (r *Runner) RunOpts(ctx context.Context, name string, args []string, opt Op
 		return nil, err
 	}
 
+	log := r.logger()
+	// Before the call, not after: this is the line that tells an operator
+	// which command a long run is currently waiting on. The argv is capped —
+	// `systemctl show` carries hundreds of unit names and would bury it.
+	log.Debug("exec start", "bin", bin, "argv", joinArgv(args), "timeout", timeout)
+
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -163,6 +176,31 @@ func (r *Runner) RunOpts(ctx context.Context, name string, args []string, opt Op
 		Duration:  time.Since(start),
 		Truncated: stdout.truncated || stderr.truncated,
 	}
+	// The exit code is resolved before the log line: logging right after
+	// cmd.Run would report 0 for a command that just failed.
+	var (
+		exit   *execExitError
+		isExit bool
+	)
+	if runErr != nil {
+		exit, isExit = asExitError(runErr)
+	}
+	if isExit {
+		res.ExitCode = exit.code
+	}
+
+	if deadline := ctx.Err(); deadline != nil {
+		// A killed process has no exit code to report — the deadline is the
+		// fact, and saying "exit 0" here would be a lie.
+		log.Debug("exec done", "bin", bin, "duration_ms", res.Duration.Milliseconds(), "deadline", deadline)
+	} else {
+		log.Debug("exec done",
+			"bin", bin,
+			"exit", res.ExitCode,
+			"duration_ms", res.Duration.Milliseconds(),
+			"out_bytes", len(res.Stdout),
+			"truncated", res.Truncated)
+	}
 
 	if runErr == nil {
 		return res, nil
@@ -172,8 +210,7 @@ func (r *Runner) RunOpts(ctx context.Context, name string, args []string, opt Op
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return res, fmt.Errorf("execx: %s: %w", bin, ctxErr)
 	}
-	if exit, ok := asExitError(runErr); ok {
-		res.ExitCode = exit.code
+	if isExit {
 		if allows(opt.AllowExit, res.ExitCode) {
 			return res, nil
 		}
@@ -238,6 +275,30 @@ func allows(list []int, code int) bool {
 		}
 	}
 	return false
+}
+
+// discard is the logger a Runner without one uses, so the nil case costs no
+// allocation per command and no nil check at every call site.
+var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func (r *Runner) logger() *slog.Logger {
+	if r.Log == nil {
+		return discard
+	}
+	return r.Log
+}
+
+// joinArgv renders a command line for a log line, capped: `systemctl show`
+// carries hundreds of unit names, and a 4 KB argv would bury the line that is
+// supposed to say what the probe is waiting for. The cap is a log cap only —
+// the command itself is never touched.
+func joinArgv(args []string) string {
+	const max = 200
+	runes := []rune(strings.Join(args, " "))
+	if len(runes) <= max {
+		return string(runes)
+	}
+	return string(runes[:max]) + "…"
 }
 
 func firstLine(s string, max int) string {

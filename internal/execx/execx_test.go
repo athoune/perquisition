@@ -1,8 +1,10 @@
 package execx
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,5 +135,61 @@ func TestOutputIsCapped(t *testing.T) {
 	}
 	if len(res.Stdout) != 100 || !res.Truncated {
 		t.Fatalf("len=%d truncated=%v, want 100/true", len(res.Stdout), res.Truncated)
+	}
+}
+
+// An exec is the only thing a collector can block on for seconds: the start
+// line must exist before the call, not after it, or it cannot say what a long
+// run is waiting on.
+func TestRunnerLogsTheCommandItIsWaitingOn(t *testing.T) {
+	echo := requireBinary(t, "echo")
+
+	var buf bytes.Buffer
+	r := runner()
+	r.Log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	if _, err := r.Run(context.Background(), echo, "hello"); err != nil {
+		t.Fatal(err)
+	}
+
+	out := buf.String()
+	for _, want := range []string{"exec start", "exec done", "exit=0", "duration_ms="} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log line missing %q:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, "argv=hello") {
+		t.Errorf("the argv must be on the start line:\n%s", out)
+	}
+}
+
+// The exit code has to be resolved before the line is written: logging right
+// after cmd.Run reports 0 for a command that just failed.
+func TestRunnerLogsAFailingCommandWithItsExitCode(t *testing.T) {
+	falseBin := requireBinary(t, "false")
+
+	var buf bytes.Buffer
+	r := runner()
+	r.Log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	if _, err := r.Run(context.Background(), falseBin); err == nil {
+		t.Fatal("Run: want an error from `false`")
+	}
+	if !strings.Contains(buf.String(), "exit=1") {
+		t.Fatalf("a failing command must log its exit code:\n%s", buf.String())
+	}
+}
+
+func TestJoinArgvCapsTheLogLine(t *testing.T) {
+	args := make([]string, 0, 300)
+	for i := 0; i < 300; i++ {
+		args = append(args, "getty@tty.service")
+	}
+	got := joinArgv(args)
+	if n := len([]rune(got)); n > 201 {
+		t.Fatalf("capped argv = %d runes, want <= 201", n)
+	}
+	if !strings.HasSuffix(got, "…") {
+		t.Fatal("a capped line must show that it was capped")
 	}
 }
