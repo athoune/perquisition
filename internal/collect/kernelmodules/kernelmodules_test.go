@@ -193,11 +193,48 @@ func TestUnreadableParameterDegradesToPartial(t *testing.T) {
 	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodePermission {
 		t.Fatalf("got %s/%v, want partial/permission_denied", res.Status, res.Error)
 	}
+	// The entry is named, not counted: "1 module parameter entries are not
+	// readable" told an operator nothing about which file to look at.
+	if !strings.Contains(res.Error.Message, "ext4/secret") {
+		t.Errorf("message must name the unreadable entry: %q", res.Error.Message)
+	}
 	out := res.Data.(data)
 	if out.ParametersUnreadable != 1 {
 		t.Errorf("parameters_unreadable = %d, want 1", out.ParametersUnreadable)
 	}
 	if out.LoadedCount != 1 || out.Modules[0].SizeBytes == nil {
+		t.Error("the readable data must still be delivered with the partial result")
+	}
+}
+
+// A read that fails for a reason other than privilege is not a privilege
+// problem: the code follows the evidence, and the message says what failed
+// instead of blaming the user (AGENTS.md rule 8).
+func TestUnreadableDirectoryIsIncompleteNotPermission(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules":           "ext4 458752 1 - Live 0x0\n",
+		"/sys/module/ext4/notdir": "x\n",
+	})
+	// /sys/module/ext4/parameters points at a regular file: readdir then
+	// fails with ENOTDIR on any POSIX system, root or not.
+	enginetest.Symlink(t, dir, "/sys/module/ext4/notdir", "/sys/module/ext4/parameters")
+
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeIncomplete {
+		t.Fatalf("got %s/%v, want partial/incomplete_data", res.Status, res.Error)
+	}
+	if !strings.Contains(res.Error.Message, "ext4/parameters") {
+		t.Errorf("message must name the path that failed: %q", res.Error.Message)
+	}
+	if !strings.Contains(res.Error.Message, "could not be read") {
+		t.Errorf("a non-permission failure must not be reported as permission: %q", res.Error.Message)
+	}
+	out := res.Data.(data)
+	if out.ParametersUnreadable != 1 {
+		t.Errorf("parameters_unreadable = %d, want 1", out.ParametersUnreadable)
+	}
+	if out.LoadedCount != 1 {
 		t.Error("the readable data must still be delivered with the partial result")
 	}
 }
