@@ -72,9 +72,17 @@ error. STDOUT carries the JSON object and nothing else, ever.
 make build          # bin/perquisition, host platform
 make build-norpm    # same, without the rpm reader and its sqlite closure
 make release        # dist/perquisition-<version>-linux-{amd64,arm64} + SHA256SUMS
-make check          # gofmt + vet + tests: the gate before review
+make check          # gofmt + vet + tests: the gate before review, offline
+make staticcheck    # staticcheck, pinned version, run through `go run`
+make govulncheck    # vulnerability scan (needs network: the vulnerability DB)
 make repro-check    # two builds must produce identical bytes
+make ci             # all of the above, in the order the workflow runs them
 ```
+
+`.github/workflows/ci.yml` is the same gates, three jobs: static analysis,
+supply chain (`go mod verify`, vendor sync), build and test. Actions are
+pinned by commit SHA and the linters by version, so a new release of either
+cannot turn a green tree red overnight.
 
 Requirements: Go ≥ 1.25 (`os.Root`), no cgo, no network at build time
 (`vendor/` is committed, builds use `-mod=vendor`).

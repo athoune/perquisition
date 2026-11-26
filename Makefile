@@ -18,21 +18,30 @@ LDFLAGS := -s -w \
 # dirty tree. Both are requirements of the reproducibility check (SPECS.md §8).
 GOFLAGS_BUILD := -trimpath -buildvcs=false
 
+# Static analysis runs its tools at a pinned version through `go run`, never
+# `@latest`: a new linter release must not be able to turn a green tree red
+# overnight. The tools deliberately stay out of go.mod — the allowlist in
+# DEPENDENCIES.md governs what ships in the binary, and a linter in the module
+# graph would also land in vendor/ and in `go version -m`.
+STATICCHECK  ?= honnef.co/go/tools/cmd/staticcheck@2026.2.2
+GOVULNCHECK  ?= golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
 BIN     := bin/$(NAME)
 DIST    := dist
 TARGETS := linux/amd64 linux/arm64
 
-.PHONY: all build build-norpm run test test-race cover vet lint staticcheck fmt check \
-        repro-check release stubs vendor tidy clean
+.PHONY: all build build-norpm run test test-race cover vet lint staticcheck \
+        govulncheck mod-verify vendor-sync fmt check ci repro-check release stubs \
+        vendor tidy clean
 
 all: build
 
 build:
 	CGO_ENABLED=0 go build $(GOFLAGS_BUILD) -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/$(NAME)
 
-# -tags norpm drops go-rpmdb and its sqlite closure (~20 MB). It changes nothing
-# today (the packages collector does not import it yet); the target exists so
-# the tag stays buildable the day it does.
+# -tags norpm drops go-rpmdb and its sqlite closure (7 MB of binary), so an
+# operator on a text-only distro can carry the smaller probe. The rpm path then
+# reports `unsupported` instead of a package list.
 build-norpm:
 	CGO_ENABLED=0 go build -tags norpm $(GOFLAGS_BUILD) -ldflags '$(LDFLAGS)' -o bin/$(NAME)-norpm ./cmd/$(NAME)
 
@@ -61,7 +70,31 @@ lint: vet
 # staticcheck installed by an older Go cannot read the export data and fails
 # with a misleading import error.
 staticcheck:
-	go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+	go run $(STATICCHECK) ./...
+
+# Needs network, strictly speaking: the vulnerability database is fetched. It
+# is a CI gate, not part of the build, and the binary still builds offline.
+govulncheck:
+	go run $(GOVULNCHECK) ./...
+
+mod-verify:
+	go mod verify
+
+# The committed vendor/ must be exactly what `go mod vendor` produces, or the
+# sources the auditor reads are not the sources the build compiles. Rewrites
+# the tree with identical bytes when it is in sync; needs the module cache
+# populated (`go mod download`) on a fresh clone.
+vendor-sync:
+	@go mod vendor
+	@if ! git diff --quiet -- vendor go.mod go.sum; then \
+		echo "vendor/ is out of sync with go.mod:"; \
+		git diff --stat -- vendor go.mod go.sum; \
+		exit 1; \
+	fi
+
+# Every gate this repository promises, in the order CI runs them.
+ci: check staticcheck govulncheck mod-verify vendor-sync repro-check
+	@echo "ci: all gates green"
 
 fmt:
 	gofmt -w cmd internal

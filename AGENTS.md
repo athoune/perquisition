@@ -36,6 +36,7 @@ shared files at zero for collector work.
 git worktree add ../pq-systemd -b collect/systemd
 cd ../pq-systemd
 make check                       # gofmt + vet + tests, must be green before and after
+make staticcheck                 # part of CI; fix a finding before handing over
 # ... implement, test, repeat ...
 go test ./internal/collect/all/  # the conformance suite: every collector, empty root
 ```

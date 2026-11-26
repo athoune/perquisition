@@ -1,0 +1,72 @@
+# CI gates from SPECS.md §8. Local equivalent: `make ci`.
+#
+# Actions are pinned by commit SHA, not by a floating major tag: this repository
+# asks a server owner to verify exactly what runs, and a tag that can move
+# answers that question with "whatever the maintainer pushed today". The version
+# is in the trailing comment for Dependabot to bump.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+# The workflow only reads the repository; nothing here needs a token that can
+# write.
+permissions:
+  contents: read
+
+jobs:
+  static-analysis:
+    name: static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      # gofmt and go vet; `make lint` is network-free and already the gate every
+      # collector branch runs before review.
+      - run: make lint
+      - name: staticcheck
+        run: make staticcheck
+      - name: govulncheck
+        run: make govulncheck
+
+  supply-chain:
+    name: supply chain
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: verify go.sum against the module cache
+        run: make mod-verify
+      # `go mod vendor` needs the sources, not the vendor directory.
+      - run: go mod download
+      - name: vendor/ matches go.mod
+        run: make vendor-sync
+
+  build-and-test:
+    name: build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: tests, race detector
+        run: make test-race
+      # Both shipped targets, the norpm variant, and the reproducibility check:
+      # two builds of the same tree must produce the same bytes (§8, §9).
+      - name: release builds, rpm and norpm
+        run: |
+          make build
+          make build-norpm
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false \
+            -ldflags "-s -w" -o /dev/null ./cmd/perquisition
+      - name: reproducible
+        run: make repro-check

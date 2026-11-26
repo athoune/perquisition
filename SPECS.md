@@ -592,8 +592,12 @@ verify what it is.
   and paid in the repository rather than in a build-time fetch — the binary is
   *not* what costs here: it gains 3.5 MB. `-tags norpm` does not shrink the
   vendor directory.
-- **Toolchain pin**: `toolchain` directive in `go.mod` → same Go version
-  everywhere (binary differs otherwise).
+- **Toolchain pin**: `go.mod` declares `go 1.25.0` and CI installs the
+  toolchain from that directive (`go-version-file`), so every runner builds
+  with the same minor version. The patch release still varies with the runner
+  image, which is why reproducibility is asserted per machine
+  (`make repro-check`) and a published hash is only meaningful next to the Go
+  version that produced it.
 - **Reproducible build**: `CGO_ENABLED=0 -trimpath -buildvcs=false` + ldflags
   for version/commit/date → two builds of the same commit yield the same
   sha256. `-buildvcs` is deliberately off: it records `vcs.modified=true` on a
@@ -602,8 +606,15 @@ verify what it is.
 - **Auditor-side checks**: `go version -m <binary>` prints every dependency
   version embedded in the binary → cross-check against `go.mod`/`go.sum`;
   `sha256sum` published next to each release.
-- **CI gates**: `govulncheck ./...`, `go mod verify`, staticcheck, vet,
-  vendor-sync check (`go mod vendor` leaves a clean diff).
+- **CI gates**: `.github/workflows/ci.yml` runs the three groups `make ci`
+  runs locally: `gofmt`/`vet`/`staticcheck`/`govulncheck`, then `go mod
+  verify` and the vendor-sync check (`go mod vendor` must leave a clean diff),
+  then the tests under `-race`, both release builds, the `norpm` variant and
+  the double-build reproducibility check. Actions are pinned by commit SHA,
+  and the analysis tools are pinned by version in the `Makefile` and invoked
+  through `go run` — so `staticcheck` and `govulncheck` never enter `go.mod`,
+  `vendor/` or `go version -m`, and the allowlist keeps applying to what
+  actually ships.
 - **Dependency policy**: stdlib first, then a short, explicit allowlist where
   each entry is justified by a capability we cannot reasonably own. That is the
   whole list:
