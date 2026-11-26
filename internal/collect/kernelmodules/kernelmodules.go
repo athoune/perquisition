@@ -210,6 +210,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	// Parameters, one sysfs directory per module, across a shared budget.
 	budget := 0
 	budgetHit := false
+	var unreadable []unreadableEntry
 	for i := range out.Modules {
 		if !sysSet[out.Modules[i].Name] {
 			continue
@@ -220,7 +221,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		}
 		scan := readParameters(ctx, out.Modules[i].Name, &budget)
 		out.ParametersSkipped += scan.tooLarge
-		out.ParametersUnreadable += scan.unreadable
+		unreadable = append(unreadable, scan.unreadable...)
 		if scan.stopped {
 			// Leave this module's parameters null: a half-scanned list
 			// reads like a complete one, which is exactly the silent gap
@@ -234,9 +235,10 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		reasons = append(reasons, reason{rankBudget, engine.CodeBudget,
 			fmt.Sprintf("parameter budget of %d values exhausted: remaining modules report no parameters", maxParams)})
 	}
-	if out.ParametersUnreadable > 0 {
-		reasons = append(reasons, reason{rankPermission, engine.CodePermission,
-			fmt.Sprintf("%d module parameter entries are not readable by this user", out.ParametersUnreadable)})
+	if len(unreadable) > 0 {
+		out.ParametersUnreadable = len(unreadable)
+		code, msg := unreadableReason(unreadable)
+		reasons = append(reasons, reason{rankPermission, code, msg})
 	}
 	if out.ParametersSkipped > 0 {
 		notes = append(notes, fmt.Sprintf(
@@ -351,20 +353,79 @@ func readSysModules(ctx *engine.Context) (names []string, overBudget bool, err e
 	return names, false, nil
 }
 
+// unreadableEntry is one parameter path the probe could not read.
+//
+// Ref is `module/parameter` below `/sys/module` — never an absolute host
+// path: a path that varies with the audited root tells a reader of the report
+// nothing (AGENTS.md rule 5), while the pair points straight at the file an
+// operator has to look at. Reason is the errno alone ("permission denied"),
+// not the whole error, which repeats the path. Permission records what the
+// kernel actually said, because "not readable by this user" is a claim about
+// the cause and a read that failed for another reason is not privilege.
+type unreadableEntry struct {
+	Ref        string
+	Reason     string
+	Permission bool
+}
+
+// errReason is the cause an error carries, without its path.
+func errReason(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
+}
+
+// unreadableReason explains one batch of unreadable parameter paths: the code
+// follows the evidence (permission_denied only when every failure was one),
+// and the paths are named — a count is not a diagnosis, and the old message
+// "1 module parameter entries are not readable by this user" left the
+// operator grepping /sys by hand.
+func unreadableReason(entries []unreadableEntry) (engine.Code, string) {
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Ref < entries[j].Ref })
+
+	allPermission := true
+	kinds := map[string]bool{}
+	refs := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.Permission {
+			allPermission = false
+			kinds[e.Reason] = true
+		}
+		refs = append(refs, e.Ref)
+	}
+
+	if allPermission {
+		return engine.CodePermission, fmt.Sprintf(
+			"%d module parameter entries are not readable by this user: %s",
+			len(entries), joinNames(refs, 5))
+	}
+	// Not a privilege problem: say what failed instead of blaming the user.
+	reasons := make([]string, 0, len(kinds))
+	for k := range kinds {
+		reasons = append(reasons, k)
+	}
+	sort.Strings(reasons)
+	return engine.CodeIncomplete, fmt.Sprintf(
+		"%d module parameter entries could not be read (%s): %s",
+		len(entries), strings.Join(reasons, ", "), joinNames(refs, 5))
+}
+
 // paramScan is one module's parameter directory. values is nil only when the
 // directory itself could not be read (unknown); an empty non-nil slice means
 // the module has no parameters.
 type paramScan struct {
 	values     []parameter
 	tooLarge   int
-	unreadable int
+	unreadable []unreadableEntry
 	stopped    bool
 }
 
 // readParameters reads /sys/module/<name>/parameters through the shared
-// budget. Values over maxValueBytes are skipped by design (§6.8); a file that
-// cannot be read counts as unreadable so the permission gap reaches the
-// envelope instead of disappearing.
+// budget. Values over maxValueBytes are skipped by design (§6.8); a path that
+// cannot be read is kept with its error so the gap reaches the envelope
+// instead of disappearing behind a count.
 func readParameters(ctx *engine.Context, name string, budget *int) paramScan {
 	dir := "/sys/module/" + name + "/parameters"
 	entries, err := ctx.Root.ReadDir(dir)
@@ -372,7 +433,11 @@ func readParameters(ctx *engine.Context, name string, budget *int) paramScan {
 		if errors.Is(err, fs.ErrNotExist) {
 			return paramScan{values: []parameter{}} // no parameters: an answer, not a gap
 		}
-		return paramScan{unreadable: 1}
+		return paramScan{unreadable: []unreadableEntry{{
+			Ref:        name + "/parameters",
+			Reason:     errReason(err),
+			Permission: errors.Is(err, fs.ErrPermission),
+		}}}
 	}
 
 	out := paramScan{values: []parameter{}}
@@ -391,7 +456,11 @@ func readParameters(ctx *engine.Context, name string, budget *int) paramScan {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue // raced with an unload: the module simply left
 			}
-			out.unreadable++
+			out.unreadable = append(out.unreadable, unreadableEntry{
+				Ref:        name + "/" + e.Name(),
+				Reason:     errReason(err),
+				Permission: errors.Is(err, fs.ErrPermission),
+			})
 			continue
 		}
 		if truncated {

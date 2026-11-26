@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -346,5 +348,64 @@ func TestContextCarriesADeadline(t *testing.T) {
 	<-ctx.Done()
 	if ctx.Err() != context.DeadlineExceeded {
 		t.Fatal("sanity check failed")
+	}
+}
+
+// The progress stream is a contract of its own: an audit that says nothing for
+// a minute is indistinguishable from a hung one (SPECS.md §1.3), so these
+// lines are what an operator watches while the probe runs.
+func TestRunReportsProgress(t *testing.T) {
+	registerFakes(t)
+
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	if _, err := Run(Options{
+		Root: t.TempDir(),
+		Only: []string{"zz-static"},
+		Log:  log,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	out := buf.String()
+	for _, want := range []string{
+		"audit starting",
+		"wave starting",
+		"collector started",
+		"collector finished",
+		"audit finished",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("progress stream is missing %q:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, "collector=zz-static") {
+		t.Errorf("collector lines must name their collector:\n%s", out)
+	}
+	if !strings.Contains(out, "results=") || !strings.Contains(out, "ok=2") {
+		t.Errorf("the closing line must tally the statuses:\n%s", out)
+	}
+}
+
+// An exclusive sampler holds the whole run for its window. That stretch is the
+// one an operator cannot explain without a line saying so.
+func TestRunAnnouncesTheMeasurementWindow(t *testing.T) {
+	registerFakes(t)
+
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	if _, err := Run(Options{
+		Root:   t.TempDir(),
+		Only:   []string{"zz-sampler"},
+		Sample: 10 * time.Millisecond,
+		Log:    log,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(buf.String(), "measurement window open") {
+		t.Fatalf("the sampler's wait must be announced:\n%s", buf.String())
 	}
 }

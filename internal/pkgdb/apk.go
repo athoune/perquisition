@@ -69,7 +69,7 @@ func apkRecord(fields map[string]string, name, db string) Record {
 	return Record{
 		Manager:       "apk",
 		Name:          name,
-		Version:       version,
+		Version:       str(version),
 		Arch:          str(fields["A"]),
 		Source:        str(origin),
 		SourceVersion: str(version),

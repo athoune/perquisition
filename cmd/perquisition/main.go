@@ -41,7 +41,8 @@ func run(args []string) int {
 			"measurement window for sampled collectors (0 disables; the default costs one minute per audit)")
 		timeout = fs.Duration("timeout", 0, "overall watchdog for the whole audit (0 = none)")
 		pretty  = fs.Bool("pretty", false, "indent the JSON output")
-		verbose = fs.Bool("verbose", false, "log collector timing on STDERR")
+		verbose = fs.Bool("verbose", false,
+			"log every command and step on STDERR (default: collector-level progress)")
 	)
 
 	fs.Usage = func() {
@@ -122,11 +123,15 @@ func run(args []string) int {
 	return 0
 }
 
+// level is the STDERR verbosity. Progress is on by default: an audit that says
+// nothing for a minute is indistinguishable from a hung one (SPECS.md §1.3 —
+// the operator must be able to see what the probe is waiting for). -verbose
+// adds the per-command detail.
 func level(verbose bool) slog.Level {
 	if verbose {
 		return slog.LevelDebug
 	}
-	return slog.LevelWarn
+	return slog.LevelInfo
 }
 
 func splitList(s string) []string {

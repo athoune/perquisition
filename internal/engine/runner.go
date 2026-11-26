@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -137,14 +138,44 @@ func Run(opts Options) (*Envelope, error) {
 			Offline: !root.Live(),
 			Path:    cfg.Exec.Path,
 			Timeout: cfg.Exec.Timeout.Or(execx.DefaultTimeout),
+			Log:     log,
 		},
 	}
 
+	colls := sel.all()
+	log.Info("audit starting",
+		"collectors", len(colls),
+		"sample", opts.Sample,
+		"per_collector", timeout,
+		"offline", r.offline,
+		"slots", cap(r.sem))
+
 	started := now()
-	results := r.execute(sel.all())
+	results := r.execute(colls)
 
 	env := r.envelope(started, now(), results, sel)
+	log.Info("audit finished", "duration_ms", env.Audit.DurationMS, "results", tally(results))
 	return env, nil
+}
+
+// tally is the one-line shape of an audit for the STDERR progress stream:
+// "ok=11 partial=2 skipped=1". A map is deliberately avoided — slog sorts
+// attribute keys, not map entries, so the line would not be stable.
+func tally(results map[string]*Result) string {
+	counts := map[string]int{}
+	for _, res := range results {
+		counts[string(res.Status)]++
+	}
+	keys := make([]string, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%d", k, counts[k]))
+	}
+	return strings.Join(parts, " ")
 }
 
 type runner struct {
@@ -170,6 +201,12 @@ type runner struct {
 func (r *runner) execute(colls []Collector) map[string]*Result {
 	results := make(map[string]*Result, len(colls))
 	for _, wave := range buildWaves(colls) {
+		// One line per wave is what makes the silent stretches explainable:
+		// the operator sees which collectors are running now, and which are
+		// still queued behind them.
+		r.log.Info("wave starting",
+			"priority", wave[0].Meta().Priority,
+			"collectors", strings.Join(names(wave), " "))
 		out := make([]*Result, len(wave))
 		var wg sync.WaitGroup
 		for i, c := range wave {
@@ -239,11 +276,28 @@ func (r *runner) runOne(c Collector) *Result {
 
 	// The slot is acquired before the clock starts: queueing behind other
 	// collectors is the engine's cost, not the collector's budget.
+	queued := time.Now()
 	r.sem <- struct{}{}
 	defer func() { <-r.sem }()
+	if wait := time.Since(queued); wait > 5*time.Millisecond {
+		r.log.Debug("queued for a collector slot",
+			"collector", meta.Name,
+			"wait_ms", wait.Milliseconds())
+	}
 
 	if err := r.base.Err(); err != nil {
 		return Skippedf(CodeTimeout, "not started: overall timeout: %v", err)
+	}
+
+	// The two lines a long audit lives on: that this collector started (and
+	// when), and that an exclusive sampler is deliberately holding the run
+	// for its measurement window. Without them the run is a silence that
+	// looks exactly like a hang.
+	r.log.Info("collector started", "collector", meta.Name, "deadline", r.deadline(meta))
+	if meta.Exclusive && r.sample > 0 {
+		r.log.Info("measurement window open: waiting",
+			"collector", meta.Name,
+			"window", r.sample)
 	}
 
 	ctx, cancel := context.WithTimeout(r.base, r.deadline(meta))
@@ -283,7 +337,9 @@ func (r *runner) runOne(c Collector) *Result {
 		res.DurationMS = elapsed.Milliseconds()
 	}
 
-	r.log.Debug("collector finished",
+	// Info, not Debug: this is the line that says an audit is alive. The
+	// per-command detail stays at Debug, behind -verbose.
+	r.log.Info("collector finished",
 		"collector", meta.Name,
 		"status", res.Status,
 		"duration_ms", res.DurationMS)

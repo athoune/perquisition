@@ -18,11 +18,15 @@ func ParseDPKG(body []byte, db string) []Record {
 		if cur == nil {
 			return
 		}
-		// A stanza without a version is not a package: dpkg always writes one,
-		// so a missing one means the file is damaged. Dropping the record is
-		// what makes the tally disagree and the collector report `partial` —
-		// emitting it would ship a complete-looking record with no version.
-		if name := cur["Package"]; name != "" && cur["Version"] != "" {
+		// Only a nameless stanza is dropped: a record without a `Package:`
+		// field cannot be attributed to anything. A *versionless* stanza is
+		// kept — dpkg really writes those (`install ok not-installed`, a
+		// package never unpacked, typically of a foreign architecture) and
+		// it records no `Version:` for them. Throwing those away is what
+		// made the tally disagree with a database that was perfectly sound:
+		// the mismatch is supposed to mean "our parser lost something", not
+		// "our policy refused something dpkg did on purpose".
+		if name := cur["Package"]; name != "" {
 			recs = append(recs, dpkgRecord(cur, name, db))
 		}
 		cur, last = nil, ""
@@ -64,14 +68,17 @@ func ParseDPKG(body []byte, db string) []Record {
 // dpkg writes `Source:` only when the source package differs from the binary
 // one, and `Source: name (version)` only when the source version differs too.
 // Absent means "same as the binary", which is also what the spec's example
-// record shows — so the fallback is the fact, not a guess.
+// record shows — so the fallback is the fact, not a guess. When dpkg recorded
+// no version at all, both `version` and `source_version` fall to null: a
+// fallback of a missing value is still a missing value, and an empty string
+// that reads like a version would be the worse lie (§1.3).
 func dpkgRecord(stanza map[string]string, name, db string) Record {
 	version := stanza["Version"]
 	source, sourceVersion := splitSourceField(stanza["Source"], name, version)
 	return Record{
 		Manager:       "dpkg",
 		Name:          name,
-		Version:       version,
+		Version:       str(version),
 		Arch:          str(stanza["Architecture"]),
 		Source:        str(source),
 		SourceVersion: str(sourceVersion),

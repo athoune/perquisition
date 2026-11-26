@@ -48,7 +48,7 @@ func PacmanRecord(sections map[string]string, db string) (Record, bool) {
 	return Record{
 		Manager:       "pacman",
 		Name:          name,
-		Version:       version,
+		Version:       str(version),
 		Arch:          str(sections["ARCH"]),
 		Source:        str(name),
 		SourceVersion: str(version),

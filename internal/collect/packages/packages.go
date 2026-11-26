@@ -204,6 +204,9 @@ func anySourceFound(out *data) bool {
 // sortRecords orders the inventory by (manager, name, version, db, container).
 // The last two keys are not in the spec's sort order; they exist so the order
 // is total and a duplicate never depends on map or directory iteration order.
+// A null version sorts before every version, so the order stays total for the
+// dpkg entries dpkg never gave a version to: output must be deterministic,
+// and nil-pointer comparison in Go is not (it panics on == with a string).
 func sortRecords(recs []pkgdb.Record) {
 	sort.Slice(recs, func(i, j int) bool {
 		a, b := recs[i], recs[j]
@@ -213,14 +216,32 @@ func sortRecords(recs []pkgdb.Record) {
 		if a.Name != b.Name {
 			return a.Name < b.Name
 		}
-		if a.Version != b.Version {
-			return a.Version < b.Version
+		if c := cmpVersion(a.Version, b.Version); c != 0 {
+			return c < 0
 		}
 		if a.DB != b.DB {
 			return a.DB < b.DB
 		}
 		return a.Container < b.Container
 	})
+}
+
+// cmpVersion orders two nullable versions, null first.
+func cmpVersion(a, b *string) int {
+	switch {
+	case a == nil && b == nil:
+		return 0
+	case a == nil:
+		return -1
+	case b == nil:
+		return 1
+	case *a < *b:
+		return -1
+	case *a > *b:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // finish records what this manager produced and runs the cross-check: the
