@@ -332,6 +332,17 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		out.Source = sourceSystemctl
 		views := buildViews(list)
 
+		// A non-instantiated template (`getty@.service`) is a unit *file*,
+		// never a runnable unit: systemd refuses it to `systemctl show`
+		// (systemd/systemd#19305) and no source can report a runtime state
+		// for it. It stays in services[] — it is installed — and is neither
+		// shown nor judged below. One refused name used to cost *every*
+		// unit in the batch its properties, so saying this out loud matters.
+		if names := templateNames(views); len(names) > 0 {
+			note("%d non-instantiated template unit file(s) are listed but never judged: a template has no runtime state of its own, and its instances are judged from list-units (%s)",
+				len(names), shortList(names, 3))
+		}
+
 		// Source 4: the properties the should-run rule has to inspect.
 		targets, capped := showTargets(views)
 		if capped > 0 {
@@ -366,6 +377,11 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 			in.activators[name] = r.active
 		}
 		for _, name := range sortedKeys(views) {
+			if isTemplate(name) {
+				// Never judged, and never counted as a gap: an unjudged
+				// template is correct behaviour, not a missing answer.
+				continue
+			}
 			judge(views[name], &out, &g, in)
 		}
 		if g.excluded > 0 {
@@ -762,6 +778,11 @@ func servicesOf(views map[string]*unitView) []service {
 func showTargets(views map[string]*unitView) ([]string, int) {
 	var targets []string
 	for _, name := range sortedKeys(views) {
+		if isTemplate(name) {
+			// `systemctl show getty@.service` is refused outright, and the
+			// refusal would return nothing for the whole batch.
+			continue
+		}
 		u := views[name]
 		active, sub := u.activeState(), u.subState()
 		switch {
@@ -786,6 +807,46 @@ type showResult struct {
 	truncated bool
 }
 
+// isTemplate reports a non-instantiated template unit name: one `@` with an
+// empty instance, `getty@.service`.
+//
+// systemd accepts that as a *file* name — `list-unit-files` prints it with its
+// enablement — but refuses it as a unit to act on: "Unit name … is neither a
+// valid invocation ID nor unit name" (systemd/systemd#19305). It is also never
+// runnable: `getty@tty1.service` is the unit, and list-units reports it.
+// `strings.Contains(name, "@.")` only matches the empty instance, because any
+// real instance puts its characters between the `@` and the dot.
+func isTemplate(name string) bool {
+	return strings.Contains(name, "@.")
+}
+
+// templateNames lists the non-instantiated templates in a view set, sorted.
+func templateNames(views map[string]*unitView) []string {
+	var out []string
+	for _, name := range sortedKeys(views) {
+		if isTemplate(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// shortList renders up to max names for a note, then "…": a note is evidence,
+// not a listing, and a host with forty templates must not bury the sentence
+// that explains them.
+func shortList(names []string, max int) string {
+	if len(names) <= max {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(names[:max], ", ") + ", …"
+}
+
+// maxShowDrops bounds how many units may be dropped from one `systemctl show`
+// batch after systemd refused them by name. Three covers the real case (a
+// template or two slipping past the filter) and keeps a broken systemctl from
+// turning a single exec into an unbounded retry loop.
+const maxShowDrops = 3
+
 // showDetails runs `systemctl show` for the given units. It asks for §6.1.4's
 // set plus NRestarts (§13 finding 1); if that combined call fails — an older
 // systemd rejects a property it does not have — it retries with §6.1.4's set
@@ -804,24 +865,63 @@ func showDetails(ctx *engine.Context, units []string) showResult {
 		return res
 	}
 	bin := systemctlName(ctx)
-	args := func(props []string) []string {
+	args := func(props []string, names []string) []string {
 		a := []string{"show", "--no-pager"}
 		for _, p := range props {
 			a = append(a, "-p", p)
 		}
-		return append(a, units...)
+		return append(a, names...)
 	}
-	out, trunc, err := systemctlOut(ctx, bin, args(showProperties)...)
-	if err != nil {
-		res.extErr = err
-		out, trunc, err = systemctlOut(ctx, bin, args(coreProperties)...)
-		if err != nil {
-			res.err = err
-			return res
+	// One call answers for the whole batch, which is what makes a single
+	// refused name so expensive: systemctl exits non-zero and returns nothing
+	// for *any* unit — that is how 18 enabled units lost their properties on
+	// one real host. `try` runs the extended set first and falls back to
+	// §6.1.4's set alone (an older systemd rejects NRestarts); when both
+	// refuse, the error names the unit systemd objected to.
+	type attempt struct {
+		out    string
+		trunc  bool
+		extErr error // the extended set was refused, §6.1.4's set succeeded
+		err    error // nothing came back at all
+	}
+	try := func(names []string) attempt {
+		out, trunc, err := systemctlOut(ctx, bin, args(showProperties, names)...)
+		if err == nil {
+			return attempt{out: out, trunc: trunc}
 		}
+		extErr := err
+		out, trunc, err = systemctlOut(ctx, bin, args(coreProperties, names)...)
+		if err != nil {
+			return attempt{extErr: extErr, err: err}
+		}
+		return attempt{out: out, trunc: trunc, extErr: extErr}
 	}
-	res.truncated = trunc
-	det, unparsed := parseShow(out)
+
+	// Drop the name systemd refused and start over, bounded: the point is to
+	// save the properties of every name it *does* accept.
+	remaining := units
+	var a attempt
+	for drops := 0; ; drops++ {
+		a = try(remaining)
+		if a.err == nil || drops >= maxShowDrops {
+			break
+		}
+		bad := refusedUnit(a.err, remaining)
+		if bad == "" || len(remaining) == 1 {
+			break
+		}
+		remaining = withoutUnit(remaining, bad)
+		res.notes = append(res.notes, fmt.Sprintf(
+			"systemctl show refused %s as a unit name (%v); the batch was retried without it",
+			bad, a.err))
+	}
+	if a.err != nil {
+		res.err = a.err
+		return res
+	}
+	res.truncated = a.trunc
+	res.extErr = a.extErr
+	det, unparsed := parseShow(a.out)
 	res.det = det
 	if unparsed > 0 {
 		res.notes = append(res.notes, fmt.Sprintf(
@@ -833,6 +933,38 @@ func showDetails(ctx *engine.Context, units []string) showResult {
 			res.extErr))
 	}
 	return res
+}
+
+// refusedUnit names the unit systemd complained about, when it is one of the
+// names we sent. systemctl prints it in its message ("Unit name X is neither a
+// valid invocation ID nor unit name"), but rather than parse one phrasing the
+// error is matched against our own list: the longest match wins, so a name
+// that contains another one (bar@foo.service vs foo.service) drops the right
+// of the two. Empty means the failure is not about a name — a dead bus, a
+// missing binary — and dropping units would change nothing.
+func refusedUnit(err error, names []string) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	best := ""
+	for _, n := range names {
+		if n != "" && strings.Contains(msg, n) && len(n) > len(best) {
+			best = n
+		}
+	}
+	return best
+}
+
+// withoutUnit removes one name from a `systemctl show` batch.
+func withoutUnit(names []string, drop string) []string {
+	out := make([]string, 0, len(names)-1)
+	for _, n := range names {
+		if n != drop {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // coreProperties is §6.1.4 verbatim. Name goes first so every block of the

@@ -2,6 +2,7 @@ package systemd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,12 +56,16 @@ type scTranscripts struct {
 	show       string
 	status     string
 
-	failShow       bool   // every `systemctl show` call fails
-	failExtShow    bool   // `show` fails only when it asks for NRestarts
-	failUnitFiles  bool   // `list-unit-files` fails
-	failActivators bool   // the timer/socket/path listing fails
-	failStatus     bool   // `systemctl status` fails (the journal's fallback)
-	argv           string // where the fake records its argv, when non-empty
+	failShow       bool // every `systemctl show` call fails
+	failExtShow    bool // `show` fails only when it asks for NRestarts
+	failUnitFiles  bool // `list-unit-files` fails
+	failActivators bool // the timer/socket/path listing fails
+	failStatus     bool // `systemctl status` fails (the journal's fallback)
+	// refuseUnit makes `show` fail when its argv carries this unit, with the
+	// exact refusal systemd prints for a name it cannot load (a template,
+	// a stale unit file). The refusal returns nothing, for every unit.
+	refuseUnit string
+	argv       string // where the fake records its argv, when non-empty
 }
 
 // fakeSystemctl installs a systemctl that answers from files and returns its
@@ -101,6 +106,14 @@ func fakeSystemctl(t *testing.T, o scTranscripts) string {
 		statusArm = fail("Failed to get properties: No medium found")
 	}
 	showArm := `exec /bin/cat "` + dir + `/show.txt"`
+	if o.refuseUnit != "" {
+		// The refusal is name-triggered and total: systemctl exits 1 and
+		// prints nothing at all, for every unit in the batch.
+		showArm = `case "$*" in *` + o.refuseUnit + `*) ` +
+			fail("Failed to get properties: Unit name "+o.refuseUnit+" is neither a valid invocation ID nor unit name.") +
+			` ;; esac
+  ` + showArm
+	}
 	switch {
 	case o.failShow:
 		showArm = fail("Failed to connect to bus: No medium found")
@@ -1186,5 +1199,133 @@ cron.service enabled   enabled
 	out := res.Data.(data)
 	if len(out.Failed) != 1 || out.Failed[0].Cause != nil {
 		t.Errorf("failed = %+v, want it reported with a null cause", out.Failed)
+	}
+}
+
+// systemd refuses `systemctl show getty@.service` outright — "Unit name … is
+// neither a valid invocation ID nor unit name" (systemd/systemd#19305) — and
+// that one refusal used to cost *every* unit in the batch its properties. A
+// template is a unit file, never a runnable unit: it must not be shown, not be
+// judged, and not be reported as a gap.
+func TestTemplateUnitsAreNeitherShownNorJudged(t *testing.T) {
+	argvFile := filepath.Join(t.TempDir(), "argv")
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{
+			fakeSystemctl(t, scTranscripts{
+				units: `
+  banner.service        loaded inactive dead    Banner unit
+  cron.service     loaded active  running  Cron
+`,
+				unitFiles: `
+banner.service enabled enabled
+cron.service enabled   enabled
+getty@.service enabled enabled
+`,
+				refuseUnit: "getty@.service",
+				show: "Name=banner.service\nActiveState=inactive\nSubState=dead\n" +
+					"UnitFileState=enabled\nType=simple\nRemainAfterExit=no\nConditionResult=yes\n",
+				argv: argvFile,
+			}),
+			fakeJournalctl(t, journalTranscript, false, ""),
+		}
+	})
+
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), notes=%v: a template must not fail the batch",
+			res.Status, res.Error, res.Notes)
+	}
+	if n := noteText(res); !strings.Contains(n, "template") || !strings.Contains(n, "getty@.service") {
+		t.Errorf("the skipped templates must be named in a note, got %v", res.Notes)
+	}
+
+	out := res.Data.(data)
+	installed := false
+	for _, s := range out.Services {
+		if s.Name != "getty@.service" {
+			continue
+		}
+		installed = true
+		if s.UnitFileState == nil || *s.UnitFileState != "enabled" {
+			t.Errorf("unit_file_state = %v, want enabled: it is installed", s.UnitFileState)
+		}
+	}
+	if !installed {
+		t.Error("the template must stay in services[]: list-unit-files reports it")
+	}
+	findings := strings.Join(append(namesOf(out.Violations), namesOf(out.Failed)...), ",")
+	if strings.Contains(findings, "getty@.service") {
+		t.Errorf("a template can never be a finding, got %q", findings)
+	}
+
+	raw, err := os.ReadFile(argvFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.Contains(line, "getty@.service") {
+			t.Errorf("systemctl show was called with the template: %q", line)
+		}
+		if strings.HasPrefix(line, "show ") {
+			shown = true
+		}
+	}
+	if !shown {
+		t.Error("the real units must still reach systemctl show")
+	}
+}
+
+// One name systemd refuses must not cost every other unit its properties: the
+// batch is retried without it, and the unit it took down becomes an ordinary
+// gap instead of a total failure. Before this, one refused name returned
+// nothing at all and left every enabled unit unjudged.
+func TestARefusedUnitNameDoesNotLoseTheWholeBatch(t *testing.T) {
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{
+			fakeSystemctl(t, scTranscripts{
+				units: `
+  banner.service        loaded inactive dead    Banner unit
+  web.service      loaded inactive dead    Web unit
+`,
+				unitFiles: `
+banner.service enabled enabled
+web.service    enabled enabled
+`,
+				refuseUnit: "web.service",
+				show: "Name=banner.service\nActiveState=inactive\nSubState=dead\n" +
+					"UnitFileState=enabled\nType=simple\nRemainAfterExit=no\nConditionResult=yes\n",
+			}),
+			fakeJournalctl(t, journalTranscript, false, ""),
+		}
+	})
+
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeIncomplete {
+		t.Fatalf("got %s/%v, want partial/incomplete_data (only web.service is lost)",
+			res.Status, res.Error)
+	}
+	notes := noteText(res)
+	if !strings.Contains(notes, "refused web.service") || !strings.Contains(notes, "retried without it") {
+		t.Errorf("the dropped unit must be disclosed, got %v", res.Notes)
+	}
+	out := res.Data.(data)
+	if want := "banner.service"; strings.Join(namesOf(out.Violations), ",") != want {
+		t.Errorf("violations = %v, want %s: the accepted names must keep their properties",
+			namesOf(out.Violations), want)
+	}
+	if strings.Contains(strings.Join(namesOf(out.Violations), ","), "web.service") {
+		t.Error("the refused unit has no properties and must not be judged")
+	}
+}
+
+func TestRefusedUnitPicksTheLongestMatchingName(t *testing.T) {
+	err := errors.New("Failed to get properties: Unit name bar@foo.service is neither a valid invocation ID nor unit name.")
+	if got := refusedUnit(err, []string{"foo.service", "bar@foo.service"}); got != "bar@foo.service" {
+		t.Errorf("got %q, want the longest name present in the message", got)
+	}
+	if got := refusedUnit(err, []string{"missing.service"}); got != "" {
+		t.Errorf("got %q, want empty: the failure is not about a name we sent", got)
+	}
+	if got := refusedUnit(nil, []string{"foo.service"}); got != "" {
+		t.Errorf("got %q, want empty for a nil error", got)
 	}
 }
