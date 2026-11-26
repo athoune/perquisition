@@ -1,0 +1,298 @@
+{
+  "schema_version": "1.0.0",
+  "probe": {
+    "name": "perquisition",
+    "version": "0.0.0-dev",
+    "commit": "unknown",
+    "built_at": "unknown",
+    "config_sha256": "a19eacf3fac6d40ca3f6c4f696e5e3131e2ab39be0224cb7c115d547a50fea17"
+  },
+  "audit": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "mode": "offline",
+    "started_at": "2026-11-26T19:47:33.432Z",
+    "finished_at": "2026-11-26T19:47:33.434Z",
+    "duration_ms": 1,
+    "hostname": "fixture",
+    "machine_id": null,
+    "boot_id": null,
+    "kernel": "27.2.0",
+    "arch": "arm64",
+    "container": false,
+    "init_system": "unknown",
+    "privileges": {
+      "uid": 503,
+      "euid": 503,
+      "gid": 20,
+      "egid": 20,
+      "groups": [
+        12,
+        20,
+        33,
+        61,
+        79,
+        80,
+        81,
+        98,
+        100,
+        101,
+        204,
+        250,
+        395,
+        399,
+        400,
+        501
+      ],
+      "is_root": false,
+      "cap_eff": null
+    },
+    "sample_window_ms": 0,
+    "peak_rss_bytes": null,
+    "root": "analysis/tests/fixtures/root",
+    "requested": [
+      "ansible",
+      "apparmor",
+      "cpu",
+      "distribution",
+      "init",
+      "kernelmodules",
+      "load",
+      "network",
+      "openrc",
+      "packages",
+      "selinux",
+      "sudo",
+      "systemd"
+    ],
+    "implicit": [],
+    "excluded": []
+  },
+  "results": {
+    "ansible": {
+      "status": "ok",
+      "error": null,
+      "duration_ms": 0,
+      "data": {
+        "signals": [],
+        "confidence": "none",
+        "scan_budget": {
+          "files_scanned": 1,
+          "files_skipped": 0,
+          "entries_pruned": 0,
+          "dirs_unreadable": 0,
+          "matches": 0,
+          "truncated": false
+        }
+      }
+    },
+    "apparmor": {
+      "status": "skipped",
+      "error": {
+        "code": "offline_mode",
+        "message": "offline mode: runtime data unavailable"
+      },
+      "notes": [
+        {
+          "message": "offline mode: runtime data unavailable (/sys and /proc were not read, no binary executed)"
+        },
+        {
+          "message": "no /etc/apparmor.d: no profiles are installed on this host"
+        }
+      ],
+      "duration_ms": 0,
+      "data": null
+    },
+    "cpu": {
+      "status": "skipped",
+      "error": {
+        "code": "offline_mode",
+        "message": "offline mode: runtime data unavailable"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "distribution": {
+      "status": "ok",
+      "error": null,
+      "duration_ms": 0,
+      "data": {
+        "source": "/etc/os-release",
+        "id": "debian",
+        "id_like": [
+          "debian"
+        ],
+        "name": "Debian GNU/Linux",
+        "version": "12 (bookworm)",
+        "version_id": "12",
+        "version_codename": null,
+        "pretty_name": "Debian GNU/Linux 12 (bookworm)",
+        "variant_id": null,
+        "files": [
+          "/etc/os-release"
+        ]
+      }
+    },
+    "init": {
+      "status": "partial",
+      "error": {
+        "code": "offline_mode",
+        "message": "offline mode: /proc unavailable, detection from filesystem artifacts only"
+      },
+      "duration_ms": 0,
+      "data": {
+        "pid1": null,
+        "pid1_exe": null,
+        "init_system": "unknown",
+        "is_container": false,
+        "signals": [
+          "no init artifact"
+        ]
+      }
+    },
+    "kernelmodules": {
+      "status": "skipped",
+      "error": {
+        "code": "offline_mode",
+        "message": "offline mode: runtime data unavailable"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "load": {
+      "status": "skipped",
+      "error": {
+        "code": "offline_mode",
+        "message": "offline mode: runtime data unavailable"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "network": {
+      "status": "skipped",
+      "error": {
+        "code": "offline_mode",
+        "message": "offline mode: runtime data unavailable"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "openrc": {
+      "status": "skipped",
+      "error": {
+        "code": "not_found",
+        "message": "init system reported as unknown: cannot tell whether OpenRC is in use"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "packages": {
+      "status": "ok",
+      "error": null,
+      "duration_ms": 0,
+      "data": {
+        "packages": [
+          {
+            "manager": "dpkg",
+            "name": "base-files",
+            "version": "12.4+deb12u4",
+            "arch": "amd64",
+            "source": "base-files",
+            "source_version": "12.4+deb12u4",
+            "status": "install ok installed",
+            "epoch": null,
+            "release": null,
+            "db": "/var/lib/dpkg/status"
+          },
+          {
+            "manager": "dpkg",
+            "name": "bash",
+            "version": "5.2.15-2+b7",
+            "arch": "amd64",
+            "source": "bash",
+            "source_version": "5.2.15-2+b7",
+            "status": "install ok installed",
+            "epoch": null,
+            "release": null,
+            "db": "/var/lib/dpkg/status"
+          },
+          {
+            "manager": "dpkg",
+            "name": "openssl",
+            "version": "3.0.11-1~deb12u2",
+            "arch": "amd64",
+            "source": "openssl",
+            "source_version": "3.0.11-1~deb12u2",
+            "status": "install ok installed",
+            "epoch": null,
+            "release": null,
+            "db": "/var/lib/dpkg/status"
+          }
+        ],
+        "sources": [
+          {
+            "manager": "dpkg",
+            "db": "/var/lib/dpkg/status",
+            "found": true,
+            "count": 3,
+            "tally": 3
+          },
+          {
+            "manager": "apk",
+            "db": "/lib/apk/db/installed",
+            "found": false,
+            "count": 0,
+            "tally": null
+          },
+          {
+            "manager": "pacman",
+            "db": "/var/lib/pacman/local",
+            "found": false,
+            "count": 0,
+            "tally": null
+          },
+          {
+            "manager": "rpm",
+            "db": "/var/lib/rpm/rpmdb.sqlite",
+            "found": false,
+            "count": 0,
+            "tally": null
+          },
+          {
+            "manager": "gentoo",
+            "db": "/var/db/pkg",
+            "found": false,
+            "count": 0,
+            "tally": null
+          }
+        ]
+      }
+    },
+    "selinux": {
+      "status": "skipped",
+      "error": {
+        "code": "not_found",
+        "message": "no SELinux on this host: no selinuxfs, no /etc/selinux/config, no selinux kernel parameter"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "sudo": {
+      "status": "skipped",
+      "error": {
+        "code": "not_found",
+        "message": "no sudoers file found (checked /etc/sudoers, /etc/sudoers.d)"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "systemd": {
+      "status": "skipped",
+      "error": {
+        "code": "not_found",
+        "message": "init system reported as unknown: cannot tell whether systemd is in use"
+      },
+      "duration_ms": 0,
+      "data": null
+    }
+  }
+}
