@@ -20,7 +20,7 @@ func RPMRecords(infos []*rpmdb.PackageInfo, db string) []Record {
 		recs = append(recs, Record{
 			Manager:       "rpm",
 			Name:          info.Name,
-			Version:       info.Version,
+			Version:       str(info.Version),
 			Arch:          str(info.Arch),
 			Source:        str(source),
 			SourceVersion: str(sourceVersion),

@@ -17,7 +17,7 @@ func ParseGentooPF(pf, dir string) (Record, bool) {
 	return Record{
 		Manager:       "gentoo",
 		Name:          name,
-		Version:       version,
+		Version:       str(version),
 		Source:        str(name),
 		SourceVersion: str(version),
 		Status:        "installed",

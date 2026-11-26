@@ -30,13 +30,20 @@ import "strings"
 //
 // Fields a manager does not record are null, never an empty string that looks
 // like a value: `epoch` and `release` exist only in rpm, `arch` is unknown for
-// gentoo, and `source`/`source_version` are absent only where the format has
-// no provenance at all. PURLs and CPEs are deliberately not built here — they
+// gentoo, `version` is absent for the dpkg entries dpkg never unpacked, and
+// `source`/`source_version` are absent only where the format has no
+// provenance at all. PURLs and CPEs are deliberately not built here — they
 // need the distro→vendor table, which belongs to the local phase (§12).
 type Record struct {
-	Manager       string  `json:"manager"`
-	Name          string  `json:"name"`
-	Version       string  `json:"version"`
+	Manager string `json:"manager"`
+	Name    string `json:"name"`
+	// Version is null when the manager recorded no version for the entry.
+	// That is a real dpkg state, not a damaged file: a stanza with
+	// `Status: install ok not-installed` (typically a package of a foreign
+	// architecture that was never unpacked) carries no `Version:` line at
+	// all. Dropping the entry would make the cross-check disagree with the
+	// database forever, so the entry is kept and the missing field is null.
+	Version       *string `json:"version"`
 	Arch          *string `json:"arch"`
 	Source        *string `json:"source"`
 	SourceVersion *string `json:"source_version"`

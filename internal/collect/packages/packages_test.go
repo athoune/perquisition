@@ -2,6 +2,7 @@ package packages
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -62,10 +63,16 @@ func sourceOf(out *data, manager string) (source, bool) {
 }
 
 // names returns "manager/name@version" for every record, in output order.
+// A null version renders as "<null>": it is a fact of the entry, not a gap in
+// the test's expectation.
 func names(out *data) []string {
 	got := make([]string, 0, len(out.Packages))
 	for _, rec := range out.Packages {
-		got = append(got, rec.Manager+"/"+rec.Name+"@"+rec.Version)
+		v := "<null>"
+		if rec.Version != nil {
+			v = *rec.Version
+		}
+		got = append(got, rec.Manager+"/"+rec.Name+"@"+v)
 	}
 	return got
 }
@@ -142,9 +149,9 @@ func TestNoPackageDatabaseIsSkipped(t *testing.T) {
 	}
 }
 
-// A stanza dpkg would never write — a Status but no Version — is dropped by
-// the parser, and the `Status:` tally is what notices. The two counts come
-// from different code paths, so a parser that silently drops a package cannot
+// A stanza with a `Status:` but no `Package:` has no name, is dropped by the
+// parser, and the `Status:` tally is what notices. The two counts come from
+// different code paths, so a parser that silently drops a package cannot
 // produce an `ok` (SPECS.md §6.10).
 func TestTallyMismatchIsPartial(t *testing.T) {
 	fixture := `Package: openssl
@@ -152,7 +159,6 @@ Status: install ok installed
 Version: 3.0.11
 Architecture: amd64
 
-Package: half-written
 Status: install ok installed
 Architecture: amd64
 `
@@ -166,7 +172,7 @@ Architecture: amd64
 		t.Fatalf("code = %s, want parse_error", res.Error.Code)
 	}
 	if len(out.Packages) != 1 {
-		t.Errorf("records = %d, want 1: the damaged stanza is dropped and the tally reports it",
+		t.Errorf("records = %d, want 1: the nameless stanza is dropped and the tally reports it",
 			len(out.Packages))
 	}
 	if res.Error.Message == "" {
@@ -379,5 +385,63 @@ func TestUnreadableStatusIsPartial(t *testing.T) {
 	dpkg, _ := sourceOf(out, "dpkg")
 	if !dpkg.Found {
 		t.Error("the database exists; found must be true even when it is unreadable")
+	}
+}
+
+// The exact case a real host reported: 974 `Status:` fences against 972
+// records, because two entries dpkg writes on purpose — `install ok
+// not-installed`, no `Version:` line, a foreign architecture never unpacked —
+// were refused by our own policy. They are entries, not damage: keeping them
+// with a null version makes the tally agree and the audit `ok`.
+func TestDPKGKeepsEntriesWithoutAVersion(t *testing.T) {
+	fixture := dpkgFixture + `
+Package: docker-buildx
+Status: install ok not-installed
+Priority: optional
+Section: admin
+Architecture: arm64
+
+Package: docker-compose-v2
+Status: install ok not-installed
+Priority: optional
+Section: admin
+Architecture: arm64
+`
+	dir := enginetest.Tree(t, map[string]string{dpkgStatus: fixture})
+
+	res, out := collect(t, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v): these entries are dpkg following the format, not damage",
+			res.Status, res.Error)
+	}
+	dpkg, ok := sourceOf(out, "dpkg")
+	if !ok || dpkg.Tally == nil {
+		t.Fatalf("dpkg source = %+v", dpkg)
+	}
+	if dpkg.Count != 5 || *dpkg.Tally != 5 {
+		t.Errorf("count = %d tally = %d, want 5 and 5: parsed and declared must agree",
+			dpkg.Count, *dpkg.Tally)
+	}
+
+	var nulls []string
+	for _, rec := range out.Packages {
+		if rec.Version != nil {
+			continue
+		}
+		nulls = append(nulls, rec.Name)
+		if rec.Status != "install ok not-installed" {
+			t.Errorf("%s status = %q, want the entry dpkg reported", rec.Name, rec.Status)
+		}
+	}
+	if want := "docker-buildx,docker-compose-v2"; strings.Join(nulls, ",") != want {
+		t.Errorf("null versions = %q, want %s", strings.Join(nulls, ","), want)
+	}
+
+	raw, err := json.Marshal(out.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"version":null`) {
+		t.Errorf("a missing version must be null in JSON, got %s", raw)
 	}
 }

@@ -30,6 +30,15 @@ Architecture: amd64
 Source: zlib1g (1:1.2.13.dfsg-1)
 `
 
+// deref renders a nullable field for a message: a test comparing versions
+// must not print a pointer when it fails.
+func deref(p *string) string {
+	if p == nil {
+		return "<null>"
+	}
+	return *p
+}
+
 func TestParseDPKG(t *testing.T) {
 	recs := ParseDPKG([]byte(dpkgSample), "/var/lib/dpkg/status")
 	if len(recs) != 3 {
@@ -39,8 +48,8 @@ func TestParseDPKG(t *testing.T) {
 	// A stanza without Source is its own source at its own version — the
 	// spec's example record, and the fact rather than a guess.
 	openssl := recs[1]
-	if openssl.Name != "openssl" || openssl.Version != "3.0.11-1~deb12u2" {
-		t.Errorf("openssl = %s@%s", openssl.Name, openssl.Version)
+	if openssl.Name != "openssl" || openssl.Version == nil || *openssl.Version != "3.0.11-1~deb12u2" {
+		t.Errorf("openssl = %s@%s", openssl.Name, deref(openssl.Version))
 	}
 	if openssl.Source == nil || *openssl.Source != "openssl" {
 		t.Errorf("source = %v, want openssl", openssl.Source)
@@ -81,14 +90,40 @@ func TestParseDPKGKeepsTheFirstValueOfARepeatedKey(t *testing.T) {
 	}
 }
 
-// A stanza dpkg never writes (a name without a version) must not become a
-// record: the tally is what turns the drop into a visible `partial`.
-func TestParseDPKGDropsAStanzaWithoutAVersion(t *testing.T) {
-	recs := ParseDPKG([]byte("Package: broken\nStatus: install ok installed\n"), "/x")
-	if len(recs) != 0 {
-		t.Fatalf("records = %+v, want none", recs)
+// The real thing, from a real Ubuntu host: dpkg keeps entries for packages it
+// has never unpacked (install ok not-installed — typically the architecture
+// that does not match this machine) and writes no `Version:` line for them.
+// They are kept as records with a null version, and the tally agrees: the
+// cross-check exists to catch a parser that loses packages, not to punish a
+// database that follows the format.
+func TestParseDPKGKeepsAStanzaWithoutAVersion(t *testing.T) {
+	body := "Package: docker-buildx\nStatus: install ok not-installed\n" +
+		"Priority: optional\nSection: admin\nArchitecture: arm64\n"
+	recs := ParseDPKG([]byte(body), "/var/lib/dpkg/status")
+	if len(recs) != 1 {
+		t.Fatalf("records = %+v, want the entry kept", recs)
 	}
-	if got := CountPrefix([]byte("Package: broken\nStatus: install ok installed\n"), "Status:"); got != 1 {
+	if recs[0].Version != nil {
+		t.Errorf("version = %q, want null: dpkg recorded none", *recs[0].Version)
+	}
+	if recs[0].Status != "install ok not-installed" {
+		t.Errorf("status = %q", recs[0].Status)
+	}
+	if tally := CountPrefix([]byte(body), "Status:"); tally != len(recs) {
+		t.Errorf("tally = %d, records = %d: they must agree", tally, len(recs))
+	}
+}
+
+// A stanza without a `Package:` field has no name and cannot become a record.
+// The `Status:` tally is what turns that drop into a visible `partial` — the
+// only case where our own parser and dpkg's own count can disagree now.
+func TestParseDPKGDropsAStanzaWithoutAName(t *testing.T) {
+	body := "Status: install ok installed\nVersion: 1\n"
+	recs := ParseDPKG([]byte(body), "/x")
+	if len(recs) != 0 {
+		t.Fatalf("records = %+v, want none: a nameless stanza is not a package", recs)
+	}
+	if got := CountPrefix([]byte(body), "Status:"); got != 1 {
 		t.Fatalf("tally = %d, want 1: the mismatch is the point", got)
 	}
 }
@@ -114,8 +149,8 @@ func TestParseAPK(t *testing.T) {
 		t.Fatalf("records = %d, want 2", len(recs))
 	}
 	busybox := recs[0]
-	if busybox.Name != "busybox" || busybox.Version != "1.36.1-r5" {
-		t.Errorf("busybox = %s@%s", busybox.Name, busybox.Version)
+	if busybox.Name != "busybox" || busybox.Version == nil || *busybox.Version != "1.36.1-r5" {
+		t.Errorf("busybox = %s@%s", busybox.Name, deref(busybox.Version))
 	}
 	if busybox.Status != "present" {
 		t.Errorf("status = %q, want apk's own vocabulary (SPECS.md §6.10)", busybox.Status)
@@ -207,8 +242,8 @@ func TestParseGentooPF(t *testing.T) {
 	if !ok {
 		t.Fatal("record not built")
 	}
-	if rec.Name != "bash" || rec.Version != "5.2_p37" {
-		t.Errorf("record = %s@%s", rec.Name, rec.Version)
+	if rec.Name != "bash" || rec.Version == nil || *rec.Version != "5.2_p37" {
+		t.Errorf("record = %s@%s", rec.Name, deref(rec.Version))
 	}
 	if rec.Arch != nil {
 		t.Errorf("arch = %v, want null: portage records none (SPECS.md §6.10)", *rec.Arch)
