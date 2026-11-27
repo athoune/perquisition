@@ -867,6 +867,10 @@ administratively up.
   the interface speaks. That is `partial`/`permission_denied` — whether the node
   is enrolled is unknown, not false — and the instance is published with an
   `unknown` identity, never as "no tailnet".
+- when the state file is **absent** rather than denied, the note names both
+  reasons instead of choosing: the node is not enrolled, or it runs with a
+  non-default `--statedir`, which this collector does not read. Our blind spot
+  is stated as ours.
 
 **The accepted blind spot**, written down so that nobody fills it with a guess:
 a tunnel whose configuration lives outside the paths above, on an interface with
@@ -949,6 +953,12 @@ interface name.
   carries no carrier semantics and reports `operstate: unknown`, so a tunnel
   that is administratively up would read as unknown. `up` here means exactly
   "administratively up", not "a peer answers", and the data says so.
+- `configured` means "we could read configuration that proves the product is
+  set up": a parsed instance for WireGuard, OpenVPN and IPsec, and — for a mesh
+  node — an enrolment we can see (a node key on disk, or a control plane named
+  in the flags). A daemon binary and a flags file are `installed`, not
+  `configured`, and claiming otherwise made one audit say `configured: true`
+  beside its own "enrolment unknown" error.
 - `peer_count: null` for Tailscale, never `0`: the peers are in the control
   plane, not on disk.
 - No duration, PID or timestamp in `data` (AGENTS rule 5): no handshake age, and

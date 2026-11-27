@@ -72,11 +72,13 @@ func (r *run) collectTailscale() {
 
 	// The state file: existence and mode, never the content — it holds the
 	// node's private key.
+	stateFileAbsent := false
 	if p.StateFile != "" {
 		info, err := r.ctx.Root.Stat(p.StateFile)
 		if err != nil {
 			out := outcomeOf(err)
 			r.addSource(srcConfig, relPath(p.StateFile), out, nil, nil)
+			stateFileAbsent = out == outcomeAbsent
 			if out == outcomeDenied {
 				// /var/lib/tailscale is 0700: without root we cannot say whether
 				// this node is enrolled, and "not enrolled" would be a wrong
@@ -115,12 +117,16 @@ func (r *run) collectTailscale() {
 		return
 	}
 
+	// A daemon binary and a flags file are `installed`; `configured` for a mesh
+	// node means *enrolled*, and that has exactly two pieces of evidence: a node
+	// key on disk, or a control plane named in the flags. Counted from the flags
+	// file alone, `configured` said true while the same result carried
+	// "enrolment unknown" — the audit contradicting itself two fields apart
+	// (SPECS.md §6.15).
 	tech := technology{
-		Product:   productTailscale,
-		Installed: true,
-		// Enrolled is what "configured" means for a mesh node: a node key on
-		// disk, or a control plane named in the flags.
-		Configured: inst.LoginServer != nil || len(inst.ConfigPaths) > 0 || len(inst.Secrets) > 0,
+		Product:    productTailscale,
+		Installed:  true,
+		Configured: inst.LoginServer != nil || hasSecret(inst.Secrets, secretNodeKey),
 		Instances:  []instance{inst},
 	}
 	// A self-hosted control plane is the implementation, not a detail: joining
@@ -129,11 +135,29 @@ func (r *run) collectTailscale() {
 		tech.Implementation = strp("headscale")
 	}
 
+	// Not enrolled and not denied: the state file is simply not there. There
+	// are two reasons, and the note names both rather than picking one — a
+	// non-default --statedir is our blind spot, not a property of the host.
+	if stateFileAbsent {
+		r.addNote("%s does not exist: this node is not enrolled, or it runs with a non-default --statedir, which this collector does not read",
+			p.StateFile)
+	}
+
 	// The peer list is the one fact this ladder cannot reach without exec, and
 	// null is the honest answer: 0 would read as "no peers" (SPECS.md §6.15).
 	r.addNote("tailscale: the tailnet name and its peers live in the control plane and need `tailscale status --json` (exec, §12); peer_count is null rather than 0")
 
 	r.technologies = append(r.technologies, tech)
+}
+
+// hasSecret reports whether the instance carries a kind of material.
+func hasSecret(secrets []string, kind string) bool {
+	for _, s := range secrets {
+		if s == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // loginServer extracts --login-server from a FLAGS= line, in either the

@@ -96,6 +96,41 @@ func TestTailscaleInterfaceOnly(t *testing.T) {
 	}
 }
 
+// TestTailscaleInstalledButNotEnrolled: the binary and the daemon flags are
+// there, the node key is not. `installed` says yes, `configured` says no — and
+// the note names the possibility we cannot exclude, because a non-default
+// --statedir is our blind spot, not a property of the host.
+func TestTailscaleInstalledButNotEnrolled(t *testing.T) {
+	res, d := collect(t, map[string]string{
+		"/usr/sbin/tailscaled":    "binary-bytes\n",
+		"/etc/default/tailscaled": "FLAGS=\"--port 41641\"\n",
+		"/proc/net/dev":           procNetDev(),
+	}, enginetest.Options{})
+
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), want ok: an absent state file is not a gap", res.Status, res.Error)
+	}
+	tech := tailscaleTech(t, d)
+	if !tech.Installed {
+		t.Fatal("installed = false, want true: the daemon is on disk")
+	}
+	if tech.Configured {
+		t.Fatal("configured = true without a node key or a control plane: that claim contradicts the same result saying enrolment is unknown")
+	}
+	if got := tech.Instances[0].State; got != stateDown {
+		t.Fatalf("state = %q, want down: the device the product creates is absent", got)
+	}
+	var noted bool
+	for _, n := range res.Notes {
+		if strings.Contains(n.Message, "--statedir") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Fatalf("notes = %v, want one naming the --statedir blind spot", res.Notes)
+	}
+}
+
 // TestTailscaleDeniedStateFileIsAGap: /var/lib/tailscale is 0700, so without
 // root "not enrolled" cannot be claimed.
 func TestTailscaleDeniedStateFileIsAGap(t *testing.T) {
