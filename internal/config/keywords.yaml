@@ -256,6 +256,8 @@ vpn:
     - tls-auth
     - tls-crypt
     - client-config-dir
+    - config
+    - include
     - left
     - right
     - leftsubnet
@@ -287,3 +289,9 @@ vpn:
     - name: wireguard
       config_dirs: [/etc/wireguard]
       module: /sys/module/wireguard
+    - name: openvpn
+      config_paths:
+        - /etc/openvpn/server.conf
+        - /etc/openvpn/client.conf
+      config_dirs: [/etc/openvpn]    # walk depth 2 reaches server/ and client/
+      pid_dirs: [/run/openvpn, /run/openvpn-server]

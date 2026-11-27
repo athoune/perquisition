@@ -63,6 +63,7 @@ const (
 
 	secretPrivateKey = "private_key"
 	secretPSK        = "psk"
+	secretPassword   = "password"
 	secretNodeKey    = "node_key"
 
 	// IFF_UP, as printed in hex by /sys/class/net/<if>/flags.
@@ -133,10 +134,14 @@ type instance struct {
 	Auth         string   `json:"auth"`
 	// Secrets lists the material this instance carries, by kind, never
 	// content: a private key is a fact, its bytes are not (§6.15).
-	Secrets        []string `json:"secrets"`
-	PeerCount      *int     `json:"peer_count"`
-	PeersTruncated bool     `json:"peers_truncated"`
-	Peers          []peer   `json:"peers"`
+	Secrets []string `json:"secrets"`
+	// PIDFilePresent is the daemon's own runtime statement, when the product
+	// uses one and the directory was readable. null means "not examined";
+	// false never means "unreadable" (see the OpenVPN ladder).
+	PIDFilePresent *bool  `json:"pidfile_present"`
+	PeerCount      *int   `json:"peer_count"`
+	PeersTruncated bool   `json:"peers_truncated"`
+	Peers          []peer `json:"peers"`
 }
 
 // listen is the socket the configuration asks the product to open, so that
@@ -208,6 +213,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 
 	r.loadDevices()
 	r.collectWireGuard()
+	r.collectOpenVPN()
 
 	// An image has no kernel: the configuration answered, the state cannot. The
 	// note says which of the two happened, so "unknown" is never read as "down"

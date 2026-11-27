@@ -809,10 +809,16 @@ administratively up.
   `pidfile_present: true`. The pid is never read: it is volatile.
 - role: `server` on `mode server` or `server <net>`, `client` on `client` or
   `remote`, `unknown` otherwise, always with the directive in `role_evidence`.
-- peers: `[]` — OpenVPN keeps peers outside the configuration. `peer_count` is
-  the number of files in `client-config-dir` when that directive is present,
-  `null` otherwise; **the file names are not published**, they are client
-  identities.
+- auth: `certificate` on a keypair reference (`cert`/`key`), `password` on
+  `auth-user-pass`, `mixed` on both, `unknown` otherwise. `ca` alone is not a
+  local certificate — it is the bundle this side uses to verify the peer — so it
+  does not make the mode `certificate`.
+- peers: a `remote` directive is the one endpoint the file names, and each
+  becomes a `peers[]` entry (`host:port`, OpenVPN's 1194 default applied only to
+  a peer the file explicitly dials). A server keeps its peers in the PKI, so
+  `peer_count` is the file count of `client-config-dir` when one is declared and
+  `null` when neither is present; **the ccd names are not published**, they are
+  client identities.
 - listen: from the configuration (`port`/`proto`), so Phase 2 can join it
   against `network.sockets` without this collector reading `/proc/net/*` again.
 
@@ -894,6 +900,7 @@ interface name.
                                          // password | eap | mixed | unknown
           "secrets": ["private_key"],    // presence only: private_key | psk |
                                          // node_key | password
+          "pidfile_present": true,       // null when the product has no pid convention
           "peer_count": 3,               // null when unknowable (tailnet)
           "peers_truncated": false,
           "peers": [                     // sorted by endpoint

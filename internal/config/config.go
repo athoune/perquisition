@@ -185,6 +185,13 @@ type VpnProduct struct {
 	Name string `yaml:"name"`
 	// ConfigDirs are the directories whose *.conf files are the configuration.
 	ConfigDirs []string `yaml:"config_dirs"`
+	// ConfigPaths are the individual files that are configuration by
+	// convention (/etc/openvpn/server.conf), which a directory walk would not
+	// find under another name.
+	ConfigPaths []string `yaml:"config_paths"`
+	// PidDirs are the runtime directories whose *.pid file proves a daemon
+	// started, and whose absence of a pid file proves nothing at all.
+	PidDirs []string `yaml:"pid_dirs"`
 	// Module is the /sys/module entry that proves the kernel side is present
 	// even with no configuration at all.
 	Module string `yaml:"module"`
@@ -352,8 +359,8 @@ func (v *Vpn) validate() error {
 			return fmt.Errorf("config: vpn.products[%d] repeats %q", i, p.Name)
 		}
 		names[p.Name] = true
-		if len(p.ConfigDirs) == 0 && p.Module == "" {
-			return fmt.Errorf("config: vpn.products[%d] (%s) has neither config_dirs nor module: it could never be detected", i, p.Name)
+		if len(p.ConfigDirs) == 0 && len(p.ConfigPaths) == 0 && p.Module == "" {
+			return fmt.Errorf("config: vpn.products[%d] (%s) has no config_dirs, config_paths or module: it could never be detected", i, p.Name)
 		}
 	}
 	return nil

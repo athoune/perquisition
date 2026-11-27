@@ -87,6 +87,17 @@ func (s section) value(key string) (string, bool) {
 	return "", false
 }
 
+// values returns every published value of key in this block.
+func (s section) values(key string) []string {
+	var out []string
+	for _, d := range s.pairs {
+		if d.key == key {
+			out = append(out, d.value)
+		}
+	}
+	return out
+}
+
 // document is one parsed configuration file. A file with no heading keeps its
 // directives in the anonymous section, which is how OpenVPN's flat format is
 // read without a second parser.
@@ -95,6 +106,71 @@ type document struct {
 	// truncated is set when the file exceeded the parser's budget. The caller
 	// turns it into a `partial` naming our cap, never into a silent gap.
 	truncated bool
+}
+
+// effective returns the value the product would apply: the last one written,
+// because a later directive overrides an earlier one, includes included. It is
+// the right question for a scalar (port, dev, mode); allValues is the right one
+// for a list (includes, peers).
+func (d document) effective(key string) (string, bool) {
+	for i := len(d.sections) - 1; i >= 0; i-- {
+		vals := d.sections[i].values(key)
+		if len(vals) > 0 {
+			return vals[len(vals)-1], true
+		}
+	}
+	return "", false
+}
+
+// modeIs answers `mode server` — the directive is a key and a value, not a
+// token of its own.
+func (d document) modeIs(want string) bool {
+	v, ok := d.effective("mode")
+	if !ok {
+		return false
+	}
+	fields := strings.Fields(v)
+	return len(fields) > 0 && strings.EqualFold(fields[0], want)
+}
+
+// protoOf reduces a transport directive (`udp`, `udp6`, `tcp-server`) to the
+// protocol name the audit publishes.
+func protoOf(v string) string {
+	fields := strings.Fields(v)
+	if len(fields) == 0 {
+		return "udp"
+	}
+	switch p := strings.ToLower(fields[0]); {
+	case strings.HasPrefix(p, "tcp"):
+		return "tcp"
+	case strings.HasPrefix(p, "udp"):
+		return "udp"
+	default:
+		return p
+	}
+}
+
+// mentions reports whether any block mentions key, whether or not its value
+// was published. Flat formats (OpenVPN) have a single anonymous block; framed
+// ones (WireGuard, ipsec) spread their directives over several.
+func (d document) mentions(key string) bool {
+	for _, s := range d.sections {
+		if s.has(key) {
+			return true
+		}
+	}
+	return false
+}
+
+// allValues returns every published value of key, in file order. A key may
+// repeat legitimately (OpenVPN `config`, ipsec `conn` blocks), which is why
+// section.value — first match — is not always the right question.
+func (d document) allValues(key string) []string {
+	var out []string
+	for _, s := range d.sections {
+		out = append(out, s.values(key)...)
+	}
+	return out
 }
 
 // named returns the sections whose heading is name, in file order.
