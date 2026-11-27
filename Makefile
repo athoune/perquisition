@@ -69,11 +69,19 @@ lint: vet
 # Run through `go run` so staticcheck is built with this toolchain: a
 # staticcheck installed by an older Go cannot read the export data and fails
 # with a misleading import error.
+#
+# The pin sets its own floor: 2026.2.2 requires Go >= 1.26, while go.mod says
+# 1.25 because that is what the *binary* needs. GOTOOLCHAIN=auto (the default)
+# downloads the right toolchain for an older local Go; CI's runners pin
+# GOTOOLCHAIN=local, so ci.yml gives this job Go 1.27.4 explicitly instead of
+# reading go.mod — otherwise the job fails before the linter runs.
 staticcheck:
 	go run $(STATICCHECK) ./...
 
 # Needs network, strictly speaking: the vulnerability database is fetched. It
 # is a CI gate, not part of the build, and the binary still builds offline.
+# v1.10.0 carries the same Go >= 1.26 requirement as staticcheck above, so it
+# runs on the same CI toolchain.
 govulncheck:
 	go run $(GOVULNCHECK) ./...
 

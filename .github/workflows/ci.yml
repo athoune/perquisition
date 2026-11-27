@@ -23,7 +23,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          # Deliberately not go-version-file here: this job's toolchain
+          # belongs to the linters, not to the binary. Both pins
+          # (staticcheck@2026.2.2, govulncheck@v1.10.0) require Go >= 1.26,
+          # while go.mod keeps the 1.25 floor the binary needs — a floor the
+          # other two jobs still test. Runners set GOTOOLCHAIN=local, so the
+          # gap cannot download its way out of itself. 1.27.4 is the version
+          # every gate was verified green on locally (`make ci`).
+          go-version: '1.27.4'
           check-latest: false
       # gofmt and go vet; `make lint` is network-free and already the gate every
       # collector branch runs before review.
