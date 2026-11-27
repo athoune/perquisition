@@ -852,13 +852,18 @@ administratively up.
   `--login-server=<url>` ⇒ `login_server` non-null, i.e. a self-hosted control
   plane (Headscale) — a different finding from joining Tailscale's.
 - state: `/var/lib/tailscale/tailscaled.state` — **existence and mode only,
-  never the content**: it holds the node's private key.
+  never the content**: it holds the node's private key. Its presence is what
+  "enrolled" means, so it is published as `secrets: ["node_key"]`.
 - role: `peer`. `peers: []` and `peer_count: null` plus a note: the peer list
   lives in the control plane and needs `tailscale status --json` on the daemon
   socket (root or operator mode) — §12.
+- a `--login-server` that is not Tailscale's own is published in `login_server`
+  and `implementation: headscale`: joining someone's Headscale is a different
+  trust decision from joining the SaaS.
 - non-root: `/var/lib/tailscale` is 0700, so the state file is `denied` and only
-  the interface speaks. The instance is published with an `unknown` identity,
-  never as "no tailnet".
+  the interface speaks. That is `partial`/`permission_denied` — whether the node
+  is enrolled is unknown, not false — and the instance is published with an
+  `unknown` identity, never as "no tailnet".
 
 **The accepted blind spot**, written down so that nobody fills it with a guess:
 a tunnel whose configuration lives outside the paths above, on an interface with
@@ -903,6 +908,7 @@ interface name.
           "secrets": ["private_key"],    // presence only: private_key | psk |
                                          // node_key | password
           "pidfile_present": true,       // null when the product has no pid convention
+          "login_server": null,          // control-plane URL, null for the vendor's own
           "peer_count": 3,               // null when unknowable (tailnet)
           "peers_truncated": false,
           "peers": [                     // sorted by endpoint
