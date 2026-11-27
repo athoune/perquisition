@@ -179,6 +179,12 @@ func scanContainer(ctx *engine.Context, client *http.Client, entry dockerListEnt
 	}
 	c.MergedDir = merged
 
+	// The container's own distribution, before anything else in its root:
+	// phase 2 namespaces this container's SBOM with it, and a missing answer
+	// (distroless) is a null to report rather than a gap to fill with the
+	// host's identity.
+	c.Distro = readContainerDistro(ctx, merged)
+
 	found := false
 	for _, scan := range scans {
 		res := scan(ctx, merged)

@@ -174,6 +174,19 @@ func TestDistrolessContainerIsReportedNotFailed(t *testing.T) {
 	if len(out.Containers) != 1 || out.Containers[0].Reason != "no package database" {
 		t.Fatalf("containers = %+v, want the distroless reason", out.Containers)
 	}
+	// No os-release in the image: distro is null, and the JSON says so — a
+	// consumer must refuse to scan it instead of borrowing the host's distro.
+	c := out.Containers[0]
+	if c.Distro != nil {
+		t.Errorf("distro = %+v, want null: a distroless image has no identity to report", c.Distro)
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"distro":null`) {
+		t.Errorf("JSON must carry the null explicitly, got %s", raw)
+	}
 }
 
 // A docker socket the probe may not dial is the coverage matrix's "without
@@ -327,5 +340,81 @@ func TestRawPkgDBExcludesContainerDatabases(t *testing.T) {
 		if strings.HasPrefix(path, "/var/lib/docker") {
 			t.Errorf("raw_dbs leaked a container path: %s", path)
 		}
+	}
+}
+
+// The container's distro must come from the container, never the host. The
+// real layout is a symlink — /etc/os-release → /usr/lib/os-release — and fsx
+// re-anchors an absolute target at the *audited* root: reading that path
+// plainly reports this Alpine container as the Ubuntu host, and phase 2 would
+// then namespace the container's SBOM against Ubuntu's advisories.
+func TestContainerDistroIsReadInsideTheMergedRoot(t *testing.T) {
+	dir := socketTree(t, map[string]string{
+		// The host's identity, deliberately different, so a wrong read is loud.
+		"/etc/os-release":                     "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
+		"/usr/lib/os-release":                 "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
+		testMergedDir + "/usr/lib/os-release": "ID=alpine\nVERSION_ID=\"3.21\"\n",
+	})
+	enginetest.Symlink(t, dir, "/usr/lib/os-release", testMergedDir+"/etc/os-release")
+	fakeDocker(t, dir, dockerHandler(testMergedDir))
+
+	res, out := collect(t, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	if len(out.Containers) != 1 {
+		t.Fatalf("containers = %+v, want one", out.Containers)
+	}
+	d := out.Containers[0].Distro
+	if d == nil || d.ID != "alpine" {
+		t.Fatalf("distro = %+v, want alpine from the merged root — the host's ubuntu must never answer for a container", d)
+	}
+	if d.VersionID == nil || *d.VersionID != "3.21" {
+		t.Errorf("version_id = %v, want 3.21", d.VersionID)
+	}
+}
+
+// A relative link, and an image that says what it is but not which release:
+// the ID alone names the distro, and the missing VERSION_ID must be null —
+// a consumer refuses to scan what it cannot version, and "" would read like
+// a version.
+func TestContainerDistroHandlesRelativeLinksAndMissingVersion(t *testing.T) {
+	dir := socketTree(t, map[string]string{
+		testMergedDir + "/usr/lib/os-release": "ID=alpine\n",
+	})
+	enginetest.Symlink(t, dir, "../usr/lib/os-release", testMergedDir+"/etc/os-release")
+	fakeDocker(t, dir, dockerHandler(testMergedDir))
+
+	res, out := collect(t, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	d := out.Containers[0].Distro
+	if d == nil || d.ID != "alpine" {
+		t.Fatalf("distro = %+v, want alpine through the relative link", d)
+	}
+	if d.VersionID != nil {
+		t.Errorf("version_id = %q, want null: the image said no VERSION_ID", *d.VersionID)
+	}
+}
+
+// A crafted symlink must not make the probe read host files: the chain is
+// anchored in the merged root, and a target that leaves it is refused —
+// reporting nothing rather than the host's answer.
+func TestContainerDistroRefusesLinksOutOfTheMergedRoot(t *testing.T) {
+	dir := socketTree(t, map[string]string{
+		"/etc/os-release":     "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
+		"/usr/lib/os-release": "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
+	})
+	enginetest.Symlink(t, dir, "../../../../../../../../etc/os-release",
+		testMergedDir+"/etc/os-release")
+	fakeDocker(t, dir, dockerHandler(testMergedDir))
+
+	res, out := collect(t, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	if d := out.Containers[0].Distro; d != nil {
+		t.Fatalf("distro = %+v, want null: that link leaves the container, and the host is not the container", d)
 	}
 }

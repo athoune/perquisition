@@ -72,6 +72,14 @@ type container struct {
 	// the runtime does not expose one (btrfs, zfs, containerd-only).
 	MergedDir string `json:"merged_dir,omitempty"`
 	Packages  int    `json:"packages"`
+	// Distro is the container's own os-release: ID and VERSION_ID read from
+	// *its* root, not the host's. Phase 2 namespaces each container's SBOM
+	// with it (one SBOM per container — an Alpine container stamped with the
+	// host's Ubuntu would be matched against the wrong advisory database).
+	// null when no readable os-release exists (distroless, scratch, no merged
+	// dir): an answer, not a gap — a scanner must refuse rather than borrow
+	// the host's identity.
+	Distro *containerDistro `json:"distro"`
 	// Reason is why Packages is 0: "inspect failed", "no readable merged dir",
 	// "no package database" or "no packages read". It is never implicit — a
 	// container that could not be inventoried must be visible as such.
