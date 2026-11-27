@@ -1,0 +1,16 @@
+# Configuration owned by perquisition-analysis, passed to grype with
+# --config on every run.
+#
+# Its first purpose is to REPLACE grype's config discovery: without it, a
+# ~/.grype.yaml or a .grype.yaml in the working directory is loaded, and an
+# `ignore:` rule there silently removes matches from the report (verified on
+# grype 0.122.1: a cwd ignore drops the fixture from 54 matches to 53). A
+# report must say what actually ran — the effective configuration is also
+# echoed by grype itself under descriptor.configuration and is hashed into
+# the database row of every run.
+#
+# Everything else stays at grype's defaults; these keys are stated so the
+# file reads as a decision rather than as an empty vessel.
+db:
+  auto-update: true
+  validate-age: true

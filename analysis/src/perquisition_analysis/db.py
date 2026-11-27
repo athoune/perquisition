@@ -111,6 +111,53 @@ CREATE TABLE IF NOT EXISTS package (
 CREATE INDEX IF NOT EXISTS idx_package_name ON package (audit_id, name);
 CREATE INDEX IF NOT EXISTS idx_result_status ON collector_result (audit_id, status);
 CREATE INDEX IF NOT EXISTS idx_note_collector ON note (audit_id, collector);
+
+-- One row per grype execution. Replays of the same audit keep their history
+-- (run numbers up), so yesterday's report stays queryable after today's DB
+-- refresh. The SBOM and the report themselves live as files next to the
+-- database — paths and sha256 here, bytes there: the SQLite is a projection
+-- of grype's document, never its only copy.
+CREATE TABLE IF NOT EXISTS grype_run (
+    audit_id       TEXT NOT NULL REFERENCES audit(audit_id) ON DELETE CASCADE,
+    run            INTEGER NOT NULL,
+    ran_at         TEXT NOT NULL,
+    grype_version  TEXT NOT NULL,
+    distro         TEXT NOT NULL,         -- exactly what was passed: debian:12
+    report_distro  TEXT NOT NULL,         -- what grype echoed; cross-checked
+    db_schema      TEXT,
+    db_built       TEXT,                  -- freshness of the DB that answered
+    config_sha256  TEXT NOT NULL,         -- sha256 of descriptor.configuration
+    sbom_path      TEXT,
+    sbom_sha256    TEXT,
+    report_path    TEXT,
+    report_sha256  TEXT,
+    matches        INTEGER NOT NULL,
+    PRIMARY KEY (audit_id, run)
+);
+
+CREATE TABLE IF NOT EXISTS vulnerability (
+    audit_id       TEXT NOT NULL,
+    run            INTEGER NOT NULL,
+    position       INTEGER NOT NULL,
+    vuln_id        TEXT NOT NULL,
+    severity       TEXT,
+    namespace      TEXT,
+    data_source    TEXT,
+    risk           REAL,
+    fix_state      TEXT,
+    fix_versions   TEXT,                  -- JSON array, query with json_each
+    package_name   TEXT,
+    package_version TEXT,
+    package_type   TEXT,
+    package_purl   TEXT,
+    match_types    TEXT,                  -- JSON array from matchDetails
+    FOREIGN KEY (audit_id, run) REFERENCES grype_run(audit_id, run) ON DELETE CASCADE,
+    PRIMARY KEY (audit_id, run, position)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vuln_id ON vulnerability (audit_id, vuln_id);
+CREATE INDEX IF NOT EXISTS idx_vuln_severity ON vulnerability (audit_id, severity);
+CREATE INDEX IF NOT EXISTS idx_vuln_package ON vulnerability (audit_id, package_name);
 """
 
 
@@ -178,6 +225,129 @@ def load(
     except sqlite3.IntegrityError as exc:
         raise DatabaseError(f"cannot store audit {audit_id}: {exc}") from exc
     return audit_id
+
+
+def record_grype_run(
+    conn: sqlite3.Connection,
+    audit_id: str,
+    *,
+    report: dict[str, Any],
+    distro: str,
+    report_distro: str,
+    grype_version: str,
+    db_schema: str | None,
+    db_built: str | None,
+    config_sha256: str,
+    sbom_path: str | None = None,
+    sbom_sha256: str | None = None,
+    report_path: str | None = None,
+    report_sha256: str | None = None,
+    ran_at: str | None = None,
+) -> int:
+    """Store one grype run and every match of its report; returns the run number.
+
+    The caller has already validated the report shape and cross-checked the
+    echoed distro; this function projects `matches[]` into rows and keeps the
+    numbers that make the run auditable (grype version, DB build date,
+    configuration fingerprint, artifact hashes).
+    """
+    matches = report["matches"]
+    create_schema(conn)
+    try:
+        with conn:  # one transaction: the run row and its matches or neither
+            previous = conn.execute(
+                "SELECT COALESCE(MAX(run), 0) FROM grype_run WHERE audit_id = ?",
+                (audit_id,),
+            ).fetchone()[0]
+            run = previous + 1
+            conn.execute(
+                """
+                INSERT INTO grype_run
+                    (audit_id, run, ran_at, grype_version, distro, report_distro,
+                     db_schema, db_built, config_sha256, sbom_path, sbom_sha256,
+                     report_path, report_sha256, matches)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    audit_id,
+                    run,
+                    ran_at or _now(),
+                    grype_version,
+                    distro,
+                    report_distro,
+                    db_schema,
+                    db_built,
+                    config_sha256,
+                    sbom_path,
+                    sbom_sha256,
+                    report_path,
+                    report_sha256,
+                    len(matches),
+                ),
+            )
+            for position, match in enumerate(matches):
+                conn.execute(
+                    """
+                    INSERT INTO vulnerability
+                        (audit_id, run, position, vuln_id, severity, namespace,
+                         data_source, risk, fix_state, fix_versions,
+                         package_name, package_version, package_type,
+                         package_purl, match_types)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    _match_row(audit_id, run, position, match),
+                )
+    except sqlite3.IntegrityError as exc:
+        raise DatabaseError(f"cannot store grype run for {audit_id}: {exc}") from exc
+    return run
+
+
+def _match_row(
+    audit_id: str, run: int, position: int, match: Any
+) -> tuple[Any, ...]:
+    """Flatten one `matches[]` entry of a grype report into a row."""
+    if not isinstance(match, dict):
+        raise DatabaseError(f"matches[{position}] is not an object")
+    vuln = match.get("vulnerability") or {}
+    artifact = match.get("artifact") or {}
+    # The two fields every grype match carries by construction; a report
+    # without them is not a report this loader pretends to understand.
+    if not vuln.get("id") or not artifact.get("name"):
+        raise DatabaseError(
+            f"matches[{position}] lacks vulnerability.id or artifact.name"
+        )
+    fix = vuln.get("fix") or {}
+    match_types = [
+        d.get("type")
+        for d in match.get("matchDetails") or []
+        if isinstance(d, dict) and d.get("type")
+    ]
+    return (
+        audit_id,
+        run,
+        position,
+        str(vuln["id"]),
+        vuln.get("severity"),
+        vuln.get("namespace"),
+        vuln.get("dataSource"),
+        _as_float(vuln.get("risk")),
+        fix.get("state"),
+        _dump([str(v) for v in fix.get("versions") or []]),
+        str(artifact["name"]),
+        artifact.get("version"),
+        artifact.get("type"),
+        artifact.get("purl"),
+        _dump(match_types),
+    )
+
+
+def _as_float(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _insert_audit(
