@@ -387,6 +387,39 @@ func TestVirtualBoxOUIAndDMIAgree(t *testing.T) {
 	assertConfidence(t, out, confHigh)
 }
 
+// A TUN/WireGuard interface has no 48-bit Ethernet address. That is an
+// answer, not a gap: turning it into `partial` would blame a normal host for
+// an interface that simply has no OUI to check (AGENTS.md rule 8).
+func TestInterfacesWithoutAMACAreNotAGap(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/cpuinfo":                     "processor\t: 0\nflags\t\t: fpu vmx\n",
+		"/sys/class/dmi/id/sys_vendor":      "Dell Inc.\n",
+		"/sys/class/dmi/id/product_name":    "PowerEdge R640\n",
+		"/sys/block/sda/dev":                "8:0\n",
+		"/sys/class/net/eth0/address":       "00:14:22:aa:bb:cc\n",
+		"/sys/class/net/tailscale0/address": "",
+		// A 20-byte InfiniBand-style address is not an Ethernet OUI either.
+		"/sys/class/net/ib0/address": "80:00:02:08:fe:80:00:00:00:00:00:00:00:00:00:00:00:00:00:20\n",
+	})
+	res := collect(t, dir, enginetest.Options{}, nil)
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), want ok: a MAC-less interface is not a gap", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	if out.Type != typeBaremetal {
+		t.Errorf("type = %q, want baremetal", out.Type)
+	}
+	for _, path := range []string{"class/net/tailscale0/address", "class/net/ib0/address"} {
+		s := findSource(t, out, srcSysfs, path)
+		if s.Outcome != outcomeRead || s.Value != nil {
+			t.Errorf("%s = %+v, want read with no value", path, s)
+		}
+		if s.Detail == nil {
+			t.Errorf("%s: the reason must be in detail", path)
+		}
+	}
+}
+
 // Every consulted source publishes an outcome from the closed vocabulary, and
 // the array is sorted by (source, path).
 func TestEverySourceHasAnOutcomeAndIsSorted(t *testing.T) {

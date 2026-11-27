@@ -644,17 +644,22 @@ func (r *run) readNIC(name string) {
 
 	oui, ok := parseOUI(string(b))
 	if !ok {
-		// Never publish the raw value: only an OUI is ever evidence
-		// (SPECS.md §6.13).
+		// A TUN/WireGuard/InfiniBand interface has no 48-bit Ethernet
+		// address. That is an answer — there is simply no OUI to check —
+		// and calling it a gap would turn a normal host into a partial
+		// audit (AGENTS.md rule 8). The raw value is never published: only
+		// an OUI is ever evidence (SPECS.md §6.13).
+		detail := "not a 48-bit Ethernet address: no OUI to check for a virtual prefix"
+		if strings.TrimSpace(string(b)) == "" {
+			detail = "no hardware address: no OUI to check for a virtual prefix"
+		}
 		src := source{
 			Source:  srcSysfs,
 			Path:    &path,
-			Outcome: outcomeUnparsable,
-			Detail:  strptr("not a 48-bit MAC address; the OUI check is incomplete for this interface"),
+			Outcome: outcomeRead,
+			Detail:  &detail,
 		}
 		r.sources = append(r.sources, src)
-		r.sysfsUnread = true
-		r.gaps = append(r.gaps, path+" is not a 48-bit MAC address")
 		return
 	}
 	r.addSource(srcSysfs, path, outcomeRead, &oui, nil)
