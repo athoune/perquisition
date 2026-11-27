@@ -484,6 +484,15 @@ func relPath(p string) string {
 // product returns the keywords.yaml entry for a product id.
 func (r *run) product(name string) *config.VpnProduct { return r.cfg.Product(name) }
 
+// sortPeers orders peers by endpoint, with a key-only peer first. The order is
+// the audit's, not the file's: data is sorted so two runs are byte-identical,
+// and file order is a detail of somebody's editor (SPECS.md §6.15).
+func sortPeers(peers []peer) {
+	sort.SliceStable(peers, func(i, j int) bool {
+		return deref(peers[i].Endpoint) < deref(peers[j].Endpoint)
+	})
+}
+
 func strp(s string) *string { return &s }
 
 func intp(i int) *int { return &i }

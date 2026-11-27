@@ -236,14 +236,27 @@ func (r *run) parseOpenVPNConfig(p *config.VpnProduct, file string, b []byte, al
 
 	// Runtime corroboration: a pid file proves a daemon is running, whatever
 	// the device says. The pid itself is volatile and is never read.
+	//
+	// A pid file in *any* configured directory is the fact; a later directory
+	// with none must not overwrite it, and an unexamined one (absent, or
+	// unreadable) must not be read as "no pid file".
 	for _, dir := range p.PidDirs {
-		if present, examined := r.pidFileIn(dir); examined {
-			inst.PIDFilePresent = boolp(present)
+		present, examined := r.pidFileIn(dir)
+		if !examined {
+			continue
+		}
+		if present {
+			inst.PIDFilePresent = boolp(true)
+			break
+		}
+		if inst.PIDFilePresent == nil {
+			inst.PIDFilePresent = boolp(false)
 		}
 	}
 
 	inst.Secrets = sortedUnique(inst.Secrets)
 	inst.Evidence = sortedUnique(inst.Evidence)
+	sortPeers(inst.Peers)
 	return inst, true
 }
 

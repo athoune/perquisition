@@ -186,6 +186,7 @@ func (r *run) parseWireGuardConfig(file string, b []byte, allow, redact map[stri
 
 	inst.Secrets = sortedUnique(inst.Secrets)
 	inst.Evidence = sortedUnique(inst.Evidence)
+	sortPeers(inst.Peers)
 	return inst, true
 }
 

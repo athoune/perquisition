@@ -187,6 +187,22 @@ func TestOpenVPNMissingServerConfIsNotAGap(t *testing.T) {
 	}
 }
 
+// TestOpenVPNPidFileInEitherDir: /run/openvpn and /run/openvpn-server are both
+// configured, and a pid file in either is the fact. A later empty directory
+// must not overwrite it.
+func TestOpenVPNPidFileInEitherDir(t *testing.T) {
+	_, d := collect(t, map[string]string{
+		"/etc/openvpn/server.conf": openvpnServer,
+		"/run/openvpn/server.pid":  "1234\n",
+		"/proc/net/dev":            procNetDev("tun0"),
+	}, enginetest.Options{})
+
+	inst := instanceNamed(t, openVPN(t, d), "server")
+	if inst.PIDFilePresent == nil || !*inst.PIDFilePresent {
+		t.Fatalf("pidfile_present = %v, want true from /run/openvpn", inst.PIDFilePresent)
+	}
+}
+
 // TestOpenVPNDeniedRuntimeDirIsAGap: an unreadable /run/openvpn is a
 // permission finding, and "no pid file" must not be inferred from it.
 func TestOpenVPNDeniedRuntimeDirIsAGap(t *testing.T) {

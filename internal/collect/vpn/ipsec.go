@@ -282,6 +282,7 @@ func (r *run) ipsecConn(file string, conn section, names map[string]bool) (insta
 	}
 
 	inst.Secrets = sortedUnique(inst.Secrets)
+	sortPeers(inst.Peers)
 	return inst, true
 }
 
