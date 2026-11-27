@@ -100,8 +100,15 @@ without touching a shared file — the property the skeleton exists to provide
 
 ## 3. Output contract
 
-Single JSON object on STDOUT. Human diagnostics only on STDERR (warnings by
-default, full trace with `--verbose`). Nothing else on STDOUT, ever.
+Single JSON object on STDOUT. Human diagnostics only on STDERR, and the
+progress stream is on by default: one line for `audit starting`, one per wave,
+one per collector start and one per finish, plus the exclusive sampler's
+measurement window. The default is deliberate — an audit that says nothing for
+a minute is indistinguishable from a hung one, and `--sample 1m` really does
+hold the whole run for a minute on purpose. `--verbose` adds the per-command
+trace: `exec start` is written *before* the call (so a `journalctl` that
+blocks says so while it blocks), and `exec done` carries the exit code
+resolved ahead of the line. Nothing else on STDOUT, ever.
 
 Exit codes: `0` = audit emitted (possibly partial), `1` = fatal (no JSON),
 `2` = usage error.
@@ -231,12 +238,23 @@ Sources, in order:
 1. `systemctl list-units --type=service --all --no-legend --no-pager --plain`
 2. `systemctl list-unit-files --type=service --no-legend --no-pager --plain`
 3. `systemctl --failed --no-legend --no-pager`
-4. `systemctl show <unit>` with properties: `ActiveState`, `SubState`,
+4. `systemctl show <unit>` with properties: `Id`, `ActiveState`, `SubState`,
    `NRestarts`, `UnitFileState`, `Type`, `RemainAfterExit`, `Result`,
    `ExecMainStatus`, `ExecMainCode`, `StatusText`, `ConditionResult`,
    `FragmentPath`, `NeedDaemonReload`; plus one `list-units` round over
    `.timer`/`.socket`/`.path`, because an inactive service with an active
    trigger is healthy (§13 finding 2).
+
+   One exec carries the whole batch (capped at 256 names) and systemd answers
+   with one flat stream, so `Id` is not decoration: it is the line that says
+   which unit each block belongs to. systemd has no `Name` property —
+   `systemctl show -p Name …` prints nothing and exits 0 (verified on systemd
+   259) — and asking for one made every block unattributable while the call
+   itself looked successful. For the same reason a name systemd refuses
+   (`getty@.service`, systemd/systemd#19305) must not cost the other names
+   their properties: non-instantiated templates are filtered out before the
+   call, and a refusal drops the offending name with a note instead of
+   returning nothing at all.
 5. Cause enrichment (best effort, may be denied without root):
    `journalctl -b -n 40 --no-pager -u <unit>`, else
    `systemctl status -n 40 <unit>`. `-b`: a tail that mixes two boots is not a
@@ -253,6 +271,20 @@ Sources, in order:
   NOT (`Type = oneshot` AND `RemainAfterExit ≠ true`) — completed oneshots are
   legitimately inactive;
 - `masked`, `static`, `indirect`, `alias`, `generated`, `transient` excluded;
+- a non-instantiated template (`getty@.service` — `@` with an empty instance) is
+  never a candidate: it has no runtime state of its own, and systemd refuses it
+  to `systemctl show` (systemd/systemd#19305). Its instances
+  (`getty@tty1.service`) are the units, and they are judged from `list-units`.
+  The template stays in the service list — it is installed — and its exclusion
+  is announced in a note rather than passed over in silence;
+- a run-once service declared `notify` or `idle` rather than `oneshot` *is*
+  reported: on the reference host `cloud-init-main.service` (notify) and
+  `dmesg.service` (idle) sit `enabled + inactive` after succeeding at boot
+  (`Result=success`, `ExecMainStatus=0`, `status=0/SUCCESS`). Kept as findings
+  on purpose: the finding carries those fields and the status tail, so the
+  success sits on the same line and takes seconds to dismiss, while excusing
+  `Result=success` would equally excuse a `Type=simple` that exits 0 instead of
+  working — the defect this rule exists to catch;
 - `ConditionResult = false` reported separately as "intentionally not started
   (condition unmet)", not as a failure;
 - a unit in `SubState=auto-restart` is a violation whatever its unit-file
@@ -377,7 +409,12 @@ Non-root: complete (selinuxfs is world-readable).
   `/sys/module` but absent from `/proc/modules` is built-in (explicitly
   reported as such).
 - `/sys/module/*/parameters/` → readable parameter values (bounded: skip
-  params whose value exceeds 4 KB).
+  params whose value exceeds 4 KB). A path that cannot be read is reported by
+  name (`module/parameter` below `/sys/module`, never an absolute host path),
+  and the error code follows the evidence: `permission_denied` only when every
+  failure was one, `incomplete_data` with the errno otherwise — "not readable
+  by this user" is a claim about the cause, and a mode-0200 parameter is
+  unreadable for root too.
 
 Non-root: complete.
 
@@ -441,10 +478,17 @@ MPL-2.0 obligations, network-capable code in the closure and an unpinned Go API
 ```jsonc
 { "manager": "dpkg", "name": "openssl", "version": "3.0.11-1~deb12u2",
   "arch": "amd64", "source": "openssl", "source_version": "3.0.11-1~deb12u2",
-  "status": "installed",            // dpkg: install ok installed · apk: present · rpm: installed
+  "status": "install ok installed", // dpkg keeps its own triple · apk: present · rpm: installed
   "epoch": null, "release": null,   // rpm fields, null elsewhere
   "db": "/var/lib/dpkg/status" }
 ```
+
+`version` may be null for an entry that exists: dpkg keeps stanzas for packages
+it never unpacked (`install ok not-installed`) and writes no `Version:` for
+them — 974 `Status:` fences, 974 records, 2 of them `version: null` on the
+reference host. Dropping those entries is what made the tally disagree with a
+database dpkg itself considers sound; `""` is never substituted, because an
+empty string reads like a value (§1.3).
 
 - No PURL, no CPE, no SPDX ID: building those needs the distro→vendor mapping
   table, which is the same knowledge base as EOL (§12). The probe reports
@@ -452,7 +496,8 @@ MPL-2.0 obligations, network-capable code in the closure and an unpinned Go API
 - Arrays sorted by `(manager, name, version)`. Counts are cross-checked against
   the manager's own tally when one exists (dpkg's `Status:` fence, apk's line
   count): a parser that silently drops half the file is a security lie, so a
-  mismatch is `partial` with a note.
+  mismatch is `partial` with a note. The tally counts stanzas, not versions: a
+  versionless stanza counts on both sides of the comparison.
 
 **Fidelity insurance** (`--collect-raw-pkgdb`, off by default): embed the raw DB
 contents so the local phase can re-parse them with syft and catch the bugs of

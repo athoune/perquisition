@@ -16,6 +16,14 @@ rather than code — the golden integration runs of `SPECS.md` §11 (real
 containers, root and unprivileged), the strace write-contract check, and the
 CI gates of §8.
 
+A first live pass has been run by hand (2026-11-27: one arm64 host, systemd
+259, root and unprivileged, envelope read against the host's own answers). It
+caught three defects no fixture could have — a `systemctl show` batch poisoned
+by one refused unit name, blocks delimited by a `Name=` line systemd never
+prints, and dpkg entries dropped for lacking a version — all three since
+fixed. §11's golden runs are what would turn a hand-checked pass into a gate;
+until then, "works on that host" is one sample, not evidence.
+
 | Collector | State | Notes |
 |---|---|---|
 | `init` | implemented | PID 1, init system, container signals; publishes shared facts |
@@ -28,9 +36,9 @@ CI gates of §8.
 | `openrc` | implemented | runlevels from `/etc/runlevels`, state from `rc-status`, `/run/openrc` file fallback for images |
 | `selinux` | implemented | selinuxfs enforce/policyvers, `/etc/selinux/config`, boot parameters, our own context; `disabled`/`not_booted`/`unknown` kept apart |
 | `sudo` | implemented | `NOPASSWD: ALL` + `!authenticate` from sudoers and includes, specific `NOPASSWD` commands in `nopasswd_commands[]`, aliases in `unresolved_aliases[]`, all anchored `file:line`; `sudo -n -l` fallback, `partial` by construction |
-| `packages` | implemented | dpkg, apk, pacman, rpm, gentoo into one normalized inventory, each parse cross-checked against the manager's own tally; container packages via the Docker HTTP API over its unix socket; `--collect-raw-pkgdb` opt-in |
-| `kernelmodules` | implemented | loaded modules from `/proc/modules`, built-in ones from the `/sys/module` difference, readable parameters under the 4 KB bound |
-| `systemd` | implemented | the should-run rule with the oneshot, crash-loop and active-trigger exceptions; `--failed` with causes; file fallback in `--root` |
+| `packages` | implemented | dpkg, apk, pacman, rpm, gentoo into one normalized inventory, each parse cross-checked against the manager's own tally (a dpkg stanza with no `Version:` is kept, `version: null`); container packages via the Docker HTTP API over its unix socket; `--collect-raw-pkgdb` opt-in |
+| `kernelmodules` | implemented | loaded modules from `/proc/modules`, built-in ones from the `/sys/module` difference, readable parameters under the 4 KB bound; an unreadable one is named, not just counted |
+| `systemd` | implemented | the should-run rule with the oneshot, crash-loop, active-trigger and template exceptions; `--failed` with causes; file fallback in `--root` |
 
 `make stubs` lists what is left. The binary already produces a complete,
 schema-valid envelope with every collector present, which is what makes parallel
@@ -55,8 +63,14 @@ ssh host '~/bin/perquisition --pretty' > audit-$(date +%F).json
 --sample DUR           window for sampled collectors (default 1m, 0 disables; `--sample 0` is the fast path)
 --timeout DUR          overall watchdog; unfinished collectors report a timeout
 --pretty               indent the JSON
---verbose              collector timings on STDERR
+--verbose              per-command trace on STDERR (progress is on by default)
 ```
+
+Progress — `audit starting`, one line per wave, per collector start and finish,
+and the sampler's measurement window — goes to STDERR by default, so a
+redirected run keeps its JSON while an operator still sees what the probe is
+waiting for. `--verbose` adds every helper command with its exit code and
+duration.
 
 The default window is one minute, so a default audit takes at least that long:
 the window is what buys `load`'s per-window CPU/steal percentages. Pass
