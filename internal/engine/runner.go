@@ -435,7 +435,7 @@ func (r *runner) envelope(started, finished time.Time, results map[string]*Resul
 		SchemaVersion: SchemaVersion,
 		Probe: Probe{
 			Name:         buildinfo.Name,
-			Version:      buildinfo.Version,
+			Version:      ProbeVersion(buildinfo.Version),
 			Commit:       buildinfo.Commit,
 			BuiltAt:      buildinfo.BuiltAt,
 			ConfigSHA256: config.SHA256(),

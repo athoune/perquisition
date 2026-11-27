@@ -65,7 +65,7 @@ func run(args []string) int {
 
 	if *showVersion {
 		fmt.Printf("%s %s (commit %s, built %s, schema %s)\n",
-			buildinfo.Name, buildinfo.Version, buildinfo.Commit, buildinfo.BuiltAt, engine.SchemaVersion)
+			buildinfo.Name, engine.ProbeVersion(buildinfo.Version), buildinfo.Commit, buildinfo.BuiltAt, engine.SchemaVersion)
 		return 0
 	}
 	if *listCollectors {
