@@ -1,5 +1,12 @@
 session-*.md
 
+# Local audits and their derived databases. The envelope is confidential by
+# SPECS.md §3 (hostnames, users, ports, package versions) and audit-*.json is
+# exactly what `ssh host ... > audit-$(date +%F).json` produces: never commit.
+/audit*.json
+/snapshot.json
+/snapshot.sqlite
+
 /bin/
 /dist/
 /coverage.out
