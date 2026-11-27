@@ -1,12 +1,19 @@
 # SPECS — perquisition
 
-Status: draft v0.4 (2026-11-25) — v1 scope is decided and **all thirteen
-collectors are implemented** (`init`, `distribution`, `load`, `ansible`,
-`apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
-`kernelmodules`, `systemd`): engine, contracts and collector code are
-feature-complete. What is missing before a release is validation, not code —
-the golden integration runs of §11, the strace write-contract check and the CI
-gates of §8.
+Status: draft v0.5 (2026-11-27) — v1 scope is decided and the thirteen
+collectors of that scope are implemented (`init`, `distribution`, `load`,
+`ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
+`packages`, `kernelmodules`, `systemd`): engine, contracts and collector code
+are feature-complete for them. A fourteenth collector, `machine` (§6.13), was
+added to the spec on 2026-11-27 and is **not implemented yet** — it belongs to
+a `collect/machine` branch (AGENTS.md). What is missing before a release is
+validation, not code — the golden integration runs of §11, the strace
+write-contract check and the CI gates of §8.
+Changes from v0.4: collector `machine` (§6.13) — bare-metal vs VM, hypervisor
+and platform, with a per-source fallback ladder in which every source that
+could not answer publishes an explicit outcome; no CPUID assembly stub in the
+first cut (documented as a candidate), and hoster/ASN identification
+deliberately deferred (§12, §13).
 Changes from v0.3: the envelope is decided (structured `error`, `notes[]`,
 `audit.id`/`machine_id`/`boot_id`/`requested[]`, `cap_eff`), the os-release
 parser is in-tree rather than a module, and the parallel-work contract is
@@ -195,7 +202,8 @@ optional watchdog).
   This is an **offline, config-level** audit and must say so rather than
   degrade silently: an image tree carries no `/proc` and no `/sys`, so every
   runtime collector (systemd runtime state, network, load, kernelmodules,
-  selinux runtime, apparmor runtime, docker socket) reports `skipped` with
+  selinux runtime, apparmor runtime, docker socket, `machine`'s `/sys` and
+  `/proc` reads) reports `skipped` with
   `error: "offline mode: runtime data unavailable"`, exec-based fallbacks are
   disabled (no foreign binary is ever executed against a mounted image), and
   config-level collectors (distribution, packages, sudo, ansible, systemd
@@ -587,7 +595,125 @@ Output: `signals[]` (type, path, evidence), `confidence: high|medium|low|none`,
 
 Non-root: `partial` (root-owned trees invisible).
 
-### 6.13 Environment extras
+### 6.13 Machine type (`machine`)
+
+**Goal** (per user): is this box bare metal or a VM, and which hypervisor or
+platform runs it — on a machine whose state is **unknown ahead of time**.
+Read-only, and it must not disturb the host (§1.2): `/sys` and `/proc` reads
+only, no write, no sleep, no sampling window, no outbound connection (§8).
+A source that could not answer is never passed over in silence (§1.3): every
+consulted artifact publishes its outcome.
+
+**Sources and fallback ladder.** Files first (§1.1). Every source consulted
+lands in `sources[]` with a closed outcome vocabulary — `read`, `absent`,
+`denied`, `unparsable`, `not_attempted`, `failed` — plus `value` when it
+answered and `detail` when it did not:
+
+1. **DMI**, `/sys/class/dmi/id/{sys_vendor,product_name,product_version,board_vendor,
+   bios_vendor,chassis_vendor,product_serial,product_uuid}` — string → verdict
+   tables in a new `machine:` block of `keywords.yaml`. VM markers: `QEMU`,
+   `VMware, Inc.`, Xen/`HVM domU`, Microsoft Corporation + Virtual Machine,
+   `innotek`/VirtualBox, `BHYVE`, Parallels. Platform stamps: `Amazon EC2`,
+   `Google Compute Engine`, `OpenStack`/`Nova`, Azure. Hardware vendors
+   (`Dell`, `Hewlett-Packard`, `Lenovo`, `Supermicro`, …) ⇒ physical machine.
+   Every raw value lands in `dmi` whatever it maps to: an unmapped `OVH` is
+   published as evidence, not silently dropped. `product_serial`/
+   `product_uuid` are mode 0400 → `null` + note without root (§6.6
+   precedent), status unaffected.
+2. **Structured kernel evidence**, pure Go: the `hypervisor` flag in
+   `/proc/cpuinfo` (`flags` on x86, `Features` on ARM — architecture-dependent
+   keys, §6.4), `/sys/hypervisor/type` (Xen), `/sys/firmware/qemu_fw_cfg/`
+   (QEMU), `/sys/block/{vda,xvda,…}` + `/sys/bus/virtio/devices` (virtio ⇒
+   VM), and the OUI of NIC MACs in `/sys/class/net/*/address` (`52:54:00`
+   QEMU, `00:16:3e` Xen, `00:0c:29` VMware, `00:15:5d` Hyper-V, `08:00:27`
+   VirtualBox — prefix table in `keywords.yaml`; only the OUI is published,
+   never the full MAC).
+3. **Exec fallback** (§1.1): `systemd-detect-virt` — capability-checked,
+   runner timeout, one word on stdout; exit 1 is *an answer* ("no
+   virtualization"), not a failure. Consulted when tiers 1–2 are
+   inconclusive, and specifically to separate KVM from plain QEMU emulation,
+   which the file sources cannot (see the candidate below). A container word
+   (`docker`, `lxc`, …) is recorded in `sources[]` and never mapped into
+   `hypervisor`: the container verdict is `audit.container` (§5), and the
+   machine underneath is tier 1's business.
+4. **Last resort, back to pure Go (simple)**: when tier 3 is unavailable —
+   the normal state of an unknown machine — the verdict is synthesized from
+   whatever tiers 1–2 did gather: the `hypervisor` flag alone gives
+   `type: vm`, `hypervisor: unknown`, `confidence: low`; nothing gathered
+   gives `type: unknown`, `confidence: none`, and `sources[]` explains exactly
+   which artifact was missing or unreadable. Silence is never an answer.
+
+**Verdict rules** (corroboration, §6.12 discipline):
+
+- `baremetal` is a **positive** claim: hardware-vendor DMI **and** the
+  `hypervisor` flag absent **and** no VM-shaped sysfs signal. The flag absent
+  alone is not enough — absence of virtualization signals reads `unknown`,
+  never `baremetal`.
+- A VM marker (tier 1 or 2) or the `hypervisor` flag ⇒ `type: vm`. One source
+  alone: `confidence: medium`; two independent sources or the exec tier
+  (which reads the CPUID hypervisor leaf properly): `high`.
+- Sources that disagree — hardware-vendor DMI *with* the `hypervisor` flag —
+  ⇒ `type: unknown` plus a note carrying both values. The conflict is the
+  finding; averaging it away would pick one of the two lies (§1.3).
+- `hypervisor` stays `unknown` rather than guessed when no tier names it, and
+  is `null` only when `type: baremetal`.
+
+**Candidate, deliberately not in this lot — CPUID brand leaf.** Reading CPUID
+leaf `0x40000000` needs a ~30-line in-tree amd64 assembly stub (no dependency,
+no cgo; CPUID is a read-only instruction): it would return `KVMKVMKVM`,
+`XenVMMXenVMM`, `VMwareVMware`, `Microsoft Hv`, `VBoxVBoxVBox`,
+`bhyve bhyve` — the one spoof-resistant source, and the one that separates KVM
+from QEMU emulation without exec. Arm64 has no userspace equivalent, so the
+stub would not make the ladder arch-independent anyway. **The first cut ships
+without it**: tiers 1–3 answer, and the gap it leaves (`kvm` vs `qemu` when
+`systemd-detect-virt` is absent) is reported as `hypervisor: unknown` + note,
+never filled in with a guess.
+
+**Rejected explicitly: the cloud metadata service** (`169.254.169.254`). It
+would name AWS/GCE/Azure authoritatively, and it is precisely the outbound
+connection §8 forbids — as well as the textbook SSRF target. Written down here
+so nobody later "improves" this collector with it.
+
+**Data**:
+
+```jsonc
+{
+  "type": "baremetal | vm | unknown",   // the machine below us; containers stay audit.container (§5)
+  "hypervisor": "kvm | qemu | xen | vmware | microsoft | oracle | bhyve | parallels | unknown", // null if baremetal
+  "platform": "amazon-ec2 | google-compute-engine | microsoft-azure | openstack | null",
+  "confidence": "high | medium | low | none",
+  "sources": [ { "source": "dmi|proc|sysfs|exec",
+                 "path": "class/dmi/id/sys_vendor",   // root-relative (§6.8), null for exec
+                 "outcome": "read | absent | denied | unparsable | not_attempted | failed",
+                 "value": "QEMU", "detail": null } ],
+  "dmi": { "sys_vendor": "…", "product_name": "…", "product_version": null,
+           "board_vendor": "…", "bios_vendor": "…", "chassis_vendor": "…",
+           "product_serial": null, "product_uuid": null }
+}
+```
+
+`sources[]` is sorted by `(source, path)` (§1.6) and records negative evidence
+too — an absent `hypervisor` flag is `outcome: read` with a value saying so,
+because that absence is what makes a `baremetal` verdict arguable at all.
+
+- **Status**: `ok` when every consulted source has an outcome and no expected
+  one failed; `partial` (`incomplete_data`) when a source that should have
+  answered did not — a live host without a readable `/proc/cpuinfo` leaves
+  nothing to evaluate the flag against, and that is our gap to report.
+  `unknown` with all sources `read`/`absent` is still an answer, not a
+  failure. `skipped` only in offline mode.
+- **Budgets**: each DMI file ≤ 4 KB, `/proc/cpuinfo` ≤ 1 MiB with truncation
+  reported as a note; no directory walk, no sleep: ~15 reads and at most one
+  exec, nothing that perturbs the host.
+- **Non-root**: complete except the 0400 DMI serials (`null` + note).
+- **Offline (`--root`)**: every source is `/sys` or `/proc` → `skipped` with
+  `offline_mode` (`Meta.RuntimeOnly: true`, engine-enforced, §4).
+- **Meta**: `Priority` 10 (cheap identity), not exclusive, not prerequisite.
+- **Costs**: no new error code, no engine change, no dependency; the DMI/OUI
+  tables are the `machine:` block of `keywords.yaml` — the "add a tunable your
+  collector needs" case of AGENTS.md.
+
+### 6.14 Environment extras
 
 Folded into the `audit` envelope, not separate collectors: hostname, kernel
 release, arch (`syscall.Utsname`, no exec), uid/euid/groups, container hints
@@ -603,6 +729,7 @@ release, arch (`syscall.Utsname`, no exec), uid/euid/groups, container hints
 | openrc | no | complete (`rc-status` runs unprivileged) |
 | apparmor | no | complete (profile list may be `null` + note) |
 | selinux | no | complete |
+| machine | no | complete (root-only DMI serials `null` + note) |
 | network | no* | ports complete, foreign pid mapping missing (`partial`) |
 | packages (host) | no | complete (package DBs world-readable) |
 | packages (containers) | root or docker group | `skipped` without socket access |
@@ -754,6 +881,14 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   three containers: BDB, NDB, sqlite3 — small binary fixtures, checked in).
   Collectors read through the injected root (§4), so most collection paths are
   testable from fixture trees (`testdata/roots/<case>/`) without a container.
+- **Machine type** (§6.13): fixture trees covering a KVM guest (QEMU DMI +
+  `hypervisor` flag + virtio), an EC2 instance (Amazon EC2 DMI + flag), a
+  physical host (hardware-vendor DMI, no flag), a hardened host without
+  `/sys/class/dmi` (flag-only verdict, `confidence: low`, exec tier
+  unavailable), and the disagreement case (hardware-vendor DMI *with* the
+  `hypervisor` flag → `unknown` + note, never `baremetal`). Assert that every
+  `sources[]` entry carries an outcome, that an unreadable `/proc/cpuinfo` in
+  live mode is `partial`, and that no fixture can produce a silent gap.
 - **Package inventory**: per fixture, assert the exact package/version set
   against a golden list, and assert the count cross-check of §6.10 catches a
   truncated file (feed a truncated dpkg `status`, expect `partial` not `ok`).
@@ -807,6 +942,14 @@ From this spec's discussion:
   `/opt` services
 - osquery integration, sift-based search, external recon (TLS, favicon —
   `TODO.md` §Outside): backlog, not probe material
+- machine platform corroboration: cloud-init's own record
+  (`/run/cloud-init/instance-data.json`, `cloud_name`/`ds`) names the
+  provisioning source with no network — candidate evidence for §6.13's
+  `platform`
+- hoster identification: origin ASN of the public address (DNS/whois) —
+  network-bound by nature, so it belongs to the local phase under the same
+  argument as the EOL base below; the probe gains no outbound connection for
+  it (§8)
 
 ### `initrd` (v2) — design kept, deferred
 
@@ -958,6 +1101,27 @@ Phase 2 is built on (the four former open questions 5–8):
   only). Consequence the engine had to absorb: an exclusive sampler's window
   is added to its per-collector deadline, otherwise the 15 s budget would
   report `load` as timed out on every default run.
+
+### Decided (2026-11-27)
+
+- **Collector `machine` is added to the spec (§6.13), not yet to the build.**
+  It answers bare-metal vs VM, the hypervisor and the platform stamp, on a
+  machine whose state is unknown ahead of time. Implementation belongs to a
+  `collect/machine` branch (AGENTS.md); until it lands, the status line at the
+  top of this file is the source of truth about what ships.
+- **No CPUID assembly stub in the first cut.** The brand leaf `0x40000000` is
+  documented as a candidate in §6.13; the first implementation runs on DMI +
+  `/proc/cpuinfo` + sysfs, with `systemd-detect-virt` as the exec fallback and
+  a pure-Go verdict synthesized from whatever the file tiers gathered as the
+  last resort. The gap this leaves (`kvm` vs plain `qemu` when that binary is
+  absent) is published as `hypervisor: unknown` + note.
+- **No silent gaps in this collector.** Every consulted source publishes an
+  outcome in `sources[]` (`read|absent|denied|unparsable|not_attempted|failed`);
+  a value that could not be retrieved is `null` plus its reason, never an
+  omitted field (§1.3).
+- **Hoster/ASN identification is out of scope** (§12): it needs DNS/whois, the
+  probe opens no outbound connection (§8), and the answer belongs to the local
+  phase anyway.
 
 ### Still open
 
