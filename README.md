@@ -4,9 +4,11 @@ Audits a legacy Linux server ("kitten", not "cattle") over SSH: one static Go
 binary, pushed, executed, and one JSON audit printed on STDOUT. No agent, no
 installation, no prerequisites on the target.
 
-Phase 1 is **collection only — facts, not standards**. Local analysis (Python +
-SQLite) and the MCP server are later phases. The full design lives in
-[`SPECS.md`](SPECS.md); dependency policy in [`DEPENDENCIES.md`](DEPENDENCIES.md).
+Phase 1 is **collection only — facts, not standards**. Local analysis and the
+MCP server are separate projects: this repository publishes what they consume,
+namely the audit envelope and its schema in [`schema/`](schema/). The full design
+lives in [`SPECS.md`](SPECS.md); dependency policy in
+[`DEPENDENCIES.md`](DEPENDENCIES.md).
 
 ## Status
 
@@ -97,7 +99,9 @@ make ci             # all of the above, in the order the workflow runs them
 ```
 
 `.github/workflows/ci.yml` is the same gates, three jobs: static analysis,
-supply chain (`go mod verify`, vendor sync), build and test. Actions are
+supply chain (`go mod verify`, vendor sync), build and test. The published
+schema is checked by `make check-schema`, which fails when the probe's output
+and `schema/envelope.schema.json` stop agreeing. Actions are
 pinned by commit SHA and the linters by version, so a new release of either
 cannot turn a green tree red overnight.
 
