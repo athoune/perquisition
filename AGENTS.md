@@ -209,9 +209,10 @@ are shared contracts, and everyone pays for them.
 | `kernelmodules` | implemented — the reference for a two-source diff (`/proc` versus `/sys`) where the difference *is* the fact, and for never blaming the host for a budget we imposed |
 | `systemd` | implemented — the reference for a rule with exceptions (oneshot, crash loop, active trigger) where the facts that would excuse a unit are read *before* it is judged |
 | `machine` | implemented — the reference for a per-source fallback ladder (DMI → `/proc`/`/sys` → exec) where every consulted artifact publishes an outcome, and for publishing a conflict between sources as the finding instead of averaging it |
+| `vpn` | implemented — the reference for publishing configuration through an **allowlist** (`secrets[]` names the material an instance carries, never its bytes), for a config-level collector that still answers inside an image (states become `unknown`, not `skipped`), and for four detection ladders sharing one parser |
 
-All thirteen v1 collectors are implemented, plus `machine` (§6.13); nothing
-is a stub. `Meta.Stub` stays in the contract for future work: it is how a
-registered-but-unwritten collector keeps the envelope complete, and
+All thirteen v1 collectors are implemented, plus `machine` (§6.13) and `vpn`
+(§6.15); nothing is a stub. `Meta.Stub` stays in the contract for future work:
+it is how a registered-but-unwritten collector keeps the envelope complete, and
 `make stubs` prints whichever remain. New collector work still follows the
 one-agent-one-package rule above.
