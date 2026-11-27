@@ -192,6 +192,22 @@ type VpnProduct struct {
 	// PidDirs are the runtime directories whose *.pid file proves a daemon
 	// started, and whose absence of a pid file proves nothing at all.
 	PidDirs []string `yaml:"pid_dirs"`
+	// SkipDirs are pruned from the walk, subtree included: IPsec keeps its
+	// private keys in /etc/ipsec.d/private, which is never listed.
+	SkipDirs []string `yaml:"skip_dirs"`
+	// SecretsFile is a file whose existence is a fact and whose content is
+	// never read (/etc/ipsec.secrets).
+	SecretsFile string `yaml:"secrets_file"`
+	// StateFile is a daemon file whose existence is the fact and whose content
+	// is never read: /var/lib/tailscale/tailscaled.state holds the node's
+	// private key.
+	StateFile string `yaml:"state_file"`
+	// Interface is the device a product creates by convention (tailscale0).
+	Interface string `yaml:"interface"`
+	// Binaries prove a product is installed even with no configuration. They
+	// are stat'ed inside the audited root, never resolved against the
+	// auditor's PATH.
+	Binaries []string `yaml:"binaries"`
 	// Module is the /sys/module entry that proves the kernel side is present
 	// even with no configuration at all.
 	Module string `yaml:"module"`
@@ -359,8 +375,9 @@ func (v *Vpn) validate() error {
 			return fmt.Errorf("config: vpn.products[%d] repeats %q", i, p.Name)
 		}
 		names[p.Name] = true
-		if len(p.ConfigDirs) == 0 && len(p.ConfigPaths) == 0 && p.Module == "" {
-			return fmt.Errorf("config: vpn.products[%d] (%s) has no config_dirs, config_paths or module: it could never be detected", i, p.Name)
+		if len(p.ConfigDirs) == 0 && len(p.ConfigPaths) == 0 && p.Module == "" &&
+			p.SecretsFile == "" && p.StateFile == "" && len(p.Binaries) == 0 {
+			return fmt.Errorf("config: vpn.products[%d] (%s) has no artefact to detect it by", i, p.Name)
 		}
 	}
 	return nil

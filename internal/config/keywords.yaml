@@ -258,6 +258,7 @@ vpn:
     - client-config-dir
     - config
     - include
+    - conn
     - left
     - right
     - leftsubnet
@@ -295,3 +296,28 @@ vpn:
         - /etc/openvpn/client.conf
       config_dirs: [/etc/openvpn]    # walk depth 2 reaches server/ and client/
       pid_dirs: [/run/openvpn, /run/openvpn-server]
+    - name: ipsec
+      config_paths:
+        - /etc/ipsec.conf
+        - /etc/strongswan.conf
+      config_dirs:
+        - /etc/ipsec.d
+        - /etc/strongswan.d
+      # Never listed: the private keys of every SAd. Presence of the directory
+      # is not a fact the audit needs.
+      skip_dirs: [/etc/ipsec.d/private]
+      # Presence and mode only, never read: PSKs and RSA keys live here.
+      secrets_file: /etc/ipsec.secrets
+    - name: tailscale
+      config_paths:
+        - /etc/default/tailscaled
+        - /etc/sysconfig/tailscaled
+      # Stat'ed inside the audited root: execx.LookPathIn would walk the
+      # *auditor's* PATH and report their tailscaled on someone else's image.
+      binaries:
+        - /usr/sbin/tailscaled
+        - /usr/bin/tailscale
+        - /usr/local/bin/tailscaled
+      # Presence and mode only: this file holds the node's private key.
+      state_file: /var/lib/tailscale/tailscaled.state
+      interface: tailscale0

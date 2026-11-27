@@ -828,8 +828,10 @@ administratively up.
   include rule). `/etc/ipsec.secrets` is **presence and mode only, never read**;
   `/etc/ipsec.d/private/` is never listed.
 - `conn` sections: `left`, `right`, `leftsubnet`, `rightsubnet`, `auto`,
-  `type`; `implementation` from `/etc/strongswan.conf` and `/etc/strongswan.d/`,
-  else Libreswan markers.
+  `type`. `implementation` is `strongswan` only when strongSwan's own files
+  exist (`/etc/strongswan.conf`, `/etc/strongswan.d/`); both daemons read the
+  same `/etc/ipsec.conf`, so "not strongSwan" is **not** "Libreswan" and the
+  field stays null rather than guessing (§1.7).
 - role: `server` on `%any`/`0.0.0.0` with `auto=add`, `client` on `auto=start`
   with an explicit remote, `peer` on `auto=start` between two explicit subnets;
   `role_evidence` carries the directive. `%any` is published literally in

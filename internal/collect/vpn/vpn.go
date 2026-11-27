@@ -138,10 +138,13 @@ type instance struct {
 	// PIDFilePresent is the daemon's own runtime statement, when the product
 	// uses one and the directory was readable. null means "not examined";
 	// false never means "unreadable" (see the OpenVPN ladder).
-	PIDFilePresent *bool  `json:"pidfile_present"`
-	PeerCount      *int   `json:"peer_count"`
-	PeersTruncated bool   `json:"peers_truncated"`
-	Peers          []peer `json:"peers"`
+	PIDFilePresent *bool `json:"pidfile_present"`
+	// LoginServer is the control-plane URL a managed product was configured
+	// with; null means the vendor's own, or that the files do not say.
+	LoginServer    *string `json:"login_server"`
+	PeerCount      *int    `json:"peer_count"`
+	PeersTruncated bool    `json:"peers_truncated"`
+	Peers          []peer  `json:"peers"`
 }
 
 // listen is the socket the configuration asks the product to open, so that
@@ -214,6 +217,8 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	r.loadDevices()
 	r.collectWireGuard()
 	r.collectOpenVPN()
+	r.collectIPsec()
+	r.collectTailscale()
 
 	// An image has no kernel: the configuration answered, the state cannot. The
 	// note says which of the two happened, so "unknown" is never read as "down"
@@ -455,6 +460,19 @@ func (r *run) readConfig(path string) ([]byte, bool) {
 	}
 	r.addSource(srcConfig, relPath(path), outcomeRead, nil, nil)
 	return b, true
+}
+
+// readOptionalConfig reads a configuration file that is expected to be absent
+// on most hosts (an OpenVPN server.conf, a tailscaled flags file). A missing
+// file is recorded as `absent` and is not a gap; only a file that exists and
+// cannot be read is one. readConfig keeps the other half of the rule, for files
+// discovered by a listing, where a disappearance really is a gap.
+func (r *run) readOptionalConfig(path string) ([]byte, bool) {
+	if _, err := r.ctx.Root.Stat(path); err != nil {
+		r.addSource(srcConfig, relPath(path), outcomeOf(err), nil, nil)
+		return nil, false
+	}
+	return r.readConfig(path)
 }
 
 // relPath makes a path root-relative for publication (§6.8): data must not
