@@ -1,11 +1,12 @@
 session-*.md
 
-# Local audits and their derived outputs. The envelope is confidential by
-# SPECS.md §3 (hostnames, users, ports, package versions), so everything
-# below is either a run redirected into the tree (`ssh host ... >
-# audit-$(date +%F).json`, its STDERR in run.log or audit-*.log) or derived
-# from one: the loaded database, the grype directory (SBOM + report — same
-# package versions, same confidentiality), the snapshots. Never commit.
+# Local audits and anything derived from one. The envelope is confidential by
+# SPECS.md §3 (hostnames, users, ports, package versions), so none of this may
+# ever be committed — whether or not this repository produced it. An audit is
+# normally saved here from an SSH run (`ssh host ... > audit-$(date +%F).json`,
+# its STDERR in run.log or audit-*.log); the SQLite, the grype directory and the
+# snapshots are what the consumer projects leave beside it while working in this
+# tree. The reason for these rules is confidentiality, not capability.
 /audit*.json
 /audit-*.log
 /run.log
