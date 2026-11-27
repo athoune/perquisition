@@ -5,10 +5,9 @@ collectors of that scope are implemented (`init`, `distribution`, `load`,
 `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
 `packages`, `kernelmodules`, `systemd`): engine, contracts and collector code
 are feature-complete for them. A fourteenth collector, `machine` (§6.13), was
-added to the spec on 2026-11-27 and is **not implemented yet** — it belongs to
-a `collect/machine` branch (AGENTS.md). What is missing before a release is
-validation, not code — the golden integration runs of §11, the strace
-write-contract check and the CI gates of §8.
+added to the spec on 2026-11-27 and is implemented. What is missing before a
+release is validation, not code — the golden integration runs of §11, the
+strace write-contract check and the CI gates of §8.
 Changes from v0.4: collector `machine` (§6.13) — bare-metal vs VM, hypervisor
 and platform, with a per-source fallback ladder in which every source that
 could not answer publishes an explicit outcome; no CPUID assembly stub in the
@@ -1104,11 +1103,10 @@ Phase 2 is built on (the four former open questions 5–8):
 
 ### Decided (2026-11-27)
 
-- **Collector `machine` is added to the spec (§6.13), not yet to the build.**
-  It answers bare-metal vs VM, the hypervisor and the platform stamp, on a
-  machine whose state is unknown ahead of time. Implementation belongs to a
-  `collect/machine` branch (AGENTS.md); until it lands, the status line at the
-  top of this file is the source of truth about what ships.
+- **Collector `machine` is added to the spec (§6.13) and implemented.** It
+  answers bare-metal vs VM, the hypervisor and the platform stamp, on a
+  machine whose state is unknown ahead of time. The status line at the top of
+  this file is the source of truth about what ships.
 - **No CPUID assembly stub in the first cut.** The brand leaf `0x40000000` is
   documented as a candidate in §6.13; the first implementation runs on DMI +
   `/proc/cpuinfo` + sysfs, with `systemd-detect-virt` as the exec fallback and

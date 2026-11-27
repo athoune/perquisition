@@ -10,11 +10,11 @@ SQLite) and the MCP server are later phases. The full design lives in
 
 ## Status
 
-Phase 1 is **feature-complete**: the engine, the contracts and all thirteen
-collectors are implemented. What is missing before a release is validation
-rather than code — the golden integration runs of `SPECS.md` §11 (real
-containers, root and unprivileged), the strace write-contract check, and the
-CI gates of §8.
+Phase 1 is **feature-complete**: the engine, the contracts and all thirteen v1
+collectors are implemented, plus the `machine` collector (`SPECS.md` §6.13).
+What is missing before a release is validation rather than code — the golden
+integration runs of `SPECS.md` §11 (real containers, root and unprivileged),
+the strace write-contract check, and the CI gates of §8.
 
 A first live pass has been run by hand (2026-11-27: one arm64 host, systemd
 259, root and unprivileged, envelope read against the host's own answers). It
@@ -38,6 +38,7 @@ until then, "works on that host" is one sample, not evidence.
 | `sudo` | implemented | `NOPASSWD: ALL` + `!authenticate` from sudoers and includes, specific `NOPASSWD` commands in `nopasswd_commands[]`, aliases in `unresolved_aliases[]`, all anchored `file:line`; `sudo -n -l` fallback, `partial` by construction |
 | `packages` | implemented | dpkg, apk, pacman, rpm, gentoo into one normalized inventory, each parse cross-checked against the manager's own tally (a dpkg stanza with no `Version:` is kept, `version: null`); container packages via the Docker HTTP API over its unix socket; `--collect-raw-pkgdb` opt-in |
 | `kernelmodules` | implemented | loaded modules from `/proc/modules`, built-in ones from the `/sys/module` difference, readable parameters under the 4 KB bound; an unreadable one is named, not just counted |
+| `machine` | implemented | bare metal vs VM, hypervisor and platform from DMI, `/proc/cpuinfo`, sysfs and a fallback `systemd-detect-virt`; every consulted source publishes an outcome (`read\|absent\|denied\|unparsable\|not_attempted\|failed`), and a hardware-vendor DMI with virtualization evidence is published as a conflict, not averaged away |
 | `systemd` | implemented | the should-run rule with the oneshot, crash-loop, active-trigger and template exceptions; `--failed` with causes; file fallback in `--root` |
 
 `make stubs` lists what is left. The binary already produces a complete,
