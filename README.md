@@ -11,8 +11,9 @@ SQLite) and the MCP server are later phases. The full design lives in
 ## Status
 
 Phase 1 is **feature-complete**: the engine, the contracts and all thirteen v1
-collectors are implemented, plus the `machine` collector (`SPECS.md` §6.13).
-What is missing before a release is validation rather than code — the golden
+collectors are implemented, plus the `machine` (`SPECS.md` §6.13) and `vpn`
+(§6.15) collectors — fifteen in all, none a stub. What is missing before a
+release is validation rather than code — the golden
 integration runs of `SPECS.md` §11 (real containers, root and unprivileged),
 the strace write-contract check, and the CI gates of §8.
 
@@ -40,6 +41,7 @@ until then, "works on that host" is one sample, not evidence.
 | `kernelmodules` | implemented | loaded modules from `/proc/modules`, built-in ones from the `/sys/module` difference, readable parameters under the 4 KB bound; an unreadable one is named, not just counted |
 | `machine` | implemented | bare metal vs VM, hypervisor and platform from DMI, `/proc/cpuinfo`, sysfs and a fallback `systemd-detect-virt`; every consulted source publishes an outcome (`read\|absent\|denied\|unparsable\|not_attempted\|failed`), and a hardware-vendor DMI with virtualization evidence is published as a conflict, not averaged away |
 | `systemd` | implemented | the should-run rule with the oneshot, crash-loop, active-trigger and template exceptions; `--failed` with causes; file fallback in `--root` |
+| `vpn` | implemented | WireGuard, OpenVPN, IPsec and Tailscale from config files plus `/proc/net/dev` and `IFF_UP` — no exec in the first cut, so it answers without root and inside an image; `sources[]` carries every artefact consulted (`read\|absent\|denied\|unparsable\|not_attempted\|failed`); directives are published from an allowlist, so `secrets[]` names the material an instance carries and never its bytes; CNI overlays are out of scope by an explicit trust-boundary argument |
 
 `make stubs` lists what is left. The binary already produces a complete,
 schema-valid envelope with every collector present, which is what makes parallel
@@ -102,9 +104,12 @@ cannot turn a green tree red overnight.
 Requirements: Go ≥ 1.25 (`os.Root`), no cgo, no network at build time
 (`vendor/` is committed, builds use `-mod=vendor`).
 
-Measured stripped size with every collector linked: **11.0 MB**
-(`linux/amd64`, same on arm64), **7.5 MB** with `-tags norpm`, 9.8 MB on
-`linux/riscv64` (builds, untested). The binary is not where `go-rpmdb` costs:
+Measured stripped size with every collector linked: **12.0 MB**
+(`linux/amd64`), 11.4 MB on `linux/arm64`, **8.2 MB** with `-tags norpm`,
+9.8 MB on `linux/riscv64` (builds, untested). The `vpn` collector added
+**136 KiB** to `linux/amd64` (11,948,192 → 12,087,456 bytes against `c33384c`),
+which is what four ladders and one shared parser cost when nothing is
+exec'd. The binary is not where `go-rpmdb` costs:
 `vendor/` is 137 MB of source, 70 MB of it `modernc.org/libc` shims, and
 `-tags norpm` does not shrink that. See `DEPENDENCIES.md` §2.1.
 

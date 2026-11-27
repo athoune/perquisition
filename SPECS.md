@@ -4,10 +4,9 @@ Status: draft v0.6 (2026-11-27) — v1 scope is decided and the thirteen
 collectors of that scope are implemented (`init`, `distribution`, `load`,
 `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
 `packages`, `kernelmodules`, `systemd`): engine, contracts and collector code
-are feature-complete for them. A fourteenth collector, `machine` (§6.13), was
-added to the spec on 2026-11-27 and is implemented, and a fifteenth, `vpn`
-(§6.15), is specified here. What is missing before a release is validation, not
-code — the golden integration runs of §11, the strace write-contract check and
+are feature-complete for them. A fourteenth collector, `machine` (§6.13), and a
+fifteenth, `vpn` (§6.15), were added to the spec on 2026-11-27 and are both
+implemented. What is missing before a release is validation, not code — the golden integration runs of §11, the strace write-contract check and
 the CI gates of §8.
 Changes from v0.5: collector `vpn` (§6.15) — which VPN technologies are
 configured on a host and which are up, with their exposure and authentication
@@ -15,7 +14,11 @@ mode. Four products (WireGuard, OpenVPN, IPsec, Tailscale), no exec in the
 first cut, an allowlisted publication of configuration directives so that no
 private key can leak into an archived audit, and CNI plugins excluded by an
 explicit trust-boundary argument rather than by omission (§12 keeps a
-`cluster` candidate so the facts are not thrown away).
+`cluster` candidate so the facts are not thrown away). Implemented and tested
+the same day: four ladders and one shared parser for 136 KiB of `linux/amd64`
+binary, and a first live pass on an arm64 host where the only finding was a
+`partial`/`permission_denied` — a tailnet node whose enrolment could not be
+read without root, reported as unknown rather than as "not enrolled".
 Changes from v0.4: collector `machine` (§6.13) — bare-metal vs VM, hypervisor
 and platform, with a per-source fallback ladder in which every source that
 could not answer publishes an explicit outcome; no CPUID assembly stub in the
@@ -882,6 +885,13 @@ interface name.
   (`private_key`, `psk`, `node_key`, `password`), never material.
 - Public keys are published as an 11-character prefix: enough to correlate two
   artefacts (a config now, a runtime dump later), not a complete identifier.
+- The allowlist covers **structure as well as values**: `config`/`include`
+  (OpenVPN) and `conn` (ipsec) are keywords like any other, and dropping one
+  hides an included file or yields zero connections — silently, because a
+  parser that publishes nothing looks exactly like a file with nothing worth
+  publishing, and zero connections is indistinguishable from "nothing found",
+  which is a legitimate answer. This cost two debugging rounds while writing
+  the ladders; §11 states the test that would have caught it.
 
 **Data**:
 
@@ -1161,6 +1171,18 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
 - **Package inventory**: per fixture, assert the exact package/version set
   against a golden list, and assert the count cross-check of §6.10 catches a
   truncated file (feed a truncated dpkg `status`, expect `partial` not `ok`).
+- **VPN** (§6.15): per product, the normal case and the degraded one — a 0700
+  config directory and a 0700 `/var/lib/tailscale` (`partial`/
+  `permission_denied`, with the directory named in `sources[]`), an absent
+  `/proc/net/dev` (every state `unknown`, never `down`), `--root` (the
+  configuration answers, the state is `unknown`, the status stays `ok`), and
+  the peer budget (256 published, the declared count kept, the note naming
+  *our* budget). The redaction test greps the **whole marshalled envelope** for
+  a `PrivateKey`, a `PresharedKey` and an invented directive: a field-by-field
+  assertion would let the next field leak. And every product gets a *positive*
+  fixture, because an allowlist that silently drops a structural keyword
+  (`conn`, `config`) produces an empty list rather than an error, which "no VPN
+  on this host" also produces.
 - **Fuzz**: package DB parsers (`go test -fuzz`) — they read attacker-controlled
   files, and a panic there would take the whole audit down.
 - **Golden integration**: run the real binary in containers
