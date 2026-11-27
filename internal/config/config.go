@@ -32,6 +32,7 @@ type Keywords struct {
 	Sudo      Sudo      `yaml:"sudo"`
 	Ansible   Ansible   `yaml:"ansible"`
 	Packages  Packages  `yaml:"packages"`
+	Machine   Machine   `yaml:"machine"`
 }
 
 // Exec is the policy of the exec helper.
@@ -109,6 +110,44 @@ type RawDB struct {
 	MaxTotalBytes int64 `yaml:"max_total_bytes"`
 }
 
+// Machine holds the DMI and OUI tables of the machine-type collector
+// (SPECS.md §6.13). Every table is a list, not a map: YAML would read an
+// unquoted OUI such as 52:54:00 as a number, and order is how a marker with
+// several required substrings stays readable.
+type Machine struct {
+	// HypervisorMarkers name a hypervisor when all their substrings appear in
+	// the DMI identity strings.
+	HypervisorMarkers []HypervisorMarker `yaml:"hypervisor_markers"`
+	// PlatformMarkers name a cloud platform the same way.
+	PlatformMarkers []PlatformMarker `yaml:"platform_markers"`
+	// HardwareVendors are the DMI substrings that positively identify a
+	// physical machine.
+	HardwareVendors []string `yaml:"hardware_vendors"`
+	// VirtualOUI maps a NIC MAC prefix to the hypervisor that owns it. Only
+	// the prefix is ever published.
+	VirtualOUI []OUIMarker `yaml:"virtual_oui"`
+}
+
+// HypervisorMarker is one DMI rule: all Match substrings, matched
+// case-insensitively, must be present for Hypervisor to fire.
+type HypervisorMarker struct {
+	Hypervisor string   `yaml:"hypervisor"`
+	Match      []string `yaml:"match"`
+}
+
+// PlatformMarker is one DMI rule naming a cloud platform.
+type PlatformMarker struct {
+	Platform string   `yaml:"platform"`
+	Match    []string `yaml:"match"`
+}
+
+// OUIMarker is one MAC prefix rule. Prefix is three colon-separated octets,
+// lowercase.
+type OUIMarker struct {
+	Prefix     string `yaml:"prefix"`
+	Hypervisor string `yaml:"hypervisor"`
+}
+
 // Duration is a time.Duration that unmarshals from "15s".
 type Duration time.Duration
 
@@ -182,5 +221,61 @@ func (k *Keywords) validate() error {
 	if k.Ansible.Scan.MaxFiles <= 0 {
 		return fmt.Errorf("config: ansible.scan.max_files must be positive (an unbounded scan is forbidden)")
 	}
+	if len(k.Machine.HypervisorMarkers) == 0 {
+		return fmt.Errorf("config: machine.hypervisor_markers is empty; an empty table silently disables VM detection")
+	}
+	for i, m := range k.Machine.HypervisorMarkers {
+		if m.Hypervisor == "" || len(m.Match) == 0 {
+			return fmt.Errorf("config: machine.hypervisor_markers[%d] needs a hypervisor and at least one match string", i)
+		}
+	}
+	if len(k.Machine.PlatformMarkers) == 0 {
+		return fmt.Errorf("config: machine.platform_markers is empty; an empty table silently disables platform detection")
+	}
+	for i, m := range k.Machine.PlatformMarkers {
+		if m.Platform == "" || len(m.Match) == 0 {
+			return fmt.Errorf("config: machine.platform_markers[%d] needs a platform and at least one match string", i)
+		}
+	}
+	if len(k.Machine.HardwareVendors) == 0 {
+		return fmt.Errorf("config: machine.hardware_vendors is empty; bare metal could never be claimed")
+	}
+	if len(k.Machine.VirtualOUI) == 0 {
+		return fmt.Errorf("config: machine.virtual_oui is empty; NIC evidence would be silently dropped")
+	}
+	for i, m := range k.Machine.VirtualOUI {
+		if !validMACPrefix(m.Prefix) {
+			return fmt.Errorf("config: machine.virtual_oui[%d].prefix = %q; want three lowercase colon-separated octets (52:54:00)", i, m.Prefix)
+		}
+		if m.Hypervisor == "" {
+			return fmt.Errorf("config: machine.virtual_oui[%d] needs a hypervisor", i)
+		}
+	}
 	return nil
+}
+
+// validMACPrefix reports whether p is three colon-separated lowercase hex
+// octets. The collector compares it against the kernel's lowercase format, so
+// an uppercase prefix would never match.
+func validMACPrefix(p string) bool {
+	if len(p) != 8 {
+		return false
+	}
+	for i := 0; i < len(p); i++ {
+		switch i {
+		case 2, 5:
+			if p[i] != ':' {
+				return false
+			}
+		default:
+			if !isLowerHex(p[i]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func isLowerHex(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
 }

@@ -128,3 +128,92 @@ packages:
     # and reported in raw_dbs_skipped, never silently dropped.
     max_file_bytes: 8388608
     max_total_bytes: 33554432
+
+machine:
+  # DMI and OUI tables of the machine-type collector (SPECS.md §6.13). Every
+  # match is a case-insensitive substring of the DMI identity strings; a marker
+  # with several entries requires all of them, which is how "Microsoft
+  # Corporation" plus "Virtual Machine" names Hyper-V without enumerating
+  # every Azure SKU.
+  #
+  # `qemu` from a file source is deliberately kept ambiguous: KVM guests
+  # present QEMU's DMI too, so the collector publishes `hypervisor: unknown`
+  # and lets `systemd-detect-virt` separate KVM from plain emulation (tier 3).
+  hypervisor_markers:
+    - hypervisor: qemu
+      match: ["QEMU"]
+    # VirtualBox has used both fingerprints across releases.
+    - hypervisor: oracle
+      match: ["innotek"]
+    - hypervisor: oracle
+      match: ["VirtualBox"]
+    - hypervisor: vmware
+      match: ["VMware"]
+    - hypervisor: xen
+      match: ["Xen"]
+    - hypervisor: xen
+      match: ["HVM domU"]
+    - hypervisor: microsoft
+      match: ["Microsoft Corporation", "Virtual Machine"]
+    - hypervisor: bhyve
+      match: ["BHYVE"]
+    - hypervisor: parallels
+      match: ["Parallels"]
+
+  platform_markers:
+    - platform: amazon-ec2
+      match: ["Amazon EC2"]
+    - platform: google-compute-engine
+      match: ["Google Compute Engine"]
+    - platform: openstack
+      match: ["OpenStack"]
+    - platform: openstack
+      match: ["Nova"]
+    - platform: microsoft-azure
+      match: ["Microsoft Azure"]
+    - platform: microsoft-azure
+      match: ["Azure"]
+
+  # A hardware vendor is a *positive* physical-machine signal: the verdict
+  # needs it, a readable /proc/cpuinfo without the hypervisor flag, and no
+  # VM-shaped sysfs signal. Absence of signals alone is never bare metal.
+  # Entries are substrings, so keep them distinctive: "Hewlett-Packard" before
+  # "HP" matters only for order of evidence, not for the verdict.
+  # "Oracle Corporation" is deliberately absent: VirtualBox and Oracle's own
+  # servers share it, and a false conflict is worse than a missed vendor.
+  # Component vendors (Intel, AMD) are absent for the same reason: they can
+  # name a board on a white box, but a mis-detected VM is the costlier error.
+  hardware_vendors:
+    - Dell
+    - Hewlett-Packard
+    - HP
+    - Lenovo
+    - Supermicro
+    - IBM
+    - Cisco
+    - Fujitsu
+    - Inspur
+    - ASUSTeK
+    - ASUS
+    - Gigabyte
+    - Huawei
+    - Sun Microsystems
+
+  # MAC prefixes of virtual NICs, quoted on purpose: an unquoted 52:54:00 is
+  # sexagesimal to a YAML 1.1 parser. Only the first three octets are ever
+  # published, never the full address (SPECS.md §6.13).
+  virtual_oui:
+    - prefix: "52:54:00"
+      hypervisor: qemu        # KVM and QEMU alike: ambiguous by design
+    - prefix: "00:16:3e"
+      hypervisor: xen
+    - prefix: "00:0c:29"
+      hypervisor: vmware
+    - prefix: "00:50:56"
+      hypervisor: vmware
+    - prefix: "00:05:69"
+      hypervisor: vmware
+    - prefix: "00:15:5d"
+      hypervisor: microsoft
+    - prefix: "08:00:27"
+      hypervisor: oracle      # VirtualBox

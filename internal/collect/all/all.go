@@ -15,6 +15,7 @@ import (
 	_ "github.com/athoune/perquisition/internal/collect/init"
 	_ "github.com/athoune/perquisition/internal/collect/kernelmodules"
 	_ "github.com/athoune/perquisition/internal/collect/load"
+	_ "github.com/athoune/perquisition/internal/collect/machine"
 	_ "github.com/athoune/perquisition/internal/collect/network"
 	_ "github.com/athoune/perquisition/internal/collect/openrc"
 	_ "github.com/athoune/perquisition/internal/collect/packages"
