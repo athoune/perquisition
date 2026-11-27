@@ -176,6 +176,9 @@ A collector is done when:
 - [ ] the collector never reads outside `ctx.Root` and never calls `os/exec`
       directly;
 - [ ] `--list-collectors` still prints it as `ready`;
+- [ ] if you changed the shape of the collector's `data`, you added a row to
+      `DATA-CHANGELOG.md` and bumped `VERSION` — consumers gate capabilities on
+      `probe.version`, so this is the only thing that keeps that promise true;
 - [ ] `git diff --stat` shows only your package (plus `keywords.yaml` if you
       added a tunable).
 
