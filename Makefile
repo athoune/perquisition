@@ -32,7 +32,7 @@ TARGETS := linux/amd64 linux/arm64
 
 .PHONY: all build build-norpm run test test-race cover vet lint staticcheck \
         govulncheck mod-verify vendor-sync fmt check check-analysis ci repro-check \
-        release stubs vendor tidy clean
+        print-version release stubs vendor tidy clean
 
 all: build
 
@@ -136,6 +136,14 @@ repro-check:
 		cmp $(DIST)/repro/$$arch-1 $(DIST)/repro/$$arch-2 || { echo "$$arch is not reproducible"; exit 1; }; \
 		echo "$$arch reproducible"; \
 	done
+
+# The version dist files are named after, printed for scripts
+# (smoke-test.sh): one definition for the build and for whatever pushes its
+# output. Tags (`git describe --tags --always`) and `make release VERSION=…`
+# overrides are handled here, once — a script recomputing the name by hand
+# will disagree with this line the day the repository gains a tag.
+print-version:
+	@echo $(VERSION)
 
 release:
 	@mkdir -p $(DIST)
