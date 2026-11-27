@@ -1,13 +1,21 @@
 # SPECS — perquisition
 
-Status: draft v0.5 (2026-11-27) — v1 scope is decided and the thirteen
+Status: draft v0.6 (2026-11-27) — v1 scope is decided and the thirteen
 collectors of that scope are implemented (`init`, `distribution`, `load`,
 `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
 `packages`, `kernelmodules`, `systemd`): engine, contracts and collector code
 are feature-complete for them. A fourteenth collector, `machine` (§6.13), was
-added to the spec on 2026-11-27 and is implemented. What is missing before a
-release is validation, not code — the golden integration runs of §11, the
-strace write-contract check and the CI gates of §8.
+added to the spec on 2026-11-27 and is implemented, and a fifteenth, `vpn`
+(§6.15), is specified here. What is missing before a release is validation, not
+code — the golden integration runs of §11, the strace write-contract check and
+the CI gates of §8.
+Changes from v0.5: collector `vpn` (§6.15) — which VPN technologies are
+configured on a host and which are up, with their exposure and authentication
+mode. Four products (WireGuard, OpenVPN, IPsec, Tailscale), no exec in the
+first cut, an allowlisted publication of configuration directives so that no
+private key can leak into an archived audit, and CNI plugins excluded by an
+explicit trust-boundary argument rather than by omission (§12 keeps a
+`cluster` candidate so the facts are not thrown away).
 Changes from v0.4: collector `machine` (§6.13) — bare-metal vs VM, hypervisor
 and platform, with a per-source fallback ladder in which every source that
 could not answer publishes an explicit outcome; no CPUID assembly stub in the
@@ -718,6 +726,249 @@ Folded into the `audit` envelope, not separate collectors: hostname, kernel
 release, arch (`syscall.Utsname`, no exec), uid/euid/groups, container hints
 (from §5).
 
+### 6.15 VPN technologies (`vpn`)
+
+**Goal** (per user): which VPN technologies are configured on this host and
+which are actually up, with their exposure (what they listen on, whom they talk
+to) and their authentication mode. Read-only, no network, **no exec in the
+first cut**.
+
+**What is a VPN here, and why CNI plugins are not.** The criterion is not the
+cipher — Cilium and Calico run WireGuard, and Flannel has a `wireguard`
+backend. The criterion is the trust boundary a technology crosses:
+
+| | VPN (this collector) | CNI overlay (out of scope) |
+|---|---|---|
+| Boundary crossed | between distinct administrative domains | a network the operator already owns |
+| Who decides membership | a human, outside the cluster (tailnet ACL, client certificate, PSK) | the node's membership of the cluster |
+| Who owns the peers | third parties | the same operator, on every node |
+| Grants access to | **the host**: its ports, its shell | **pods**, behind the kube-proxy |
+| Lifetime | independent of any workload | the cluster's |
+
+The Phase 2 rule this collector feeds is "this host is reachable from outside
+its trust boundary — by whom, authenticated how". A Cilium dataplane in
+WireGuard mode creates none of those exposures, so folding CNIs in would fire
+that rule on every node of every audited cluster, and a finding that fires
+everywhere is a finding nobody reads. Detecting a CNI also needs its own ladder
+(`/etc/cni/net.d`, `/var/lib/calico`, `/run/flannel`, BPF maps,
+`/var/lib/kubelet`) and the package list, which `ctx.Facts` does not carry
+(only `init` is published there). It is a `cluster` candidate in §12, not a
+field of this collector.
+
+**Products**: `wireguard`, `openvpn`, `ipsec`, `tailscale`. ZeroTier, Nebula,
+NetBird, tinc, SoftEther, OpenConnect/ocserv, PPTP/L2TP and Headscale are in
+§12 with the artefact that would detect them; each is a `vpn:` table entry in
+`keywords.yaml`, not new Go.
+
+**Sources and ladder.** Files first (§1.1), every read through `ctx.Root`, and
+**no exec**: the interface name comes from the configuration, `/proc/net/dev`
+says whether that device exists, `/sys/class/net/<if>/flags` says whether it is
+administratively up.
+
+- Binary presence is a `stat` of the candidate paths *inside the audited root*
+  (`/usr/sbin/tailscaled`, `/usr/libexec/softether/…`), never
+  `execx.LookPathIn`: that walks the **auditor's** host, and in `--root` mode it
+  would report the operator's `tailscaled` on someone else's image.
+- `state` in live mode: the device is listed in `/proc/net/dev` with
+  `IFF_UP` (bit `0x1` of `flags`) → `up`; listed without it → `down`; absent →
+  `down` when the configuration names the device (a configured tunnel with no
+  device is a finding, not an error: status stays `ok`), `unknown` when it
+  does not name one.
+
+**WireGuard** (kernel module, no daemon):
+
+- config: `/etc/wireguard/*.conf` (cap 32 files, 64 KiB each, no recursion).
+  `[Interface]` → `ListenPort`, `Address`, presence of `PrivateKey`;
+  `[Peer]` → `Endpoint`, `AllowedIPs`, `PublicKey` (prefix), presence of
+  `PresharedKey`.
+- runtime: the interface name is the configuration basename (`wg0.conf` →
+  `wg0`), and it exists when `/proc/net/dev` lists it.
+- installed without configuration: `/sys/module/wireguard/` →
+  `installed: true`, `configured: false`, `instances: []`.
+- role: `peer` when a `ListenPort` **and** at least one peer carrying an
+  `Endpoint` are present, `unknown` otherwise. WireGuard is symmetric: no
+  `server`/`client` is invented.
+- auth: `public_key`, or `mixed` when a `[Peer]` carries a `PresharedKey`.
+- trap: `/etc/wireguard` is 0700 on several distributions, and then it is the
+  **directory** that is `denied` in `sources[]`, not the file.
+
+**OpenVPN**:
+
+- config: `/etc/openvpn/server.conf`, `/etc/openvpn/*.conf`,
+  `/etc/openvpn/{server,client}/*.conf`; bounded walk (depth 2, 64 files,
+  64 KiB). `config`/`include` directives are followed **one level** (cap 8,
+  cycle guard by path, never outside the root).
+- fields: `port`/`proto`, `dev`, `mode server`/`server`/`client`/`remote`, the
+  *paths* of `ca`/`cert`/`key`/`tls-auth`/`tls-crypt`, presence of
+  `auth-user-pass` (⇒ `password`), `client-config-dir` (file count only).
+- runtime: `dev` is used as an interface name only when the configuration
+  spells a full device name (`tun0`). `dev tun` means `interface: null` and
+  `state: unknown`: `tun0` is OpenVPN's default, not a fact, and a `tunN`
+  device proves nothing on its own — other tools create them.
+- runtime: `/run/openvpn/*.pid` and `/run/openvpn-server/*.pid` →
+  `pidfile_present: true`. The pid is never read: it is volatile.
+- role: `server` on `mode server` or `server <net>`, `client` on `client` or
+  `remote`, `unknown` otherwise, always with the directive in `role_evidence`.
+- peers: `[]` — OpenVPN keeps peers outside the configuration. `peer_count` is
+  the number of files in `client-config-dir` when that directive is present,
+  `null` otherwise; **the file names are not published**, they are client
+  identities.
+- listen: from the configuration (`port`/`proto`), so Phase 2 can join it
+  against `network.sockets` without this collector reading `/proc/net/*` again.
+
+**IPsec** (strongSwan, Libreswan):
+
+- config: `/etc/ipsec.conf`, `/etc/ipsec.d/*.conf` (same bounded walk and
+  include rule). `/etc/ipsec.secrets` is **presence and mode only, never read**;
+  `/etc/ipsec.d/private/` is never listed.
+- `conn` sections: `left`, `right`, `leftsubnet`, `rightsubnet`, `auto`,
+  `type`; `implementation` from `/etc/strongswan.conf` and `/etc/strongswan.d/`,
+  else Libreswan markers.
+- role: `server` on `%any`/`0.0.0.0` with `auto=add`, `client` on `auto=start`
+  with an explicit remote, `peer` on `auto=start` between two explicit subnets;
+  `role_evidence` carries the directive. `%any` is published literally in
+  `peers[]`: the raw fact is more useful than a normalised one.
+- auth: `certificate` on `leftcert`/`rightcert`, `psk` on `authby=secret`,
+  `eap` on `eap*`, else `unknown`. The material is never read.
+- runtime: IPsec SAs are readable neither from a file nor without netlink, so
+  `state` is `unknown` and the note says why — "IPsec SAs require
+  `ip xfrm state` (exec) — deferred (§12)". One proc evidence is kept: a
+  non-zero `/proc/net/xfrm_stat` lands in `sources[]` with `value: "nonzero"`;
+  the counters themselves are volatile and are not published.
+
+**Tailscale**:
+
+- installed: `/usr/sbin/tailscaled`, `/usr/lib/tailscale/`,
+  `/var/lib/tailscale/`, and `tailscale0` in `/proc/net/dev`.
+- config: `/etc/default/tailscaled`, `/etc/sysconfig/tailscaled` → `FLAGS=`.
+  `--login-server=<url>` ⇒ `login_server` non-null, i.e. a self-hosted control
+  plane (Headscale) — a different finding from joining Tailscale's.
+- state: `/var/lib/tailscale/tailscaled.state` — **existence and mode only,
+  never the content**: it holds the node's private key.
+- role: `peer`. `peers: []` and `peer_count: null` plus a note: the peer list
+  lives in the control plane and needs `tailscale status --json` on the daemon
+  socket (root or operator mode) — §12.
+- non-root: `/var/lib/tailscale` is 0700, so the state file is `denied` and only
+  the interface speaks. The instance is published with an `unknown` identity,
+  never as "no tailnet".
+
+**The accepted blind spot**, written down so that nobody fills it with a guess:
+a tunnel whose configuration lives outside the paths above, on an interface with
+an arbitrary name, is invisible. A `tunN`/`tapN` device is never evidence of a
+VPN — too many tools create them — and no verdict is derived from an
+interface name.
+
+**Secret hygiene** — the audit file is archived and transmitted (§3):
+
+- Publication is **allowlisted**: a directive that is not in
+  `keywords.vpn.publish` is dropped. A denylist would be defeated by the first
+  directive a vendor invents, and the cost of a leak here is the whole mesh.
+- Never read, never publish: `PrivateKey`, `PresharedKey`/`psk`,
+  `tailscaled.state`, `/etc/ipsec.secrets`, `identity.secret`, `ta.key`,
+  `auth-user-pass` values. Presence is published (`has_private_key`,
+  `state_file_present`), never material.
+- Public keys are published as an 11-character prefix: enough to correlate two
+  artefacts (a config now, a runtime dump later), not a complete identifier.
+
+**Data**:
+
+```jsonc
+{
+  "technologies": [                      // sorted by product
+    {
+      "product": "wireguard",
+      "implementation": null,            // "strongswan" | "libreswan" | null
+      "installed": true,                 // an artefact exists
+      "configured": true,                // at least one instance was parsed
+      "instances": [                     // sorted by name
+        {
+          "name": "wg0",
+          "config_paths": ["etc/wireguard/wg0.conf"],  // root-relative (§6.8)
+          "interface": "wg0",            // null when the config names none
+          "state": "up",                 // up | down | unknown
+          "evidence": ["config", "proc"],// what produced this instance, sorted
+          "listen": { "proto": "udp", "port": 51820 },  // null when absent
+          "role": "peer",                // server | client | peer | unknown
+          "role_evidence": "ListenPort and peer endpoints", // null when unknown
+          "auth": "public_key",          // public_key | certificate | psk |
+                                         // password | eap | mixed | unknown
+          "peer_count": 3,               // null when unknowable (tailnet)
+          "peers_truncated": false,
+          "peers": [                     // sorted by endpoint
+            { "endpoint": "203.0.113.7:51820",
+              "allowed_ips": ["10.8.0.0/24"],
+              "public_key_prefix": "xTIBA5rboUv",
+              "auth": "public_key" }
+          ]
+        }
+      ]
+    }
+  ],
+  "sources": [                           // sorted by (source, path) — §6.13
+    { "source": "config",                // config | proc | sysfs
+      "path": "etc/wireguard",           // the refused directory
+      "outcome": "denied",               // read | absent | denied |
+                                         // unparsable | not_attempted | failed
+      "value": null,
+      "detail": "mode 0700, root" }
+  ]
+}
+```
+
+- `sources[]` is at the top level, once, and every artefact consulted appears in
+  it — including the directories that refused. That is what makes "I did not
+  see" different from "there is nothing" (§6.13's discipline).
+- `state` is derived from `IFF_UP`, **not** from `operstate`: a WireGuard device
+  carries no carrier semantics and reports `operstate: unknown`, so a tunnel
+  that is administratively up would read as unknown. `up` here means exactly
+  "administratively up", not "a peer answers", and the data says so.
+- `peer_count: null` for Tailscale, never `0`: the peers are in the control
+  plane, not on disk.
+- No duration, PID or timestamp in `data` (AGENTS rule 5): no handshake age, and
+  `pidfile_present` is a boolean because the pid file's content is volatile.
+
+**What is listed**: only a product with at least one artefact gets an entry in
+`technologies[]`. A product nobody installed is not published as a row of
+`installed: false` — that list would age badly and read as an answer. Its
+absence lives in `sources[]`, where the paths that were consulted say
+`outcome: absent`. That is the difference between "there is nothing" and "I did
+not look" (§1.3), and it is why the negative evidence has to survive.
+
+**Status**: `ok` when every consulted artefact has an outcome, every instance
+was derived and no budget was hit — including the case where nothing was found
+at all: "this host has no VPN in the known paths" is a complete answer, and it
+carries `technologies: []` with the `absent` outcomes in `sources[]`.
+`partial` (`incomplete_data`) when a file or directory that should have
+answered did not (`denied`, `unparsable`) or a cap was reached — and then the
+note and the message name **our** budget, never a property of the host (AGENTS
+rule 8). `partial` (`permission_denied`) also covers the shape where every
+product path was refused and no interface speaks: the collector then cannot
+claim absence at all, and must not pretend to. `skipped` is never the code for
+"nothing found": that is an `ok` with an empty list and a populated
+`sources[]`, the same line §6.13 draws between `type: unknown` and
+`not_found`.
+
+**Budgets** — `keywords.vpn.budget`: 32 config files per product, 64 KiB per
+file, walk depth 2, 64 instances, 256 peers per instance, 8 includes. Chosen
+high so that `partial` stays rare, and therefore informative.
+
+**Non-root**: `partial` — `/etc/wireguard`, `/var/lib/tailscale` and
+`/etc/ipsec.secrets` are `denied` with the path named in `sources[]`; the
+interfaces, `/proc/net/dev` and the world-readable configs still answer.
+
+**Offline (`--root`)**: `RuntimeOnly: false`. The configuration answers
+unchanged; `state` becomes `unknown` with a note "offline mode: runtime data
+unavailable". Status stays `ok` — **never `skipped`**: the config-level answer
+is this collector's, and a future "fix" that turns it into `skipped` would
+throw away the only facts an image can give.
+
+**Meta**: `Priority` 50, `Privileged: true` (0700 configs, tailscaled state),
+`RuntimeOnly: false`, not prerequisite, not exclusive, and no `Stub` from the
+first commit.
+
+**Costs**: no new error code, no engine change, no dependency; the products,
+paths, allowlist and budgets are the `vpn:` block of `keywords.yaml` (§2).
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -734,6 +985,7 @@ release, arch (`syscall.Utsname`, no exec), uid/euid/groups, container hints
 | packages (containers) | root or docker group | `skipped` without socket access |
 | sudo | yes (0440 sudoers) | `sudo -n -l` best-effort, else `skipped` |
 | ansible | no* | `/etc` scanned, root/home trees missing (`partial`) |
+| vpn | yes (0700 configs, tailscaled state) | world-readable configs published, interfaces complete; a refused directory is `denied` and named in `sources[]` (`partial`) |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
 `skipped` + explicit reason on hardening. **Every degradation must carry a
@@ -949,6 +1201,39 @@ From this spec's discussion:
   network-bound by nature, so it belongs to the local phase under the same
   argument as the EOL base below; the probe gains no outbound connection for
   it (§8)
+- `cluster` dataplane (why it is not `vpn`, §6.15): `/etc/cni/net.d/*.conflist`,
+  `/var/lib/calico`, `/run/flannel`, `/var/lib/kubelet/kubeconfig`, BPF maps
+  under `/sys/fs/bpf`, the kubelet unit — "is this a cluster node, and what
+  carries its pod traffic" is a different question from "who can reach this
+  host", and the two must not share a risk rule
+- VPN exec tiers, deliberately not in the first cut (§6.15): `wg show all dump`
+  (needs root and the `wg` binary; peer handshake is volatile and the
+  configuration already implies the peer set), `ip xfrm state` (the only way to
+  see IPsec SAs, and its text output is version-dependent), `tailscale status
+  --json` (the only way to name a tailnet and its peers; needs the daemon
+  socket, root or operator mode). Each is a documented resumption, never a gap
+  to fill with a guess
+
+### VPN products deferred from §6.15
+
+Each is a `vpn:` table entry in `keywords.yaml` plus, sometimes, a small
+parser — not a new collector. Listed with the artefact that would detect it:
+
+| Product | Detection artefact | Cost |
+|---|---|---|
+| ZeroTier | `/var/lib/zerotier-one/` (never read `identity.secret`), `zt*` interfaces | one table entry |
+| Nebula | `/etc/nebula/*.yml`, `/usr/local/bin/nebula` | one table entry |
+| NetBird | `/etc/netbird/`, `wt0` interface | one table entry |
+| tinc | `/etc/tinc/<net>/` (`tinc.conf`, `hosts/`) | a small parser |
+| SoftEther | `/usr/libexec/softether/vpnserver/`, `/etc/vpnserver/` | one table entry |
+| OpenConnect client / ocserv | `/etc/ocserv/ocserv.conf`, the binaries | one table entry |
+| PPTP / L2TP | `/etc/ppp/`, `/etc/xl2tpd/xl2tpd.conf` | a small parser |
+| Headscale (self-hosted control plane) | `/etc/headscale/config.yaml` | **nearly free**: already visible through `login_server` in the Tailscale ladder |
+
+Three things that look like VPNs and are not, for the same reason as the CNIs:
+`sshuttle`, `socat` port forwards and `stunnel` own no peers and no membership,
+and their exposure is an ordinary listening socket — which `network` (§6.9)
+already reports.
 
 ### `initrd` (v2) — design kept, deferred
 
