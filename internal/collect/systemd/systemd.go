@@ -1209,6 +1209,19 @@ func judgeCandidate(u *unitView, out *data, g *gaps, in judgeInputs, failed bool
 	// written against ActiveState ∈ {inactive, failed}, so it excuses a
 	// failed oneshot from should_run_violations as well — failed[] still
 	// reports it with its cause, which is what §6.1 asks of failures.
+	//
+	// The excuse covers `Type=oneshot` only, so run-once services declared
+	// another way are reported: the host that motivated this note carried
+	// cloud-init-main.service (notify) and dmesg.service (idle), both
+	// `enabled + inactive` after succeeding at boot (Result=success,
+	// ExecMainStatus=0, "code=exited, status=0/SUCCESS"). Decision
+	// (2026-11-27): keep reporting them rather than excusing
+	// Result=success — every finding already carries result,
+	// exec_main_status and the status tail, so the reader sees the success
+	// on the same line, while excusing it would equally excuse a
+	// Type=simple that exits 0 instead of working, which is the defect
+	// this rule exists to catch. Revisit if the noise is ever measured to
+	// cost more than that.
 	switch {
 	case d.Type == nil:
 		g.unknownType++
