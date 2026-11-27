@@ -12,6 +12,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +34,7 @@ type Keywords struct {
 	Ansible   Ansible   `yaml:"ansible"`
 	Packages  Packages  `yaml:"packages"`
 	Machine   Machine   `yaml:"machine"`
+	Vpn       Vpn       `yaml:"vpn"`
 }
 
 // Exec is the policy of the exec helper.
@@ -148,6 +150,56 @@ type OUIMarker struct {
 	Hypervisor string `yaml:"hypervisor"`
 }
 
+// Vpn holds the detection tables of the VPN collector (SPECS.md §6.15).
+//
+// Publish is the allowlist of configuration directives that may reach the
+// audit: a key that is not listed is dropped with its value, so a directive a
+// vendor invents later cannot leak. Redact is the belt-and-braces list of keys
+// that are never stored even if someone adds them to Publish by mistake;
+// validation refuses the overlap, because two lists that disagree about a
+// secret are a bug that only shows up in an archived audit.
+type Vpn struct {
+	Budget   VpnBudget    `yaml:"budget"`
+	Publish  []string     `yaml:"publish"`
+	Redact   []string     `yaml:"redact"`
+	Products []VpnProduct `yaml:"products"`
+}
+
+// VpnBudget bounds every read of the collector (SPECS.md §1.4). Every value
+// must be positive: a zero is not "unlimited", it is a collector that reads
+// nothing.
+type VpnBudget struct {
+	MaxConfigFiles int   `yaml:"max_config_files"`
+	MaxConfigBytes int64 `yaml:"max_config_bytes"`
+	MaxWalkDepth   int   `yaml:"max_walk_depth"`
+	MaxInstances   int   `yaml:"max_instances"`
+	MaxPeers       int   `yaml:"max_peers"`
+	MaxIncludes    int   `yaml:"max_includes"`
+}
+
+// VpnProduct is one product's detection artefacts. Fields are added as the
+// collectors that read them land: a field nobody reads is a lie about what the
+// file controls.
+type VpnProduct struct {
+	// Name is the product id published in data.technologies[].product.
+	Name string `yaml:"name"`
+	// ConfigDirs are the directories whose *.conf files are the configuration.
+	ConfigDirs []string `yaml:"config_dirs"`
+	// Module is the /sys/module entry that proves the kernel side is present
+	// even with no configuration at all.
+	Module string `yaml:"module"`
+}
+
+// Product returns the table entry for a product id, or nil.
+func (v *Vpn) Product(name string) *VpnProduct {
+	for i := range v.Products {
+		if v.Products[i].Name == name {
+			return &v.Products[i]
+		}
+	}
+	return nil
+}
+
 // Duration is a time.Duration that unmarshals from "15s".
 type Duration time.Duration
 
@@ -249,6 +301,59 @@ func (k *Keywords) validate() error {
 		}
 		if m.Hypervisor == "" {
 			return fmt.Errorf("config: machine.virtual_oui[%d] needs a hypervisor", i)
+		}
+	}
+	if err := k.Vpn.validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validate refuses a VPN table that would silently disable detection, or that
+// allows a secret to be published.
+func (v *Vpn) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_config_files", int64(v.Budget.MaxConfigFiles)},
+		{"max_config_bytes", v.Budget.MaxConfigBytes},
+		{"max_walk_depth", int64(v.Budget.MaxWalkDepth)},
+		{"max_instances", int64(v.Budget.MaxInstances)},
+		{"max_peers", int64(v.Budget.MaxPeers)},
+		{"max_includes", int64(v.Budget.MaxIncludes)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: vpn.budget.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+	if len(v.Publish) == 0 {
+		return fmt.Errorf("config: vpn.publish is empty; no directive would ever be published")
+	}
+	published := make(map[string]bool, len(v.Publish))
+	for _, k := range v.Publish {
+		published[strings.ToLower(strings.TrimSpace(k))] = true
+	}
+	for _, k := range v.Redact {
+		if published[strings.ToLower(strings.TrimSpace(k))] {
+			return fmt.Errorf("config: vpn.redact lists %q, which vpn.publish also allows; a redacted key must never be publishable", k)
+		}
+	}
+	if len(v.Products) == 0 {
+		return fmt.Errorf("config: vpn.products is empty; the collector would detect nothing")
+	}
+	names := make(map[string]bool, len(v.Products))
+	for i, p := range v.Products {
+		if p.Name == "" {
+			return fmt.Errorf("config: vpn.products[%d] needs a name", i)
+		}
+		if names[p.Name] {
+			return fmt.Errorf("config: vpn.products[%d] repeats %q", i, p.Name)
+		}
+		names[p.Name] = true
+		if len(p.ConfigDirs) == 0 && p.Module == "" {
+			return fmt.Errorf("config: vpn.products[%d] (%s) has neither config_dirs nor module: it could never be detected", i, p.Name)
 		}
 	}
 	return nil

@@ -22,4 +22,5 @@ import (
 	_ "github.com/athoune/perquisition/internal/collect/selinux"
 	_ "github.com/athoune/perquisition/internal/collect/sudo"
 	_ "github.com/athoune/perquisition/internal/collect/systemd"
+	_ "github.com/athoune/perquisition/internal/collect/vpn"
 )

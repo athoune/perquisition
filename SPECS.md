@@ -865,8 +865,8 @@ interface name.
   directive a vendor invents, and the cost of a leak here is the whole mesh.
 - Never read, never publish: `PrivateKey`, `PresharedKey`/`psk`,
   `tailscaled.state`, `/etc/ipsec.secrets`, `identity.secret`, `ta.key`,
-  `auth-user-pass` values. Presence is published (`has_private_key`,
-  `state_file_present`), never material.
+  `auth-user-pass` values. Presence is published in `secrets[]`
+  (`private_key`, `psk`, `node_key`, `password`), never material.
 - Public keys are published as an 11-character prefix: enough to correlate two
   artefacts (a config now, a runtime dump later), not a complete identifier.
 
@@ -892,6 +892,8 @@ interface name.
           "role_evidence": "ListenPort and peer endpoints", // null when unknown
           "auth": "public_key",          // public_key | certificate | psk |
                                          // password | eap | mixed | unknown
+          "secrets": ["private_key"],    // presence only: private_key | psk |
+                                         // node_key | password
           "peer_count": 3,               // null when unknowable (tailnet)
           "peers_truncated": false,
           "peers": [                     // sorted by endpoint
@@ -949,8 +951,9 @@ claim absence at all, and must not pretend to. `skipped` is never the code for
 `not_found`.
 
 **Budgets** — `keywords.vpn.budget`: 32 config files per product, 64 KiB per
-file, walk depth 2, 64 instances, 256 peers per instance, 8 includes. Chosen
-high so that `partial` stays rare, and therefore informative.
+file, walk depth 2, 64 instances, 256 peers per instance, 8 includes, and 4096
+directives per file for the parser. Chosen high so that `partial` stays rare,
+and therefore informative.
 
 **Non-root**: `partial` — `/etc/wireguard`, `/var/lib/tailscale` and
 `/etc/ipsec.secrets` are `denied` with the path named in `sources[]`; the

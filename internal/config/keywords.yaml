@@ -217,3 +217,73 @@ machine:
       hypervisor: microsoft
     - prefix: "08:00:27"
       hypervisor: oracle      # VirtualBox
+
+vpn:
+  # Detection tables of the VPN collector (SPECS.md §6.15). Adding a product is
+  # a table entry here plus, sometimes, a small parser — never a new collector
+  # in the engine.
+  #
+  # Every budget is positive by contract: a zero cap is not "unlimited", it is
+  # a collector that reads nothing, and validation refuses it.
+  budget:
+    max_config_files: 32          # per product
+    max_config_bytes: 65536       # per file
+    max_walk_depth: 2             # below a product's config directory
+    max_instances: 64
+    max_peers: 256                # per instance; 256 is a large mesh
+    max_includes: 8               # OpenVPN `config`/`include` files
+
+  # Publication is allowlisted, not denied. A directive this list does not name
+  # is dropped with its value, so the first keyword a vendor invents cannot
+  # leak into an audit that is archived and transmitted (SPECS.md §3).
+  #
+  # What is deliberately *absent*: privatekey, presharedkey, psk, password,
+  # secret, auth-user-pass. Their presence still becomes a fact (`secrets[]`),
+  # their bytes never enter the output.
+  publish:
+    - listenport
+    - address
+    - dev
+    - port
+    - proto
+    - mode
+    - server
+    - client
+    - remote
+    - ca
+    - cert
+    - key
+    - tls-auth
+    - tls-crypt
+    - client-config-dir
+    - left
+    - right
+    - leftsubnet
+    - rightsubnet
+    - leftcert
+    - rightcert
+    - authby
+    - auto
+    - type
+    - endpoint
+    - allowedips
+    - publickey
+    - persistentkeepalive
+    - flags
+    - login-server
+
+  # Belt and braces: a key listed here is never stored, even if it is added to
+  # publish by mistake. Validation refuses the overlap, because two lists that
+  # disagree about a secret are a bug that only surfaces in an archived audit.
+  redact:
+    - privatekey
+    - presharedkey
+    - psk
+    - password
+    - secret
+    - auth-user-pass
+
+  products:
+    - name: wireguard
+      config_dirs: [/etc/wireguard]
+      module: /sys/module/wireguard
