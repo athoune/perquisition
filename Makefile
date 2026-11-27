@@ -31,8 +31,8 @@ DIST    := dist
 TARGETS := linux/amd64 linux/arm64
 
 .PHONY: all build build-norpm run test test-race cover vet lint staticcheck \
-        govulncheck mod-verify vendor-sync fmt check ci repro-check release stubs \
-        vendor tidy clean
+        govulncheck mod-verify vendor-sync fmt check check-analysis ci repro-check \
+        release stubs vendor tidy clean
 
 all: build
 
@@ -101,7 +101,7 @@ vendor-sync:
 	fi
 
 # Every gate this repository promises, in the order CI runs them.
-ci: check staticcheck govulncheck mod-verify vendor-sync repro-check
+ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-analysis
 	@echo "ci: all gates green"
 
 fmt:
@@ -109,6 +109,14 @@ fmt:
 
 # The gate an agent must pass before opening a branch for review.
 check: lint test
+
+# The same gate for Phase 2 under analysis/, which has its own toolchain
+# (uv + pytest, committed uv.lock — its vendoring). Deliberately *not* part of
+# `check`: a collector branch is Go-only work and must not require uv. `make ci`
+# runs both halves, and uv sync --locked fails if the lockfile no longer
+# matches pyproject.toml rather than quietly updating it.
+check-analysis:
+	cd analysis && uv sync --locked && uv run pytest
 
 # Two builds of the same tree must produce the same bytes. Pinned version, date
 # and commit: the point is to vary nothing except the clock.
