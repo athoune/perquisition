@@ -1200,7 +1200,10 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   write-capable syscalls on the host filesystem.
 - **Memory budget** (§4): full audit inside `docker run --memory=256m`; assert
   `audit.peak_rss_bytes` stays under the limit and that the process is never
-  OOM-killed.
+  OOM-killed. The gate also asserts that the measurement **exists**: a null is
+  not "within budget". It was null on every Linux host until 2026-11-27,
+  because `VmHWM` is printed as `12345 kB` and the unit suffix made the parse
+  fail — a gate that passed by measuring nothing.
 - **No network** (§8): a `DialContext` that panics on TCP dial, exercised by a
   full audit.
 - **systemd in CI**: privileged container with systemd, or a VM — assert

@@ -59,8 +59,8 @@ func selfCapEff() (*string, []string) {
 // peakRSSBytes returns VmHWM in bytes: the high-water mark, which is what a
 // memory budget is actually about (SPECS.md §4).
 func peakRSSBytes() *int64 {
-	kb, err := strconv.ParseInt(selfProcStatus()["VmHWM"], 10, 64)
-	if err != nil {
+	kb, ok := parseKilobytes(selfProcStatus()["VmHWM"])
+	if !ok {
 		return nil
 	}
 	b := kb * 1024
