@@ -237,7 +237,7 @@ mail.service - Mail unit
 
 // showTranscript carries one property block per unit §6.1.4 has to inspect.
 const showTranscript = `
-Name=banner.service
+Id=banner.service
 ActiveState=inactive
 SubState=dead
 UnitFileState=enabled
@@ -251,7 +251,7 @@ FragmentPath=/usr/lib/systemd/system/banner.service
 NeedDaemonReload=no
 NRestarts=0
 
-Name=cleanup.service
+Id=cleanup.service
 ActiveState=inactive
 SubState=dead
 UnitFileState=enabled
@@ -265,7 +265,7 @@ FragmentPath=/usr/lib/systemd/system/cleanup.service
 NeedDaemonReload=no
 NRestarts=0
 
-Name=cond.service
+Id=cond.service
 ActiveState=inactive
 SubState=dead
 UnitFileState=enabled
@@ -277,7 +277,7 @@ FragmentPath=/usr/lib/systemd/system/cond.service
 NeedDaemonReload=no
 NRestarts=0
 
-Name=loop.service
+Id=loop.service
 ActiveState=activating
 SubState=auto-restart
 UnitFileState=enabled
@@ -292,7 +292,7 @@ FragmentPath=/usr/lib/systemd/system/loop.service
 NeedDaemonReload=no
 NRestarts=7
 
-Name=mail.service
+Id=mail.service
 ActiveState=failed
 SubState=failed
 UnitFileState=enabled
@@ -307,7 +307,7 @@ FragmentPath=/usr/lib/systemd/system/mail.service
 NeedDaemonReload=no
 NRestarts=0
 
-Name=web.service
+Id=web.service
 ActiveState=inactive
 SubState=dead
 UnitFileState=enabled
@@ -754,7 +754,7 @@ func TestCauseBudgetIsBounded(t *testing.T) {
 		unitLines.WriteString(fmt.Sprintf("  %s loaded failed failed Unit\n", name))
 		fileLines.WriteString(fmt.Sprintf("%s enabled enabled\n", name))
 		failedLines.WriteString(fmt.Sprintf("  %s loaded failed failed Unit\n", name))
-		showLines.WriteString(fmt.Sprintf("Name=%s\nActiveState=failed\nSubState=failed\nUnitFileState=enabled\nType=simple\n\n", name))
+		showLines.WriteString(fmt.Sprintf("Id=%s\nActiveState=failed\nSubState=failed\nUnitFileState=enabled\nType=simple\n\n", name))
 	}
 	bins := []string{
 		fakeSystemctl(t, scTranscripts{
@@ -800,7 +800,7 @@ func TestTruncatedListingIsOurBudget(t *testing.T) {
 	// (AGENTS.md, hard rule 8).
 	units := "a.service loaded inactive dead A\n" + strings.Repeat("x", 4096)
 	ufs := "a.service enabled enabled\n" + strings.Repeat("y", 4096)
-	show := "Name=a.service\nActiveState=inactive\nSubState=dead\nUnitFileState=enabled\n" +
+	show := "Id=a.service\nActiveState=inactive\nSubState=dead\nUnitFileState=enabled\n" +
 		"Type=simple\nRemainAfterExit=no\nConditionResult=yes\n" + strings.Repeat("z", 4096)
 
 	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
@@ -871,7 +871,7 @@ func TestParseUnitFiles(t *testing.T) {
 
 func TestParseShow(t *testing.T) {
 	out := "" +
-		"Name=a.service\n" +
+		"Id=a.service\n" +
 		"ActiveState=failed\n" +
 		"Type=forking\n" +
 		"RemainAfterExit=no\n" +
@@ -879,7 +879,7 @@ func TestParseShow(t *testing.T) {
 		"StatusText=\n" +
 		"ConditionResult=yes\n" +
 		"\n" +
-		"Name=b.timer\n" +
+		"Id=b.timer\n" +
 		"ActiveState=active\n" +
 		"SubState=waiting\n" +
 		"Type=\n" +
@@ -887,7 +887,10 @@ func TestParseShow(t *testing.T) {
 		"OrphanLineWithoutEquals\n" +
 		"RemainAfterExit=maybe\n"
 
-	det, unparsed := parseShow(out)
+	det, unparsed, noDelimiter := parseShow(out)
+	if noDelimiter {
+		t.Fatal("an identity line was present, so nothing may be reported as unattributable")
+	}
 	if len(det) != 2 {
 		t.Fatalf("parsed %d units (%v), want 2", len(det), det)
 	}
@@ -944,7 +947,7 @@ cron.service enabled   enabled
 `,
 			activators:     "",
 			failActivators: true,
-			show: "Name=banner.service\nActiveState=inactive\nSubState=dead\n" +
+			show: "Id=banner.service\nActiveState=inactive\nSubState=dead\n" +
 				"UnitFileState=enabled\nType=simple\nRemainAfterExit=no\nConditionResult=yes\n",
 		})}
 	})
@@ -973,7 +976,7 @@ func TestFragmentCutByOurCapIsNotAFact(t *testing.T) {
 	line2 := "b.service loaded inactive de rest of a deliberately long description\n"
 	ufs := "a.service enabled enabled\nb.service enabled enabled\n"
 	cut := len(line1) + len("b.service loaded inactive de")
-	show := "Name=a.service\nActiveState=inactive\nSubState=dead\nType=simple\n" +
+	show := "Id=a.service\nActiveState=inactive\nSubState=dead\nType=simple\n" +
 		"UnitFileState=enabled\nRemainAfterExit=no\nConditionResult=yes\n"
 
 	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
@@ -1022,7 +1025,7 @@ func TestUnitFileListingFailureJudgesFromShow(t *testing.T) {
 `,
 			failUnitFiles: true,
 			failed:        "  mail.service loaded failed failed Mail\n",
-			show: "Name=mail.service\nActiveState=failed\nSubState=failed\n" +
+			show: "Id=mail.service\nActiveState=failed\nSubState=failed\n" +
 				"UnitFileState=enabled\nType=forking\nConditionResult=yes\n",
 		})}
 	})
@@ -1117,7 +1120,7 @@ banner.service enabled enabled
 cron.service enabled   enabled
 `,
 				failExtShow: true,
-				show: "Name=banner.service\nActiveState=inactive\nSubState=dead\n" +
+				show: "Id=banner.service\nActiveState=inactive\nSubState=dead\n" +
 					"UnitFileState=enabled\nType=simple\nRemainAfterExit=no\nConditionResult=yes\n",
 			}),
 			fakeJournalctl(t, journalTranscript, false, ""),
@@ -1179,7 +1182,7 @@ cron.service enabled   enabled
 `,
 				failed:     "  mail.service loaded failed failed Mail\n",
 				activators: "",
-				show: "Name=mail.service\nActiveState=failed\nSubState=failed\n" +
+				show: "Id=mail.service\nActiveState=failed\nSubState=failed\n" +
 					"UnitFileState=enabled\nType=forking\nConditionResult=yes\n",
 				failStatus: true,
 			}),
@@ -1222,7 +1225,7 @@ cron.service enabled   enabled
 getty@.service enabled enabled
 `,
 				refuseUnit: "getty@.service",
-				show: "Name=banner.service\nActiveState=inactive\nSubState=dead\n" +
+				show: "Id=banner.service\nActiveState=inactive\nSubState=dead\n" +
 					"UnitFileState=enabled\nType=simple\nRemainAfterExit=no\nConditionResult=yes\n",
 				argv: argvFile,
 			}),
@@ -1292,7 +1295,7 @@ banner.service enabled enabled
 web.service    enabled enabled
 `,
 				refuseUnit: "web.service",
-				show: "Name=banner.service\nActiveState=inactive\nSubState=dead\n" +
+				show: "Id=banner.service\nActiveState=inactive\nSubState=dead\n" +
 					"UnitFileState=enabled\nType=simple\nRemainAfterExit=no\nConditionResult=yes\n",
 			}),
 			fakeJournalctl(t, journalTranscript, false, ""),
@@ -1327,5 +1330,107 @@ func TestRefusedUnitPicksTheLongestMatchingName(t *testing.T) {
 	}
 	if got := refusedUnit(nil, []string{"foo.service"}); got != "" {
 		t.Errorf("got %q, want empty for a nil error", got)
+	}
+}
+
+// `Id=` is the delimiter systemd really prints. Asking for a property called
+// `Name` returned nothing on a real host: blocks arrived, none could be
+// attributed, and 18 enabled units came back "have no systemctl show
+// properties" while `systemctl show` exited 0. The fixtures now spell what
+// systemd spells, and this test pins the contract.
+func TestParseShowAttributesByIdentityLine(t *testing.T) {
+	det, unparsed, noDelimiter := parseShow("" +
+		"Id=web.service\n" +
+		"ActiveState=inactive\n" +
+		"SubState=dead\n" +
+		"\n" +
+		"Id=app.service\n" +
+		"ActiveState=active\n")
+	if noDelimiter {
+		t.Fatal("Id= lines are the delimiter: nothing may be unattributable")
+	}
+	if len(det) != 2 || det["web.service"] == nil || det["app.service"] == nil {
+		t.Fatalf("det = %v, want both units", det)
+	}
+	if det["web.service"].ActiveState != "inactive" {
+		t.Errorf("web.service active_state = %q", det["web.service"].ActiveState)
+	}
+	if unparsed != 0 {
+		t.Errorf("unparsed = %d, want 0", unparsed)
+	}
+}
+
+// The failure the real host produced must be reported, not absorbed: the
+// collector's note is what tells an operator the blind spot is ours.
+func TestParseShowWithoutAnIdentityLineIsReported(t *testing.T) {
+	det, unparsed, noDelimiter := parseShow("ActiveState=inactive\nSubState=dead\n")
+	if len(det) != 0 {
+		t.Fatalf("det = %v, want nothing attached", det)
+	}
+	if !noDelimiter {
+		t.Fatal("properties without any identity line must be reported as unattributable")
+	}
+	if unparsed != 0 {
+		t.Errorf("unparsed = %d, want 0: the lines were readable, only unattributable", unparsed)
+	}
+	// An empty output is an answer too, but not this failure.
+	if _, _, noDelim := parseShow(""); noDelim {
+		t.Error("an empty output has no identity line to miss")
+	}
+}
+
+// `Name=` was the first implementation's own invention, kept as a tolerated
+// spelling so an old transcript still parses instead of silently emptying.
+func TestParseShowToleratesTheNameSpelling(t *testing.T) {
+	det, _, noDelimiter := parseShow("Name=web.service\nActiveState=inactive\n")
+	if noDelimiter {
+		t.Fatal("Name= must still count as an identity line")
+	}
+	if det["web.service"] == nil || det["web.service"].ActiveState != "inactive" {
+		t.Fatalf("det = %v", det)
+	}
+}
+
+// The request half of the same bug: the fixtures prove the *parser* accepts
+// Id=, this proves we *ask* for it. A `systemctl show -p Name` on a real host
+// returned blocks with no identity line at all, because systemd has no `Name`
+// property — and the fake never noticed, since it only cats a transcript.
+func TestShowAsksForTheIdentityPropertyItCanAttribute(t *testing.T) {
+	argvFile := filepath.Join(t.TempDir(), "argv")
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{
+			fakeSystemctl(t, scTranscripts{
+				units:     "  banner.service  loaded inactive dead  Banner\n",
+				unitFiles: "banner.service enabled enabled\n",
+				show: "Id=banner.service\nActiveState=inactive\nSubState=dead\n" +
+					"UnitFileState=enabled\nType=simple\nRemainAfterExit=no\nConditionResult=yes\n",
+				argv: argvFile,
+			}),
+			fakeJournalctl(t, journalTranscript, false, ""),
+		}
+	})
+
+	raw, err := os.ReadFile(argvFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var showLine string
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(line, "show ") {
+			showLine = line
+			break
+		}
+	}
+	if showLine == "" {
+		t.Fatalf("systemctl show was never called:\n%s", raw)
+	}
+	if !strings.Contains(showLine, "-p Id") {
+		t.Errorf("show must ask for the identity property Id: %q", showLine)
+	}
+	if strings.Contains(showLine, "-p Name") {
+		t.Errorf("systemctl has no Name property; asking for it produced undelimited blocks: %q", showLine)
+	}
+	if res.Status != engine.StatusOK {
+		t.Errorf("status = %s (%v), want ok with attributed properties", res.Status, res.Error)
 	}
 }

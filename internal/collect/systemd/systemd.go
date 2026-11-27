@@ -921,8 +921,12 @@ func showDetails(ctx *engine.Context, units []string) showResult {
 	}
 	res.truncated = a.trunc
 	res.extErr = a.extErr
-	det, unparsed := parseShow(a.out)
+	det, unparsed, noDelimiter := parseShow(a.out)
 	res.det = det
+	if noDelimiter {
+		res.notes = append(res.notes,
+			"systemctl show returned properties but no Id= line to attribute them to: no unit properties were taken from this output")
+	}
 	if unparsed > 0 {
 		res.notes = append(res.notes, fmt.Sprintf(
 			"%d property value(s) from systemctl show were not understood and left null", unparsed))
@@ -967,10 +971,20 @@ func withoutUnit(names []string, drop string) []string {
 	return out
 }
 
-// coreProperties is §6.1.4 verbatim. Name goes first so every block of the
-// output can be attributed, whatever order systemd prints them in.
+// coreProperties is §6.1.4 verbatim plus the identity line (see below). Id
+// goes first so every block of the output can be attributed, whatever order
+// systemd prints them in.
+//
+// `Id` is not decoration: a batched `systemctl show a b c …` returns one flat
+// stream and something must say which unit each block belongs to. The spec's
+// list has no identity property, the first implementation asked systemd for
+// `Name` — which does not exist as a unit property — and a systemd that
+// suppresses unknown/empty properties therefore returned blocks with no
+// delimiter at all: on a real host, 18 enabled units came back "no properties"
+// while `systemctl show` happily exited 0. `Id` is the unit's name in
+// systemd.unit(5) and has been there since the D-Bus interface existed.
 var coreProperties = []string{
-	"Name", "ActiveState", "SubState", "UnitFileState", "Type", "RemainAfterExit",
+	"Id", "ActiveState", "SubState", "UnitFileState", "Type", "RemainAfterExit",
 	"Result", "ExecMainStatus", "ExecMainCode", "StatusText", "ConditionResult",
 	"FragmentPath", "NeedDaemonReload",
 }
@@ -980,12 +994,22 @@ var coreProperties = []string{
 var showProperties = append(append([]string{}, coreProperties...), "NRestarts")
 
 // parseShow turns `systemctl show` output into unit name → properties.
-// Blocks are delimited by their Name= line rather than by blank lines, so the
-// parser does not depend on how systemd separates multiple units.
-func parseShow(out string) (map[string]*detail, int) {
+// Blocks are delimited by their identity line, `Id=`, rather than by blank
+// lines, so the parser does not depend on how systemd separates multiple
+// units. `Name=` is tolerated as a spelling: the first implementation asked
+// systemd for a property called `Name` (it has none) and built its fixtures to
+// match, so old transcripts carry it.
+//
+// noDelimiter reports the failure mode a real host actually produced:
+// properties arrived, no identity line did, nothing could be attached, and
+// every unit looked like it had no properties at all. That used to be silent —
+// the collector has to say it instead of counting our own blind spot as 18
+// units with missing properties (AGENTS.md rule 8).
+func parseShow(out string) (map[string]*detail, int, bool) {
 	byName := map[string]*detail{}
 	var cur *detail
 	unparsed := 0
+	sawProperty := false
 	for _, line := range strings.Split(out, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -995,7 +1019,8 @@ func parseShow(out string) (map[string]*detail, int) {
 			unparsed++
 			continue
 		}
-		if key == "Name" {
+		if key == "Id" || key == "Name" {
+			sawProperty = true
 			if existing, ok := byName[val]; ok {
 				cur = existing
 			} else {
@@ -1004,8 +1029,9 @@ func parseShow(out string) (map[string]*detail, int) {
 			}
 			continue
 		}
+		sawProperty = true
 		if cur == nil {
-			continue // properties before any Name= line: nothing to attach to
+			continue // properties before any identity line: nothing to attach to
 		}
 		// An empty value is systemd saying nothing: null, not "" (§1.3).
 		if val == "" {
@@ -1015,7 +1041,7 @@ func parseShow(out string) (map[string]*detail, int) {
 			unparsed++
 		}
 	}
-	return byName, unparsed
+	return byName, unparsed, sawProperty && len(byName) == 0
 }
 
 // applyProperty stores one property, reporting whether the value was
