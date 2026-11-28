@@ -1,13 +1,22 @@
 # SPECS — perquisition
 
-Status: draft v0.6 (2026-11-27) — v1 scope is decided and the thirteen
+Status: draft v0.7 (2026-11-28) — v1 scope is decided and the thirteen
 collectors of that scope are implemented (`init`, `distribution`, `load`,
 `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
 `packages`, `kernelmodules`, `systemd`): engine, contracts and collector code
 are feature-complete for them. A fourteenth collector, `machine` (§6.13), and a
 fifteenth, `vpn` (§6.15), were added to the spec on 2026-11-27 and are both
-implemented. What is missing before a release is validation, not code — the golden integration runs of §11, the strace write-contract check and
-the CI gates of §8.
+implemented. A sixteenth, `ip` (§6.16), was specified on 2026-11-28 and is
+**not implemented yet**: that section is a work order, not a report. What is
+missing before a release is validation, not code — the golden integration runs
+of §11, the strace write-contract check and the CI gates of §8.
+Changes from v0.6: collector `ip` (§6.16) — the host's addresses and routing
+table, i.e. what `ip address list` and `ip route list` show, on a target whose
+toolset is unknown ahead of time. The section also writes down the one gap the
+spec cannot paper over: no file maps an IPv4 address to an interface, so the
+collector gains a kernel-API tier (`net` + `AF_NETLINK`, standard library,
+Linux only) between the files and the exec fallback — and §1.2's no-network
+sentence is amended in the open rather than broken quietly.
 Changes from v0.5: collector `vpn` (§6.15) — which VPN technologies are
 configured on a host and which are up, with their exposure and authentication
 mode. Four products (WireGuard, OpenVPN, IPsec, Tailscale), no exec in the
@@ -46,7 +55,10 @@ SBOM documents (SPDX/CycloneDX via syft) are produced and fed to Grype. Phase 3
 1. **Files first, exec last resort.** Prefer reading `/proc`, `/sys`, `/etc`
    directly. Executed commands are a fallback, used only after capability
    detection (`exec.LookPath`) and always with a timeout. The target's command
-   set is unknown by construction.
+   set is unknown by construction. One kernel-API tier exists, and only because
+   files cannot answer the question at all: `AF_NETLINK` through the standard
+   library's `net` package (§6.16), which is not a command, needs no privilege
+   and outranks exec for the facts it alone can attribute.
 2. **Strict read-only contract.** The probe writes nothing on the target — not
    `/tmp`, not logs, not state. The only write is the operator's `scp` of the
    binary itself. No scratch directory: every collector reads existing files,
@@ -57,7 +69,11 @@ SBOM documents (SPDX/CycloneDX via syft) are produced and fed to Grype. Phase 3
    `strace -f -e trace=openat,creat,unlink,rename,renameat` must show zero
    write-capable syscalls on the host filesystem (§11).
    No outbound network connection (the Docker unix socket is local IPC, not
-   network).
+   network). An `AF_NETLINK` socket to the running kernel (§6.16) is local IPC
+   of the same kind: no packet leaves the machine. The CI gate traces
+   `socket()` and allows only `AF_UNIX` and `AF_NETLINK` (§11) — a `DialContext`
+   check alone cannot see a netlink socket, and a guarantee that holds because
+   nothing was measured is the `VmHWM` defect §11 records.
 3. **Partial results are first-class.** Every collector reports its own status;
    one failure never aborts the audit. "Silently incomplete" is the worst
    failure mode for an audit tool.
@@ -450,6 +466,10 @@ Non-root: complete.
   service guess, source (`proc|ss`).
 
 Non-root: `partial` — ports complete, foreign process mapping missing.
+
+The addresses behind these sockets are §6.16's (`ip`); joining the two is
+Phase 2's job on two `results` entries, not a second read of `/proc/net/*`
+here.
 
 ### 6.10 Packages (`packages`) — replaces the syft SBOM
 
@@ -1007,6 +1027,261 @@ first commit.
 **Costs**: no new error code, no engine change, no dependency; the products,
 paths, allowlist and budgets are the `vpn:` block of `keywords.yaml` (§2).
 
+### 6.16 Interfaces, addresses and routes (`ip`)
+
+**Goal** (per user): what this host's IP configuration actually is — the facts
+`ip address list` and `ip route list` show — on a machine whose toolset is
+**unknown ahead of time** (no `ip`, no `ifconfig`, possibly neither). Read-only,
+no write, no outbound connection (§1.2). Every source that could not answer
+publishes its outcome, and a limit of ours is never dressed as a property of
+the host (§1.3, AGENTS rule 8).
+
+**Why a separate collector and not a field of `network` (§6.9).** Two
+structural reasons. Status is per collector, not per field: `network` is
+`partial` on every non-root run because foreign socket owners need root, and
+folding a complete address inventory into that envelope would report it as
+incomplete. And extending §6.9's `data` changes a published shape for every
+consumer, to answer a question §6.9 never asked. The join Phase 2 wants — which
+listener is reachable on which prefix — is a join across two `results` entries,
+which is exactly what the envelope is for.
+
+**The gap that shapes this collector: no file maps an IPv4 address to an
+interface.** IPv6 has one; IPv4 does not, and this is a missing fact, not a
+missing path:
+
+| question | IPv6 | IPv4 |
+|---|---|---|
+| address + prefix + interface | `/proc/net/if_inet6` (kernel scope and `IFA_F_*` flags included) | **no file** |
+| addresses, unattributed | — | `/proc/net/fib_trie` (leaves `/32 host LOCAL`) |
+| interface of a prefix | — | `/proc/net/route` |
+| interface attributes | `/sys/class/net/<if>/` | same |
+
+Crossing the last two IPv4 lines — "address X is inside prefix P, P is on eth0,
+therefore X is on eth0" — is an inference that is silently wrong with two
+interfaces on the same prefix, an address alias, or a VRF. It is rejected here
+for the reason §1.3 exists: a wrong positive sends someone to a server at 3
+a.m. Consequences: three tiers, one honest hole, and a **flat address list with
+a nullable `dev`** — never an address nested under the interface it
+"belongs" to, because nesting has nowhere to put the answer when attribution is
+unknown.
+
+**Sources, per fact.** Files first (§1.1); the ladder is per fact, because the
+sources do not cover the same ground:
+
+| fact | tier 1 | tier 2 | tier 3 |
+|---|---|---|---|
+| interface set | `/sys/class/net/*` | netlink | `ip link` |
+| MAC, MTU, `type`, operstate, carrier, master, peer | `/sys/class/net/<if>/` | — | `ifconfig -a` |
+| IPv6 address, prefix, scope, flags | `/proc/net/if_inet6` | netlink | `ip` |
+| IPv4 address **with** `dev` | netlink | `ip -j addr` → `ip -o addr` → `ip addr` (busybox) | `ifconfig -a` |
+| IPv4 address without `dev` | `/proc/net/fib_trie` | — | — |
+| routes, both families | `/proc/net/route`, `/proc/net/ipv6_route` | `ip -j route show table all` → `ip -o …` → `ip route …` | `route -n` |
+
+The sysfs tier reads exactly ten attributes per interface — `address`,
+`addr_len`, `mtu`, `type`, `operstate`, `carrier`, `flags`, `iflink`, `master`,
+`device` — and nothing else: no counters, no speed, no duplex, so a driver that
+blocks on a link negotiation is never poked.
+
+Sources are complementary, never averaged: `/sys` owns the link attributes,
+`/proc` owns the routes, netlink owns IPv4 attribution. Where two sources
+report the same field and disagree (§6.13 discipline), the conflict is
+published: both entries keep their `source`, and a note names the field.
+
+**Tier 2, netlink, and why it is not an exec.** `net.Interfaces()` and
+`net.Interface.Addrs()` from the standard library speak `AF_NETLINK`
+(`RTM_GETLINK`/`RTM_GETADDR`) to the running kernel: no dependency, no cgo, no
+external binary, no root, and the attribution is the kernel's own. It is a
+file-source equivalent, not a command, so it ranks above exec. Three
+constraints keep it honest:
+
+- **Linux only**, in `interfaces_linux.go` under `//go:build linux`, with an
+  `interfaces_other.go` stub in the spirit of `engine/kernel_darwin.go` — so
+  `go test` on a developer's machine exercises the file tiers against fixtures
+  instead of reading the host's interfaces.
+- **Gated on `ctx.Root.Live()`.** Netlink describes the *running* kernel, so it
+  is consulted only when the audited root is the live host; otherwise the
+  source publishes `outcome: not_attempted` with the reason. This is also what
+  makes the collector testable: `enginetest` roots are never live, so the
+  netlink tier can never leak the host's addresses into a fixture assertion.
+- **Contract.** An `AF_NETLINK` socket is local IPC with the kernel, the
+  category the Docker unix socket already occupies (§1.2). The CI gate traces
+  `socket()` and allows only `AF_UNIX` and `AF_NETLINK` (§11).
+
+`net` returns IPv4 addresses in 4- or 16-byte form with a mask in the matching
+form; `Mask.Size()` on a 16-byte mask for a 4-byte address yields `120` where
+the truth is `24`. Normalize with `To4()` **and** the mask's last four bytes
+before reading the prefix, and test both forms: a plausible wrong prefix is
+worse than a missing one.
+
+**Tier 3, exec, last resort.** Capability check first (`ctx.Exec.LookPath`),
+then the runner's timeout and output cap (§1.1). The order is decided by
+evidence, not by version number: `ip -j …` (JSON), and when the output is not
+JSON — an older iproute2 that rejects `-j`, or a busybox applet — `ip -o …`
+(one record per line), then plain `ip …` text, which busybox does produce.
+`ip` does not fall back to `ifconfig` for *attributes*: `/sys` already answered
+them. `ifconfig -a` and `route -n` are the final tier, for hosts where neither
+netlink nor `/proc` answered, and it is the tier that must be reported lossy:
+
+- `ifconfig` reads `SIOCGIFADDR` and shows **one address per family per
+  interface**: secondary addresses are invisible. A run whose IPv4 addresses
+  come from `ifconfig` is `partial` and says so; it can never be `ok`.
+- Two dialects must both parse: net-tools (`inet 10.0.0.2 netmask
+  255.255.255.0 broadcast …`) and busybox (`inet addr:10.0.0.2 Bcast:…
+  Mask:…`, `UP BROADCAST RUNNING MULTICAST MTU:1500`). This tier is not
+  academic: busybox's `CONFIG_IP` defaults to `n`, so embedded images and
+  appliances routinely ship `ifconfig` and `route` with no `ip` at all, and a
+  stripped container or a hand-built image does the same. It is a fallback for
+  a toolset nobody chose, not for a distro era — mainstream distributions have
+  installed iproute2 since well before the hosts this probe is likely to
+  audit.
+- `route -n` and `netstat -rn` read the main table only, like
+  `/proc/net/route`: no gain over the file tier, kept for the case where
+  `/proc` is unreadable and `ifconfig` still answered.
+
+**Route decoding traps**, both in tier 1, each producing a plausible wrong
+answer:
+
+- `/proc/net/route`: `Iface Destination Gateway Flags RefCnt Use Metric Mask
+  MTU Window IRTT`; destination, gateway and mask are 32-bit hex in **host
+  (little-endian) byte order**. `0000FFFF` is `255.255.0.0`, never
+  `0.0.255.255`.
+- `/proc/net/ipv6_route`: 32-hex-digit addresses in network order —
+  `dest dest_plen src src_plen gateway metric refcnt use flags iface`, every
+  field hex.
+- Both files dump the **main table only** (ID 254): policy routing, the `local`
+  table and `ip rule` are invisible. That is a limit of the source, published
+  as the `tables_visible` field — see the verdict rules for why it is not a
+  `partial`.
+
+**Data**:
+
+```jsonc
+{
+  "interfaces": [
+    { "name": "eth0", "index": 2, "type": 1, "kind": "ether",
+      "mac": "52:54:00:12:34:56", "mtu": 1500,
+      "operstate": "up", "carrier": true,
+      "flags": ["up", "broadcast", "multicast"], "flags_raw": "0x1003",
+      "master": null, "peer_index": null, "physical": true }
+  ],
+  "addresses": [
+    { "dev": "eth0", "family": "inet", "address": "192.168.1.10", "prefixlen": 24,
+      "class": "private", "scope": null, "flags": null, "source": "netlink" }
+  ],
+  "routes": [
+    { "family": "inet", "table": "main", "destination": "0.0.0.0", "prefixlen": 0,
+      "gateway": "192.168.1.1", "dev": "eth0", "metric": 100,
+      "flags": ["up", "gateway"], "flags_raw": "0x0003", "type": null,
+      "source": "proc" }
+  ],
+  "tables_visible": ["main"],   // ["all"] when an `ip … table all` exec answered
+  "sources": [ { "source": "sysfs|proc|netlink|exec",
+                 "path": "class/net/eth0/operstate", "outcome": "read",
+                 "value": "up", "detail": null } ]
+}
+```
+
+- `type` is the raw `ARPHRD_*` number; `kind` is its decoded name (`ether`,
+  `loopback`, `none` for `tun`, `ppp`, `tunnel`, `unknown`). The raw number is
+  always published, so an unmapped kind is evidence rather than a hole. `kind`
+  is how Phase 2 joins `vpn.instances[].interface` (§6.15) to its addresses.
+  `physical` is the presence of the `/sys/class/net/<if>/device` symlink,
+  `master` the bridge or bond that enslaves the interface (the symlink's
+  basename), and `peer_index` the `iflink` of a veth or tunnel whose peer lives
+  in another namespace: three sysfs facts, `null` when the attribute or the
+  symlink is absent.
+- `class` is **derived** from the address (loopback, link-local, private,
+  unique-local, global, multicast) and always present; `scope` is the kernel's
+  `RT_SCOPE`, present only when a source reports it (`null` for IPv4 from
+  `/proc`, which has no such column). Two fields on purpose: averaging a
+  derivation into a measurement is the `selinux` mistake (§6.7).
+- `flags` names only the bits the collector knows; `flags_raw` is what the
+  source printed, so an unknown bit is never dropped in silence — including
+  the `RTF_*` mask of a route. `flags: null` means "this source cannot express
+  it" (netlink has no address-flag word), `[]` means "looked, none".
+- `destination` is the network address in canonical form (`0.0.0.0`, `::`) and
+  the default route is `prefixlen: 0`: one vocabulary, no `default` string
+  mixed into an address column. `gateway` is `null` for a connected route, and
+  `type` (route type: `unicast`, `blackhole`, `unreachable`, …) is `null` when
+  the source cannot express it — `/proc` cannot.
+- `carrier` is `null` with a count in the note when the attribute returns
+  `EINVAL`/`EOPNOTSUPP`, which virtual devices do: "down" would be a claim
+  about the host (§1.3).
+- Arrays are sorted (§1.6): `interfaces` by `index`; `addresses` by
+  `(dev, family, address, prefixlen)` with a null `dev` first; `routes` by
+  `(family, prefixlen descending, destination, metric, dev)`; `sources` by
+  `(source, path)`. No lifetime, no counter, no timestamp anywhere: two runs on
+  an idle host must produce identical bytes.
+- `sources[]` uses §6.13's closed vocabulary — `read`, `absent`, `denied`,
+  `unparsable`, `not_attempted`, `failed` — with the path root-relative (§6.8)
+  and `null` for netlink and exec. `absent` for a file that was not there
+  (no IPv6 on this kernel), `not_attempted` for a tier skipped by a condition
+  (netlink in a fixture root or offline). One entry per consulted artifact, so
+  the sysfs tier makes the list grow linearly with the interface count — that
+  is what publishing negative evidence costs, and the 512-interface cap bounds
+  it.
+
+**Verdict rules.**
+
+- `ok` when every consulted source has an outcome and no expected one failed:
+  interfaces from `/sys`, IPv6 from `/proc/net/if_inet6` or netlink, IPv4
+  attributed, routes from `/proc` or `ip`. An `absent` artifact that means
+  "this kernel does not do that" is an answer, not a gap — no
+  `/proc/net/if_inet6` is "no IPv6 here", `outcome: absent`, still `ok`
+  (§6.13's line between `unknown` and `not_found`).
+- `partial` (`incomplete_data`) when an IPv4 address carries `dev: null` — the
+  attribution hole, named as ours — and when the `ifconfig` tier answered,
+  because its secondary addresses are invisible by construction.
+- `partial` (`permission_denied`, `budget_exceeded`) when a file that should
+  have answered was refused, or a cap was hit; the note names the path or
+  **our** budget, never the host (AGENTS rule 8).
+- `error` (`not_found`) only when nothing answered at all — the empty-root case
+  of the conformance suite: no `/sys/class/net`, no `/proc/net/route`, no `ip`.
+- **`tables_visible` is not a degradation.** A host whose policy tables we
+  cannot see is `ok` with `tables_visible: ["main"]`; turning that into
+  `partial` would fire on every host that never configured policy routing,
+  which is the finding nobody reads (§6.15's argument about CNIs). The field is
+  the disclosure, Phase 2 reads it, and the collector does not guess whether a
+  second table exists.
+- **Never `permission_denied` for a missing `dev`**: no privilege makes
+  `/proc/net/fib_trie` name an interface, and naming root as the remedy would
+  send the operator after the wrong thing.
+
+**Deliberately not collected.** Address lifetimes (`valid_lft`,
+`preferred_lft`) and interface counters change between two reads of the same
+host and would break §1.6; `qdisc`, `txqlen` and `altname` are not addressing;
+`ip neigh` is a volatile cache; `ip rule` is a separate fact set (§12); other
+network namespaces are invisible from the probe's namespace by construction and
+are not a gap to fill.
+
+**Budgets**: ≤ 512 interfaces, 4096 addresses, 4096 routes (over-cap is
+`partial`/`budget_exceeded` with the cap named); `/proc/net/fib_trie` ≤ 8 MiB,
+each route table ≤ 4 MiB, `/proc/net/if_inet6` ≤ 1 MiB, each `/sys` file ≤
+4 KiB, exec output capped by the runner. No walk beyond `/sys/class/net/*`, no
+sleep, no sampling.
+
+**Non-root**: complete. Nothing here needs root, and the matrix (§7) says so.
+The two failure modes are a masked `/proc` (container hardening) and a sandbox
+that refuses `AF_NETLINK`; both land on the file tiers.
+
+**Offline (`--root`)**: `skipped` with `offline_mode` (`Meta.RuntimeOnly: true`,
+engine-enforced, §4) — every source is the running kernel.
+
+**Meta**: `Name: "ip"`, `Summary: "Interfaces, addresses and routes"`,
+`RuntimeOnly: true`, `Privileged: false`, `Priority: 10` (cheap identity: a few
+hundred short reads and at most one netlink dump), not exclusive, not
+prerequisite, no `Stub`.
+
+**Costs and delivery**: no new error code, no engine change (`ctx.Root.Live()`
+already exists), **no dependency** — `net` is the standard library, so a new
+line in `go.mod` is the signal that something went wrong — and no
+`keywords.yaml` block: `ARPHRD_*`, `IFF_*` and `RTF_*` are closed kernel enums,
+so they live in code beside the parser, exactly like the socket-state table of
+§6.9. Three commits, each green alone: (1) the file tiers, `all/all.go`, the
+DATA-CHANGELOG row for the version this first ships in; (2) the netlink tier
+plus its non-Linux stub and the `socket()` gate of §11; (3) the exec tiers.
+§11 lists the fixtures.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -1019,6 +1294,7 @@ paths, allowlist and budgets are the `vpn:` block of `keywords.yaml` (§2).
 | selinux | no | complete |
 | machine | no | complete (root-only DMI serials `null` + note) |
 | network | no* | ports complete, foreign pid mapping missing (`partial`) |
+| ip | no | complete (routing tables beyond `main` only with an `ip` exec — see `tables_visible`) |
 | packages (host) | no | complete (package DBs world-readable) |
 | packages (containers) | root or docker group | `skipped` without socket access |
 | sudo | yes (0440 sudoers) | `sudo -n -l` best-effort, else `skipped` |
@@ -1193,6 +1469,18 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   fixture, because an allowlist that silently drops a structural keyword
   (`conn`, `config`) produces an empty list rather than an error, which "no VPN
   on this host" also produces.
+- **Addresses and routes** (§6.16): fixture roots for a bridged host (`lo`,
+  `eth0` with a secondary IPv4 and a link-local plus a global IPv6, a `tun`
+  device with `type 65534` and an `EINVAL` `carrier`), a kernel without IPv6
+  (`if_inet6` absent → `ok` with `absent`, never a gap), a refused
+  `/proc/net/route`, a truncated `fib_trie` (our budget, named in the note),
+  and the attribution hole (IPv4 with `dev: null` → `partial`, never `ok`).
+  The little-endian decode is asserted against a known table whose mask
+  disambiguates the two byte orders, and both `ifconfig` dialects plus all
+  three `ip` output shapes are parsed from fake binaries through `ctx.Exec.Path`
+  (`openrc_test.go` pattern). The netlink tier is `not_attempted` in every
+  fixture — roots are never live — so the assertions are deterministic on any
+  host, including the developer's Mac.
 - **Fuzz**: package DB parsers (`go test -fuzz`) — they read attacker-controlled
   files, and a panic there would take the whole audit down.
 - **Golden integration**: run the real binary in containers
@@ -1207,7 +1495,12 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   `skipped: "offline mode"` on every runtime one.
 - **Write contract** (§1.2): run under
   `strace -f -e trace=openat,creat,unlink,rename,renameat` and assert **zero**
-  write-capable syscalls on the host filesystem.
+  write-capable syscalls on the host filesystem. The same run traces `socket`
+  and asserts that the only address families ever created are `AF_UNIX` (the
+  Docker socket, §6.10) and `AF_NETLINK` (§6.16): no `AF_INET`/`AF_INET6`,
+  ever. Without this second trace the "no network" gate would pass on a
+  collector that opened a netlink socket — and a gate that passes by measuring
+  nothing is the `VmHWM` defect one bullet down.
 - **Memory budget** (§4): full audit inside `docker run --memory=256m`; assert
   `audit.peak_rss_bytes` stays under the limit and that the process is never
   OOM-killed. The gate also asserts that the measurement **exists**: a null is
@@ -1215,7 +1508,9 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   because `VmHWM` is printed as `12345 kB` and the unit suffix made the parse
   fail — a gate that passed by measuring nothing.
 - **No network** (§8): a `DialContext` that panics on TCP dial, exercised by a
-  full audit.
+  full audit — **plus** the `socket()` trace above, because a netlink socket
+  never goes through `DialContext` and would otherwise be invisible to the
+  gate that is supposed to forbid it.
 - **systemd in CI**: privileged container with systemd, or a VM — assert
   `should_run_violations` logic on a deliberately failed unit, plus a
   crash-looping unit (`Restart=always`, `NRestarts>0`) and a timer-triggered
@@ -1259,6 +1554,15 @@ From this spec's discussion:
   under `/sys/fs/bpf`, the kubelet unit — "is this a cluster node, and what
   carries its pod traffic" is a different question from "who can reach this
   host", and the two must not share a risk rule
+- policy routing rules (`ip rule show`) and the non-main tables that §6.16's
+  `tables_visible` names without reading: a rule set is its own fact
+  (`fwmark`, priorities, `from`/`to` selectors), the exec output is
+  version-dependent, and its tables are named in
+  `/etc/iproute2/rt_tables` — §6.16 publishes the tables it could see rather
+  than grow half a policy engine
+- interfaces of other network namespaces (`/var/run/netns`, `RTM_GETNSID`):
+  invisible from the probe's own namespace by construction; the question
+  belongs with the container/cluster surface, not with the host's addressing
 - VPN exec tiers, deliberately not in the first cut (§6.15): `wg show all dump`
   (needs root and the `wg` binary; peer handshake is volatile and the
   configuration already implies the peer set), `ip xfrm state` (the only way to
