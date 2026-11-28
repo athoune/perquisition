@@ -13,6 +13,7 @@ import (
 	_ "github.com/athoune/perquisition/internal/collect/cpu"
 	_ "github.com/athoune/perquisition/internal/collect/distribution"
 	_ "github.com/athoune/perquisition/internal/collect/init"
+	_ "github.com/athoune/perquisition/internal/collect/ip"
 	_ "github.com/athoune/perquisition/internal/collect/kernelmodules"
 	_ "github.com/athoune/perquisition/internal/collect/load"
 	_ "github.com/athoune/perquisition/internal/collect/machine"

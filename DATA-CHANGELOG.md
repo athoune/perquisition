@@ -17,3 +17,4 @@ published as `0.1.0`.
 | probe version | collector | change |
 |---|---|---|
 | 0.1.0 | all v1 collectors | initial published data shapes (`SPECS.md` §6) |
+| 0.3.0 | ip | new collector: interfaces, addresses, routes and `tables_visible` (`SPECS.md` §6.16) |
