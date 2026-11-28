@@ -512,3 +512,36 @@ func countAddrs(d data, family, addr string) int {
 	}
 	return n
 }
+
+// TestRouteGapsFollowTheAddressesThatExpectThem is the rule behind the two
+// route gaps: a family's table is expected exactly when the host holds
+// addresses of that family. Both /proc tables gone while ifconfig still
+// named addresses must report *both* families missing, not just the one an
+// absent /proc/net/if_inet6 would have excused.
+func TestRouteGapsFollowTheAddressesThatExpectThem(t *testing.T) {
+	files := fixtureMap()
+	delete(files, "/proc/net/route")
+	delete(files, "/proc/net/ipv6_route")
+	delete(files, "/proc/net/if_inet6") // the file's absence says nothing about routes
+
+	const fakeIfconfig = `#!/bin/sh
+printf '%s' 'eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500
+        inet 192.168.1.10  netmask 255.255.255.0  broadcast 192.168.1.255
+        inet6 fe80::1/64  scope link
+        ether 52:54:00:12:34:56  txqueuelen 1000  (Ethernet)
+'
+`
+	dir := enginetest.Tree(t, files)
+	res := collect(t, dir, enginetest.Options{}, func(ctx *engine.Context) {
+		installHelpers(t, dir, ctx, map[string]string{"ifconfig": fakeIfconfig})
+	})
+	if res.Status != engine.StatusPartial {
+		t.Fatalf("status = %s/%v, want partial", res.Status, res.Error)
+	}
+	all := res.Error.Message + "\n" + noteText(res)
+	for _, want := range []string{"IPv4 routes could not be read", "IPv6 routes could not be read"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing gap %q:\n%s", want, all)
+		}
+	}
+}

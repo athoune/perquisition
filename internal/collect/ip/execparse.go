@@ -384,7 +384,7 @@ func parseAddrRecord(fields []string, dev, source string) (address, bool) {
 			tok = after
 		}
 		head, _, _ := strings.Cut(tok, "/")
-		if net.ParseIP(head) == nil {
+		if net.ParseIP(stripZone(head)) == nil {
 			continue
 		}
 		idx, literal = i, tok
@@ -410,7 +410,7 @@ func parseAddrRecord(fields []string, dev, source string) (address, bool) {
 	// The prefix travels inside the address token ("192.168.1.10/24"); the
 	// tail keywords below only override it when they carry one (netmask,
 	// prefixlen).
-	if head, pref, slashed := strings.Cut(literal, "/"); slashed && head != "" {
+	if head, pref, slashed := strings.Cut(literal, "/"); slashed && stripZone(head) != "" {
 		if p, err := strconv.Atoi(pref); err == nil && p >= 0 && p <= maxPrefix(family) {
 			out.Prefixlen, hasPrefix = intPtr(p), true
 		}
@@ -432,13 +432,13 @@ func parseAddrRecord(fields []string, dev, source string) (address, bool) {
 		case f == "/":
 			// Never happens: iproute2 puts the prefix in the address token.
 		case f == "netmask":
-			if m := parseDottedMask(next()); m != nil && !hasPrefix {
+			if m := parseNetmask(next()); m != nil && !hasPrefix {
 				p := onesCount4(m)
 				out.Prefixlen, hasPrefix = intPtr(p), true
 				i++
 			}
 		case strings.HasPrefix(f, "Mask:"):
-			if m := parseDottedMask(strings.TrimPrefix(f, "Mask:")); m != nil && !hasPrefix {
+			if m := parseNetmask(strings.TrimPrefix(f, "Mask:")); m != nil && !hasPrefix {
 				p := onesCount4(m)
 				out.Prefixlen, hasPrefix = intPtr(p), true
 			}
@@ -455,15 +455,14 @@ func parseAddrRecord(fields []string, dev, source string) (address, bool) {
 		case strings.HasPrefix(f, "Scope:"):
 			out.Scope = strptr(strings.ToLower(strings.TrimPrefix(f, "Scope:")))
 		case f == "scopeid":
-			// "0x10<host>": the same RT_SCOPE byte /proc/net/if_inet6 prints.
-			hexPart := next()
-			if at := strings.IndexByte(hexPart, '<'); at >= 0 {
-				hexPart = hexPart[:at]
-			}
-			if v, err := parseHexUint(hexPart); err == nil {
-				if s, known := scopeName(uint(v)); known {
-					out.Scope = strptr(s)
-				}
+			// Linux net-tools prints `scopeid 0x10<host>`: the *word* after
+			// the hex is the scope, and it is read as the source's own
+			// vocabulary. BSD and macOS ifconfig print a bare `scopeid 0xe`
+			// — an interface index, not an RT_SCOPE — so without a word
+			// nothing is published: interpreting that hex as a scope would be
+			// a confident wrong value on exactly the hosts that print it (§1.3).
+			if word, known := scopeidWord(next()); known {
+				out.Scope = strptr(word)
 			}
 			i++
 		case f == "flags":
@@ -492,6 +491,17 @@ func finishAddr(out address, b addrFlagBuilder, hasPrefix bool) (address, bool) 
 	return out, true
 }
 
+// stripZone removes a zone identifier ("fe80::1%en0"): it names the
+// interface, which the record already carries as its dev — and net.ParseIP
+// refuses a zoned literal, so leaving it on would drop every link-local of an
+// ifconfig dialect that prints one (BSD and macOS do).
+func stripZone(s string) string {
+	if i := strings.IndexByte(s, '%'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
 // maxPrefix is the largest prefix a family admits — an address record whose
 // slash says otherwise is not published with it (§1.3).
 func maxPrefix(family string) int {
@@ -509,6 +519,7 @@ func maxPrefix(family string) int {
 // v6 address is normalised, never its family.
 func canonicalAddress(literal, family string) (string, bool) {
 	head, _, _ := strings.Cut(literal, "/")
+	head = stripZone(head)
 	ip := net.ParseIP(head)
 	if ip == nil {
 		return "", false
@@ -534,13 +545,43 @@ func canonicalAddress(literal, family string) (string, bool) {
 	}
 }
 
-// parseDottedMask reads a netmask into its four bytes.
-func parseDottedMask(s string) net.IPMask {
-	ip := net.ParseIP(s)
-	if ip == nil || ip.To4() == nil {
+// scopeidWord extracts the scope word of a Linux `scopeid 0x10<host>` value,
+// mapping net-tools' "universe" onto the vocabulary `ip addr` prints.
+func scopeidWord(v string) (string, bool) {
+	open := strings.IndexByte(v, '<')
+	if open < 0 {
+		return "", false // a bare hex value: an interface index, not a scope
+	}
+	rest := v[open+1:]
+	closing := strings.IndexByte(rest, '>')
+	if closing < 0 {
+		return "", false
+	}
+	switch word := strings.ToLower(rest[:closing]); word {
+	case "global", "universe", "host", "link", "site", "nowhere":
+		if word == "universe" {
+			return "global", true // RT_SCOPE_UNIVERSE is printed as global
+		}
+		return word, true
+	default:
+		return "", false
+	}
+}
+
+// parseNetmask reads a netmask in the two spellings ifconfig uses: the dotted
+// quad Linux net-tools prints (`netmask 255.255.255.0`) and the 0x hex word
+// BSD and macOS print (`netmask 0xff000000`). The hex word is big-endian —
+// unlike /proc/net/route's columns, which are host-order — because it is a
+// spelling of the dotted value, not a kernel struct dump (§6.16).
+func parseNetmask(s string) net.IPMask {
+	if ip := net.ParseIP(s); ip != nil && ip.To4() != nil {
+		return net.IPMask(ip.To4())
+	}
+	v, err := parseHexUint(s)
+	if err != nil || v == 0 && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(s)), "0x") {
 		return nil
 	}
-	return net.IPMask(ip.To4())
+	return net.IPMask{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}
 }
 
 // ---- ifconfig --------------------------------------------------------------
@@ -631,11 +672,35 @@ func scanIfconfigTokens(link *execLink, fields []string) {
 	}
 }
 
-// isHardwareLine reports whether a line is net-tools' hardware line: a type
-// word, an optional MAC, then `txqueuelen`.
+// isHardwareLine reports whether a line is an ifconfig hardware line: a
+// link-type word, then an optional MAC, then optionally net-tools'
+// `txqueuelen`. The three shapes are `loopback txqueuelen …` (Linux
+// net-tools), `ether 52:54:… txqueuelen …` and `ether 3c:22:…` (BSD and
+// macOS, which print neither the keyword nor a type line for loopback). The
+// type word is required so a one-token line like `options=1203<…>` can never
+// be read as a hardware line.
 func isHardwareLine(fields []string) bool {
-	return (len(fields) > 1 && fields[1] == "txqueuelen") ||
-		(len(fields) > 2 && fields[2] == "txqueuelen")
+	if !isTypeWord(fields[0]) {
+		return false
+	}
+	switch {
+	case len(fields) == 1:
+		return true
+	case looksLikeMAC(fields[1]):
+		return true
+	case fields[1] == "txqueuelen":
+		return true
+	}
+	return false
+}
+
+// isTypeWord reports whether a token is a link-type word this collector maps
+// onto §6.16's kind vocabulary. A word outside the vocabulary is not treated
+// as a hardware line at all, so an unrecognised token leaves `kind` null —
+// "the source printed a word" is not the same as "the source named a class",
+// and null says only what was actually read.
+func isTypeWord(tok string) bool {
+	return kindFromToken(tok) != "unknown" || tok == "unknown"
 }
 
 // linkEncap extracts the value of `encap:` up to the two-space-before-HWaddr
@@ -853,7 +918,7 @@ func parseRouteN(out string) ([]route, int, error) {
 			malformed++
 			continue
 		}
-		mask := parseDottedMask(fields[2])
+		mask := parseNetmask(fields[2])
 		if mask == nil {
 			malformed++
 			continue

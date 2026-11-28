@@ -407,3 +407,82 @@ func jsonOut(v any) (string, error) {
 	b, err := json.Marshal(v)
 	return string(b), err
 }
+
+// TestIfconfigBSDSpellings covers the two things a BSD/macOS ifconfig prints
+// that §6.16's two Linux dialects do not: a zoned IPv6 literal (`fe80::1%lo0`)
+// and a hex netmask (`netmask 0xff000000`). Neither is part of the spec's
+// dialects, but the probe runs on the developer's machine (§9, that is what
+// engine/kernel_darwin.go exists for), and dropping the records would leave a
+// hole the sources[] detail could only count, not explain.
+func TestIfconfigBSDSpellings(t *testing.T) {
+	out := `lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
+	options=1203<RXCSUM,TXCSUM,TXSTATUS,SW_TIMESTAMP>
+	inet 127.0.0.1 netmask 0xff000000
+	inet6 ::1 prefixlen 128
+	inet6 fe80::1%lo0 prefixlen 64 scopeid 0x1
+	nd6 options=201<PERFORMNUD,DAD>
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+	ether 3c:22:fb:aa:bb:cc
+	inet 192.168.1.13 netmask 0xffffff00 broadcast 192.168.1.255
+	inet6 fe80::52:4e9a:4d9a:666e%en0 prefixlen 64 secured scopeid 0xe
+`
+	res, err := parseIfconfig(out)
+	if err != nil {
+		t.Fatalf("parseIfconfig: %v", err)
+	}
+	if res.malformed != 0 {
+		t.Errorf("malformed = %d, want 0: a zoned literal must parse, not be dropped", res.malformed)
+	}
+	if len(res.links) != 2 || len(res.addrs) != 5 {
+		t.Fatalf("links=%d addrs=%d, want 2/5", len(res.links), len(res.addrs))
+	}
+
+	byAddr := map[string]address{}
+	for _, a := range res.addrs {
+		byAddr[a.Address] = a
+	}
+	loop, ok := byAddr["127.0.0.1"]
+	if !ok || loop.Prefixlen == nil || *loop.Prefixlen != 8 {
+		t.Errorf("hex netmask 0xff000000 = %+v, want a /8", loop)
+	}
+	lan, ok := byAddr["192.168.1.13"]
+	if !ok || lan.Prefixlen == nil || *lan.Prefixlen != 24 || lan.Dev == nil || *lan.Dev != "en0" {
+		t.Errorf("hex netmask 0xffffff00 = %+v, want a /24 on en0", lan)
+	}
+	zone, ok := byAddr["fe80::1"]
+	if !ok {
+		t.Fatalf("zoned literal dropped: %v", keysOf(byAddr))
+	}
+	if zone.Prefixlen == nil || *zone.Prefixlen != 64 || zone.Dev == nil || *zone.Dev != "lo0" {
+		t.Errorf("zoned link-local = %+v", zone)
+	}
+	// A bare `scopeid 0x1` is an interface index on BSD, not an RT_SCOPE:
+	// publishing "host" for it would be a confident wrong value (§1.3).
+	if zone.Scope != nil {
+		t.Errorf("scope = %q, want null: the source printed no scope word", *zone.Scope)
+	}
+	if _, dup := byAddr["fe80::1%lo0"]; dup {
+		t.Error("the zone id leaked into the published address")
+	}
+
+	// The hardware line BSD prints has no txqueuelen keyword.
+	en0 := res.links[1]
+	if en0.MAC == nil || *en0.MAC != "3c:22:fb:aa:bb:cc" {
+		t.Errorf("BSD ether line mac = %v", en0.MAC)
+	}
+	if en0.Kind == nil || *en0.Kind != "ether" {
+		t.Errorf("BSD ether line kind = %v, want ether", en0.Kind)
+	}
+	// `options=…` is one token and must not be read as a type line.
+	if _, has := byAddr["::1"]; !has {
+		t.Error("::1 missing from the BSD dialect")
+	}
+}
+
+func keysOf(m map[string]address) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

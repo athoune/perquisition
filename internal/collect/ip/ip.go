@@ -485,16 +485,21 @@ func (r *run) collectFactGaps() {
 			msg:  "IPv6 addresses could not be read: /proc/net/if_inet6 did not answer and no other tier carries them",
 		})
 	}
-	if !r.procRouteOK && !r.execRouteV4 && !r.gapMentions("net/route") {
+	// A family's routes are expected exactly when the host has addresses of
+	// that family: a kernel without IPv4 (or without IPv6) answers `absent`
+	// for the file, and "nothing to route" is not a gap — while a host that
+	// *does* hold addresses and got no table from any tier is incomplete, and
+	// the absence of /proc/net/if_inet6 says nothing about it (that file can
+	// be gone while another source publishes IPv6 addresses).
+	if !r.procRouteOK && !r.execRouteV4 && !r.gapMentions("net/route") &&
+		hasFamily(r.addrs, familyInet) {
 		r.gaps = append(r.gaps, gap{
 			code: engine.CodeIncomplete,
 			msg:  "IPv4 routes could not be read: /proc/net/route did not answer and no helper carried them",
 		})
 	}
-	// The IPv6 route file is only expected when the kernel does IPv6 at all:
-	// a kernel without it answers `absent`, which is "no IPv6 here", not a gap.
 	if !r.procV6RouteOK && !r.execRouteV6 && !r.gapMentions("net/ipv6_route") &&
-		r.ipv6Answered() && !r.procV6Absent {
+		hasFamily(r.addrs, familyInet6) {
 		r.gaps = append(r.gaps, gap{
 			code: engine.CodeIncomplete,
 			msg:  "IPv6 routes could not be read: /proc/net/ipv6_route did not answer and no helper carried them",
@@ -507,6 +512,17 @@ func (r *run) collectFactGaps() {
 		r.gaps = append(r.gaps, gap{code: engine.CodeIncomplete,
 			msg: "IPv4 addresses came from ifconfig: it shows one address per family per interface, so secondary addresses are invisible by construction, and a run from this tier can never be ok"})
 	}
+}
+
+// hasFamily reports whether any address of that family was published — the
+// condition under which that family's routing table is expected to exist.
+func hasFamily(list []address, family string) bool {
+	for _, a := range list {
+		if a.Family == family {
+			return true
+		}
+	}
+	return false
 }
 
 // gapMentions reports whether a gap already names this path or marker, so a
