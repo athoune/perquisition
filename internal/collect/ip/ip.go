@@ -271,6 +271,14 @@ type run struct {
 	ipv4Source        string // netlink | exec | proc: who answers IPv4
 	ipv6Source        string // proc | netlink | exec: who answers IPv6
 
+	// Exec-tier state (SPECS.md §6.16).
+	cmdDone        map[string]bool // one sources[] entry per command, ever
+	ifconfigUsed   bool            // IPv4 came from ifconfig: lossy by construction
+	execAttrsOK    bool            // a helper answered the link attributes
+	execLinkSource string          // and it was this command
+	execRouteV4    bool            // a helper answered the IPv4 routes
+	execRouteV6    bool            // and the IPv6 ones
+
 	// carrierUnknown collects the interfaces whose carrier attribute could
 	// not be measured, for the one note §6.16 asks for (a count, never a
 	// claim that the device is down).
@@ -293,6 +301,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		ctx:         ctx,
 		sources:     []source{},
 		ifaces:      map[string]*iface{},
+		cmdDone:     map[string]bool{},
 		indexToName: map[int]string{},
 	}
 
@@ -300,6 +309,8 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	r.readIfInet6()
 	r.readNetlink()
 	r.readProcRoutes()
+	r.execAddrLadder()
+	r.execLinkLadder()
 	// Tier 1 of "IPv4 address without dev" is only worth consulting when the
 	// tiers of "IPv4 address with dev" left nothing behind: fib_trie would
 	// publish the same addresses without an interface, and two entries for
@@ -307,7 +318,15 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	// complementary, never averaged (§6.16).
 	if !r.ipv4Attributed() {
 		r.readFibTrie()
+	} else {
+		// The tier ladder decided not to consult it: publish the condition, so
+		// a consumer can tell "fib_trie would only repeat what an attributed
+		// source already said" from "fib_trie was forgotten" (§6.13).
+		r.addSource(srcProc, "net/fib_trie", outcomeNotAttempted, nil, strptr(fmt.Sprintf(
+			"the %s tier answered the IPv4 attribution: fib_trie would publish the same addresses without an interface",
+			r.ipv4Source)))
 	}
+	r.execRouteLadder()
 
 	r.finalize()
 	return r.finish()
@@ -466,7 +485,7 @@ func (r *run) collectFactGaps() {
 			msg:  "IPv6 addresses could not be read: /proc/net/if_inet6 did not answer and no other tier carries them",
 		})
 	}
-	if !r.procRouteOK && !r.routesFromExec && !r.gapMentions("net/route") {
+	if !r.procRouteOK && !r.execRouteV4 && !r.gapMentions("net/route") {
 		r.gaps = append(r.gaps, gap{
 			code: engine.CodeIncomplete,
 			msg:  "IPv4 routes could not be read: /proc/net/route did not answer and no helper carried them",
@@ -474,12 +493,19 @@ func (r *run) collectFactGaps() {
 	}
 	// The IPv6 route file is only expected when the kernel does IPv6 at all:
 	// a kernel without it answers `absent`, which is "no IPv6 here", not a gap.
-	if !r.procV6RouteOK && !r.routesFromExec && !r.gapMentions("net/ipv6_route") &&
+	if !r.procV6RouteOK && !r.execRouteV6 && !r.gapMentions("net/ipv6_route") &&
 		r.ipv6Answered() && !r.procV6Absent {
 		r.gaps = append(r.gaps, gap{
 			code: engine.CodeIncomplete,
 			msg:  "IPv6 routes could not be read: /proc/net/ipv6_route did not answer and no helper carried them",
 		})
+	}
+	// §6.16's lossy tier: ifconfig reads SIOCGIFADDR and shows one address per
+	// family per interface, so a run whose IPv4 addresses come from it can
+	// never be ok — the secondary addresses are invisible by construction.
+	if r.ifconfigUsed {
+		r.gaps = append(r.gaps, gap{code: engine.CodeIncomplete,
+			msg: "IPv4 addresses came from ifconfig: it shows one address per family per interface, so secondary addresses are invisible by construction, and a run from this tier can never be ok"})
 	}
 }
 

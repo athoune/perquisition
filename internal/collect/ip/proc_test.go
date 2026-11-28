@@ -279,13 +279,17 @@ func TestFlagDecoding(t *testing.T) {
 		}
 	}
 
-	if got := decodeIFA(0x80); !reflect.DeepEqual(got, []string{"permanent"}) {
+	if got := decodeIFA(0x80, familyInet6); !reflect.DeepEqual(got, []string{"permanent"}) {
 		t.Errorf("decodeIFA(0x80) = %v, want [permanent]", got)
 	}
-	if got := decodeIFA(0x03); !reflect.DeepEqual(got, []string{"temporary", "nodad"}) {
-		t.Errorf("decodeIFA(0x03) = %v, want [temporary nodad]", got)
+	if got := decodeIFA(0x03, familyInet6); !reflect.DeepEqual(got, []string{"temporary", "nodad"}) {
+		t.Errorf("decodeIFA(0x03, inet6) = %v, want [temporary nodad]", got)
 	}
-	if got := decodeIFA(0); got == nil || len(got) != 0 {
+	// The one bit with two names: IFA_F_TEMPORARY == IFA_F_SECONDARY.
+	if got := decodeIFA(0x01, familyInet); !reflect.DeepEqual(got, []string{"secondary"}) {
+		t.Errorf("decodeIFA(0x01, inet) = %v, want [secondary] (the source's own word)", got)
+	}
+	if got := decodeIFA(0, familyInet6); got == nil || len(got) != 0 {
 		t.Errorf("decodeIFA(0) = %v, want a non-nil empty list (looked, none)", got)
 	}
 }

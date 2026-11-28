@@ -273,7 +273,7 @@ func parseIfInet6(content string) ifInet6Parse {
 			Address:   addr,
 			Prefixlen: &p,
 			Class:     classify(addr, familyInet6),
-			Flags:     decodeIFA(uint(flagBits)),
+			Flags:     decodeIFA(uint(flagBits), familyInet6),
 			FlagsRaw:  strptr("0x" + fields[4]),
 			Source:    srcProc,
 			ifIndex:   &idx,
@@ -327,13 +327,20 @@ var ifaBits = []struct {
 	{0x80, "permanent"},
 }
 
-// decodeIFA renders the known address-flag bits as names, in bit order.
-// Always non-nil: it is a lookup, and "looked, none" is [] (§6.16).
-func decodeIFA(bits uint) []string {
+// decodeIFA renders the known address-flag bits as names, in bit order, in the
+// vocabulary the record's family uses: IFA_F_TEMPORARY and IFA_F_SECONDARY are
+// one bit (0x01), and iproute2 prints "temporary" for inet6 and "secondary"
+// for inet — the source's own word is the one published, never the other
+// family's. Always non-nil: it is a lookup, and "looked, none" is [] (§6.16).
+func decodeIFA(bits uint, family string) []string {
 	out := []string{}
 	for _, b := range ifaBits {
+		name := b.name
+		if b.bit == 0x01 && family == familyInet {
+			name = "secondary"
+		}
 		if bits&b.bit != 0 {
-			out = append(out, b.name)
+			out = append(out, name)
 		}
 	}
 	return out
@@ -545,10 +552,15 @@ func leIPv4(s string) (net.IP, bool) {
 }
 
 // onesCount4 counts the set bits of a 4-byte mask: the prefix length of a
-// contiguous mask, and never a lie about a non-contiguous one.
-func onesCount4(mask net.IP) int {
-	v := mask.To4()
-	if v == nil {
+// contiguous mask, and never a lie about a non-contiguous one. It accepts both
+// net.IP and net.IPMask (they are []byte) and, like prefixLen, reads a
+// 16-byte mask through its last four bytes (§6.16's mask normalisation).
+func onesCount4(mask []byte) int {
+	v := mask
+	if len(v) == net.IPv6len {
+		v = v[net.IPv6len-net.IPv4len:]
+	}
+	if len(v) != net.IPv4len {
 		return 0
 	}
 	n := 0
