@@ -486,13 +486,34 @@ func TestSysfsMasterSymlink(t *testing.T) {
 
 // TestNetlinkIsNeverAttemptedInAFixture is the §11 determinism guard: netlink
 // describes the running kernel, so a fixture root must never consult it — on
-// any host, including the developer's Mac.
+// any host, including the developer's Mac. Both queries are still published
+// with their condition, because a source that was skipped by a condition is
+// exactly what not_attempted is for (§6.13).
 func TestNetlinkIsNeverAttemptedInAFixture(t *testing.T) {
 	d := dataOf(t, collect(t, bridgedTree(t), enginetest.Options{}, nil))
+	var seen []string
 	for _, s := range d.Sources {
-		if s.Source == srcNetlink && s.Outcome == outcomeRead {
+		if s.Source != srcNetlink {
+			continue
+		}
+		if s.Outcome == outcomeRead {
 			t.Fatalf("netlink was read from a non-live root: %+v", s)
 		}
+		if s.Path != nil {
+			t.Errorf("netlink source carries a path (%q): §6.16 says null for netlink", deref(s.Path))
+		}
+		seen = append(seen, deref(s.Value))
+		switch deref(s.Value) {
+		case nlLinkQuery, nlAddrQuery:
+		default:
+			t.Errorf("netlink source value = %q, want one of the two queries", deref(s.Value))
+		}
+		if deref(s.Detail) == "" {
+			t.Errorf("netlink source %q has no detail: a skipped tier must say why", deref(s.Value))
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("netlink sources = %v, want both queries published", seen)
 	}
 }
 

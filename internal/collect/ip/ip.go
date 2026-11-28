@@ -261,6 +261,7 @@ type run struct {
 
 	// Per-fact answers. A fact no source answered is a gap; a fact answered
 	// by a lesser tier keeps its `source` and may still be partial.
+	sysfsListFailed   bool   // /sys/class/net did not list the interfaces
 	procV6Read        bool   // /proc/net/if_inet6 answered IPv6
 	procV6Absent      bool   // no /proc/net/if_inet6: "no IPv6 on this kernel"
 	procRouteOK       bool   // /proc/net/route answered IPv4 routes
@@ -297,6 +298,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 
 	r.readSysfs()
 	r.readIfInet6()
+	r.readNetlink()
 	r.readProcRoutes()
 	// Tier 1 of "IPv4 address without dev" is only worth consulting when the
 	// tiers of "IPv4 address with dev" left nothing behind: fib_trie would
@@ -444,6 +446,14 @@ func (r *run) collectFactGaps() {
 			msg:  "no interface could be enumerated: /sys/class/net lists none and no other tier carries interface names",
 		})
 	}
+	// The interface set came from a fallback tier: the attributes have lost
+	// their owner. A refusal of /sys/class/net already speaks for itself
+	// (permission first, and the message would only be repeated here).
+	if r.sysfsListFailed && len(r.ifaces) > 0 && !r.gapMentions("class/net") {
+		r.gaps = append(r.gaps, gap{code: engine.CodeIncomplete, msg: fmt.Sprintf(
+			"/sys/class/net did not answer: physical is null on all %d interfaces, and operstate, carrier and type are only as complete as the fallback tier that named them",
+			len(r.ifaces))})
+	}
 	if r.ipv4Source == "" {
 		r.gaps = append(r.gaps, gap{
 			code: engine.CodeIncomplete,
@@ -565,12 +575,27 @@ func (r *run) tablesVisible() []string {
 	}
 }
 
-// addSource appends one consulted artifact.
+// addSource appends one consulted *file* artifact. File sources always carry a
+// root-relative path (§6.8).
 func (r *run) addSource(sourceName, path, outcome string, value, detail *string) {
 	p := path
 	r.sources = append(r.sources, source{
 		Source:  sourceName,
 		Path:    &p,
+		Outcome: outcome,
+		Value:   value,
+		Detail:  detail,
+	})
+}
+
+// addArtifact appends one consulted artifact that has no path — the netlink
+// queries and the helper commands. Their Path is null, and their Value carries
+// the artifact's identity instead ("RTM_GETADDR", "ip -j addr"), so two
+// pathless entries of one family stay distinguishable (§6.16).
+func (r *run) addArtifact(sourceName, outcome string, value, detail *string) {
+	r.sources = append(r.sources, source{
+		Source:  sourceName,
+		Path:    nil,
 		Outcome: outcome,
 		Value:   value,
 		Detail:  detail,
@@ -768,6 +793,87 @@ func classify(s string, family string) string {
 	default:
 		return classGlobal
 	}
+}
+
+// prefixLen reads a prefix from an address/mask pair that may be in 4-byte or
+// 16-byte form (SPECS.md §6.16): `net` returns IPv4 addresses in either form
+// with a mask in the matching form, and Mask.Size() on a 16-byte mask for a
+// 4-byte address yields 120 where the truth is 24. The mask is normalised
+// through To4() and its *last four bytes* first, and both forms are covered by
+// tests, because a plausible wrong prefix is worse than a missing one (§1.3).
+// A mask the kernel cannot express as a prefix yields false, and the published
+// prefixlen stays null.
+func prefixLen(ip net.IP, mask net.IPMask) (int, bool) {
+	if ip.To4() != nil {
+		m := mask
+		if len(m) == net.IPv6len {
+			m = m[net.IPv6len-net.IPv4len:]
+		}
+		if len(m) != net.IPv4len {
+			return 0, false
+		}
+		ones, bits := m.Size()
+		if bits != net.IPv4len*8 {
+			return 0, false // non-contiguous: not a prefix (§1.3)
+		}
+		return ones, true
+	}
+	if len(mask) != net.IPv6len {
+		return 0, false
+	}
+	ones, bits := mask.Size()
+	if bits != net.IPv6len*8 {
+		return 0, false
+	}
+	return ones, true
+}
+
+// flagNameAliases maps the words sources spell differently from the IFF name
+// onto it. Only spellings that really occur are listed: an alias table is a
+// vocabulary decision, and one entry that does not occur costs nothing while
+// one that does and is missing silently drops a flag.
+var flagNameAliases = map[string]string{
+	"point_to_point": "pointopoint", // ifconfig-style "point-to-point"
+}
+
+// flagBitsFromNames maps source-printed flag words (UP, lower_up, multicast…)
+// onto the IFF bit set the published arrays are ordered by, so every source
+// yields the same vocabulary in the same order. An unknown word contributes
+// nothing and is not an error: the source's raw form stays in flags_raw.
+func flagBitsFromNames(names []string) uint64 {
+	bits := uint64(0)
+	for _, n := range names {
+		n = strings.ReplaceAll(strings.TrimSpace(n), "-", "_")
+		if alias, ok := flagNameAliases[strings.ToLower(n)]; ok {
+			n = alias
+		}
+		for _, b := range iffBits {
+			if strings.EqualFold(n, b.name) {
+				bits |= b.bit
+			}
+		}
+	}
+	return bits
+}
+
+// iffFromNames renders source-printed flag names in §6.16's canonical order.
+// Display-only tokens such as iproute2's NO-CARRIER are dropped on purpose:
+// they are not bits, and the absence of "running" already says what they say.
+func iffFromNames(names []string) []string {
+	return decodeIFF(flagBitsFromNames(names))
+}
+
+// normalizeMAC lowercases a hardware address so one interface cannot have two
+// spellings of one field across sources (§6.13 publishes disagreements, it
+// does not invent them).
+func normalizeMAC(s string) string {
+	out := []byte(s)
+	for i, c := range out {
+		if c >= 'A' && c <= 'Z' {
+			out[i] = c + ('a' - 'A')
+		}
+	}
+	return string(out)
 }
 
 // outcomeOf maps an error onto the closed outcome vocabulary.

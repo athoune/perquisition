@@ -71,6 +71,7 @@ func (r *run) readSysfs() {
 	const dir = "class/net"
 	entries, err := r.ctx.Root.ReadDir("/sys/class/net")
 	if err != nil {
+		r.sysfsListFailed = true
 		r.addErrSource(srcSysfs, dir, err)
 		return
 	}
