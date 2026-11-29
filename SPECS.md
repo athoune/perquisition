@@ -2739,11 +2739,12 @@ one Go package, one YAML sub-block and its own fixtures.
 
 ```yaml
 vhosts:
-  max_files_per_instance: 16     # §6.15's numbers, same argument: partial must stay informative
-  max_bytes_per_file: 65536      # ReadFileLimited; a truncated read is published as such
-  max_include_depth: 8           # a cycle is detected on realpath, not by running out of depth
-  max_declarations: 512
-  max_glob_matches: 64           # one include pattern never expands past this
+  budget:                        # every value positive: a zero cap reads nothing (vpn, supervisors)
+    max_config_files: 16         # §6.15's numbers, same argument: partial must stay informative
+    max_config_bytes: 65536      # ReadFileLimited; a truncated read is published as such
+    max_include_depth: 8         # a cycle is detected on realpath, not by running out of depth
+    max_declarations: 512
+    max_glob_matches: 64         # one include pattern never expands past this
   nginx:
     main: [ /etc/nginx/nginx.conf ]
     disabled: [ /etc/nginx/sites-available ]
