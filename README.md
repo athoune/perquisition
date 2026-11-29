@@ -41,10 +41,12 @@ A third pass (2026-11-29, Ubuntu 26.04, arm64, root, all twenty collectors)
 exercised `supervisors`: it published the host's real `crond` and tmux server,
 deduplicated `/var/run` against `/run`, and named every absent manager. It
 also caught two defects — `atjobs`/`atspool` read as crontabs, and an entry
-budget applied to the raw `/tmp` listing instead of the filtered one — both
-fixed after the run. `SPECS.md` §11.1 keeps the ledger of what that host
-actually exercised and what only fixtures have, because the two are not the
-same claim.
+budget applied to the raw `/tmp` listing instead of the filtered one. Both
+were fixed and the pass was re-run on the same host: the spool defect is gone
+from the new output, while the budget one cannot be observed on a host that
+never reaches the cap and still rests on its test. `SPECS.md` §11.1 keeps the
+ledger of what a host actually exercised and what only fixtures have, because
+the two are not the same claim.
 
 | Collector | State | Notes |
 |---|---|---|

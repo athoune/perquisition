@@ -2915,10 +2915,11 @@ a row whose first server may still surprise us, and a document that hid the
 difference would be §1.3's silently incomplete answer, one level up from the
 payload.
 
-Scope for now: `supervisors` (§6.19), from a full live audit on 2026-11-29 —
-one Ubuntu 26.04 host, `arm64`, `systemd`, live mode, **as root**, all twenty
-collectors, exit 0. The audit file itself is not committed: §3 makes the
-envelope confidential and `.gitignore` enforces it.
+Scope for now: `supervisors` (§6.19), from two full live audits on 2026-11-29 —
+the same Ubuntu 26.04 host, `arm64`, `systemd`, live mode, **as root**, all
+twenty collectors, exit 0 — one at 18:22 on `28a6f7f`, one at 18:31 on
+`b64ffa1`, i.e. before and after the two fixes below. The audit files are not
+committed: §3 makes the envelope confidential and `.gitignore` enforces it.
 
 | Behaviour | Fixtures | Live |
 |---|---|---|
@@ -2936,15 +2937,18 @@ envelope confidential and `.gitignore` enforces it.
 | `--root`: declarations answer, `observed: unknown`, status `ok` | yes | **no** |
 | budget cut → `partial`/`budget_exceeded` | yes | **no** |
 | s6-rc oneshot/bundle → note and `partial`/`incomplete_data` | yes | **no** (no s6 on that host) |
-| `atjobs`/`atspool` pruned, never published as consulted crontabs | yes | **the defect was found live** — both appeared in `sources[]`; the fix (`d976ec4`) is fixture-tested only |
-| `max_entries` counts what the ladder matched, not the raw listing | yes | **the defect was found live** — the ladder reads `/tmp`, the host's busiest directory; the fix (`742c5d8`) is fixture-tested only |
+| `atjobs`/`atspool` pruned, never published as consulted crontabs | yes | **the defect was found live** (both appeared in `sources[]`); the 18:31 re-run on the same host no longer lists them, `crontabs/` still read |
+| `max_entries` counts what the ladder matched, not the raw listing | yes (300 neighbours, one real socket) | **not observable on that host**: nothing was cut, so the filter/cap order is asserted by the test only |
 
 Two consequences worth stating instead of leaving to the reader:
 
-- **The live run predates both fixes.** The audit came from commit `28a6f7f`;
-  `742c5d8` and `d976ec4` land after it and have only been through the test
-  suite. Re-running on the same host is the cheap way to close that, and it is
-  not the same evidence as the first run.
+- **A re-run can confirm one fix and not the other.** The 18:31 audit is the
+  same host as the 18:22 one and shows the spool fix by absence — but a host
+  that never reaches the entry cap cannot confirm where the cap was applied,
+  and pretending otherwise is the mistake this ledger exists to prevent. The
+  ordering fix still rests on the synthetic `/tmp`; what would retire that is a
+  host with more `tmux-*` entries than the budget, which is not a host anyone
+  should build.
 - **No host with a non-init supervisor has been audited.** supervisord, s6,
   s6-overlay, runit and dinit are the whole point of §6.19 and have only ever
   been seen in fixture trees; so has a screen holding sessions. The golden
