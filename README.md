@@ -16,7 +16,8 @@ and how to check it from outside the process in
 
 Phase 1 is **feature-complete**: the engine, the contracts and all thirteen v1
 collectors are implemented, plus the `machine` (`SPECS.md` §6.13), `vpn`
-(§6.15) and `ip` (§6.16) collectors — sixteen in all, none a stub. The
+(§6.15), `ip` (§6.16) and `provenance` (§6.21) collectors — seventeen in all,
+none a stub. The
 write-and-socket contract of §1.2/§11 is now a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What
@@ -49,6 +50,7 @@ a gate; until then, "works on that host" is one sample, not evidence.
 | `selinux` | implemented | selinuxfs enforce/policyvers, `/etc/selinux/config`, boot parameters, our own context; `disabled`/`not_booted`/`unknown` kept apart |
 | `sudo` | implemented | `NOPASSWD: ALL` + `!authenticate` from sudoers and includes, specific `NOPASSWD` commands in `nopasswd_commands[]`, aliases in `unresolved_aliases[]`, all anchored `file:line`; `sudo -n -l` fallback, `partial` by construction |
 | `packages` | implemented | dpkg, apk, pacman, rpm, gentoo into one normalized inventory, each parse cross-checked against the manager's own tally (a dpkg stanza with no `Version:` is kept, `version: null`); container packages via the Docker HTTP API over its unix socket; `--collect-raw-pkgdb` opt-in |
+| `provenance` | implemented | the owner of every running executable, from the five managers' file lists (dpkg `.list`, apk `F:`/`R:`, pacman `files`, gentoo `CONTENTS`, rpm headers), resolved through `update-alternatives` so the owner is the *target's* — `/usr/bin/awk` belongs to no package, `/usr/bin/mawk` does; `state` carries the upgrade-without-restart case (`" (deleted)"`), `location` is a closed vocabulary orthogonal to `owner` (distro, usr_local, opt, home, …, container_overlay — a merged-root path is never attributed to the host's databases), and PATH shadowing is published both ways; `repos[]` (apt one-line + deb822, `.repo`, apk, pacman with `Include`, key *paths* never key bytes, `trusted=yes` as `gpg_check: false`) and `history[]` (apt `history.log` + `.gz` with its `Commandline:`, zypper with its repository column) are evidence, never an origin verdict — an unowned path degrades the result whenever a database exists and could not be read |
 | `kernelmodules` | implemented | loaded modules from `/proc/modules`, built-in ones from the `/sys/module` difference, readable parameters under the 4 KB bound; an unreadable one is named, not just counted |
 | `machine` | implemented | bare metal vs VM, hypervisor and platform from DMI, `/proc/cpuinfo`, sysfs and a fallback `systemd-detect-virt`; every consulted source publishes an outcome (`read\|absent\|denied\|unparsable\|not_attempted\|failed`), and a hardware-vendor DMI with virtualization evidence is published as a conflict, not averaged away |
 | `systemd` | implemented | the should-run rule with the oneshot, crash-loop, active-trigger and template exceptions; `--failed` with causes; file fallback in `--root` |
@@ -134,7 +136,10 @@ Measured stripped size with every collector linked: **12.3 MB**
 **136 KiB** to `linux/amd64` (11,948,192 → 12,087,456 bytes against `c33384c`),
 which is what four ladders and one shared parser cost when nothing is
 exec'd; the `ip` collector then added **212 KiB** (12,087,456 → 12,304,544
-bytes), for its file, AF_NETLINK and exec tiers with no dependency. The binary
+bytes), for its file, AF_NETLINK and exec tiers with no dependency; the
+`provenance` collector added **152 KiB** (12,304,544 → 12,460,192 bytes), which
+is five ownership lookups, four configuration parsers and a `/proc` walk over
+the code `go-rpmdb` already links. The binary
 is not where `go-rpmdb` costs:
 `vendor/` is 137 MB of source, 70 MB of it `modernc.org/libc` shims, and
 `-tags norpm` does not shrink that. See `DEPENDENCIES.md` §2.1.

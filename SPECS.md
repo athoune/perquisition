@@ -1940,6 +1940,196 @@ names). Budgets there: 16 config files per manager, 64 KiB per file, depth 2,
 therefore informative, the argument §6.15 makes for the same numbers. The shared
 `internal/svc/` extraction is paid in §6.18, not twice.
 
+### 6.21 Provenance (`provenance`)
+
+§6.20 is `accounts` (the host's own uid→account table), specified in the
+containers/posture draft of this same batch; the sections are independent and
+the number is theirs, so this one starts at 6.21 rather than renumbering a
+section that is already written elsewhere.
+
+**Goal** (per user): for an application that is *running*, was it installed from
+a distribution package, from a third-party repository, or by hand in `/home`,
+`/opt`, `/usr/local`? Containers are covered elsewhere — §6.18 reads each
+image's own databases — so this section is about the host's running surface and
+about the one thing §6.10 cannot answer: an inventory says *this package is
+installed*, never *this file came from a package*.
+
+**It names paths, never processes.** The process table is §6.17's, and §3.1 is
+explicit: a collector that publishes a pid without its `cgroup` leaves the local
+phase unable to place it. So this collector walks `/proc/<pid>/exe` to learn
+*which paths* to attribute, and publishes the *paths*: the join to §6.17 is
+`paths[].path = processes[].exe`, which needs no identity and no second tree. The
+counts it could not read stay in `coverage`, because they are why a path is
+missing from the list (§1.3).
+
+**Three questions, three sources, three different reliabilities.**
+
+| Question | Source | Reliability |
+|---|---|---|
+| What is running? | `/proc/<pid>/exe` | complete with root; refused per process without it |
+| Who owns that file? | the managers' file lists | a *negative* claim: degrades when a database cannot be read |
+| Where did it come from? | configured repositories + install logs | partial by nature: not recorded by dpkg, apk, pacman, gentoo |
+
+**Surface.** `/proc/<pid>/exe`, pids ascending, 3 s budget. The kernel appends
+`" (deleted)"` when the running inode is no longer at that path: that is the
+upgrade-without-restart case, published as `state: "deleted"` with `target`
+naming what is at the path *now* (null when the replacement was removed too).
+ENOENT means a kernel thread and is counted, not reported as a gap. A refusal
+means "no path to attribute": it is counted in `coverage.processes_denied` and
+degrades the result, never invented as an unreadable row.
+
+**Ownership is a reverse index.** The lookup walks each database once and tests
+every recorded path against the set of wanted paths, so the cost follows the
+host and not the number of processes: a per-path query would be O(paths ×
+packages) on dpkg, which has no index at all. Five managers, five sources:
+
+| Manager | File list | Cost |
+|---|---|---|
+| dpkg | `/var/lib/dpkg/info/<pkg>.list`, one per package | thousands of small reads |
+| apk | `F:` + `R:` lines of `/lib/apk/db/installed` | free (the DB is read anyway) |
+| pacman | `/var/lib/pacman/local/<pkg>/files` | one file per package |
+| gentoo | `/var/db/pkg/<cat>/<pkg>/CONTENTS` | one file per package |
+| rpm | the header's file list, through `go-rpmdb` | one DB open, filtered |
+
+The dpkg status file is the authority on *what is installed*, and dpkg keeps the
+`.list` of a removed package forever, so reading the lists without reading the
+status would attribute a hand-installed binary to a package removed months ago.
+The install test is the tri-state field: desire `install` **or** `hold`, flag
+`ok`, state `installed` or one of `unpacked`/`half-configured`/triggers (an
+interrupted upgrade leaves files behind); `config-files` and `not-installed` do
+not. A `hold`-prefixed check on the desire field would silently drop every held
+package, which is a package whose files are on disk.
+
+Two managers claiming one path (an `alien` host) is published as a conflict
+note with both names, never averaged (§6.13's rule). A build with `-tags norpm`
+must report an rpm database present-but-unreadable as `partial` (`unsupported`),
+not as "no rpm host": a missing backend is a coverage gap, not a property of the
+host.
+
+**Resolution.** The owner is the owner of the *target*, not of the path: on
+Debian `/usr/bin/awk`, `cc` and `java` are `update-alternatives` symlinks that
+belong to **no** package, while their targets do. The chain is published
+(`symlink_chain`, `managed_by_alternatives`), bounded at 12 hops; a chain that
+does not terminate is `unreadable`, never a guessed hop.
+
+**Location is orthogonal to ownership.** `owner` (package or null) and
+`location` (closed vocabulary: `distro`, `usr_local`, `opt`, `home`, `srv`,
+`snap`, `flatpak`, `nix`, `container_overlay`, `tmp`, `var`, `other`) are two
+facts; averaging them loses both, the way averaging config and runtime did in
+§6.7. A path under a container's merged root is `container_overlay` and is *not*
+attributed against the host's databases — its owner is the image's database,
+which §6.18 publishes. On a live host a containerized process shows up as
+`/var/lib/docker/overlay2/<id>/merged/...` (or a containerd snapshot path), so
+this branch is the difference between "a container runs nginx" and "nginx was
+installed by hand".
+
+**Shadowing.** For every attributed path, the same basename in the other
+configured `PATH` directories is attributed too (`shadowed[]` both ways). The
+finding is the classic one: `/usr/local/bin/foo` runs, the packaged
+`/usr/bin/foo` does not, and the versions differ. Bounded by the probe's own
+`exec.path` (never the operator's inherited `PATH`) and 16 directories.
+
+**Origin is evidence, not a verdict.** Published:
+
+- `repos[]`: apt one-line and deb822 (`signed-by` as key *paths*, never bytes;
+  `trusted=yes` becomes `gpg_check: false`), dnf/yum/zypper `.repo` sections
+  (`enabled`, `gpgcheck`, baseurl or metalink as written),
+  `/etc/apk/repositories`, `/etc/pacman.conf` with a one-level `Include` into a
+  mirrorlist (`$repo` and `$arch` kept verbatim: substituting them certifies an
+  expansion we did not check). A commented-out source is not published — an
+  operator's `#` is not a fact about a repository;
+- `history[]`: `/var/log/apt/history.log` and its `.gz` rotations (stdlib gzip,
+  decompression bounded) with `Commandline:` — the only record that separates
+  `apt install nginx` from `apt install ./nginx.deb`, i.e. a repository install
+  from a hand-installed package that dpkg still calls owned — and
+  `/var/log/zypp/history`, the one log that records the repository id.
+
+Deliberately **not** done here: matching an installed version against each
+repository's index. That match is how the Debian family would answer "this exact
+version came from that URL", but apt lists are usually lz4-compressed (a
+decompressor is a new dependency; `DEPENDENCIES.md` closes the list at two) and
+the filename→URL mapping is heuristic. dnf's `history.sqlite` records the
+repository per transaction and would need the sqlite engine under *both* build
+tags; that is a dependency decision, so the gap is announced in a note instead
+of hidden. A log that rotated is an absence that proves nothing, which is why
+`history[]` is evidence with its file and line, not an `origin` field.
+
+**Data**:
+
+```jsonc
+{
+  "paths": [                            // sorted by path
+    { "path": "/usr/bin/awk",           // as the process references it
+      "target": "/usr/bin/mawk",        // what actually runs, after symlinks
+      "symlink_chain": ["/usr/bin/awk", "/etc/alternatives/awk"],
+      "managed_by_alternatives": true,
+      "state": "ok",                    // ok | deleted | missing | unreadable
+      "owner": { "manager": "dpkg", "name": "mawk", "version": "1.3.4-3",
+                 "arch": "amd64", "source": "mawk",
+                 "db": "/var/lib/dpkg/status" },   // null when no package claims it
+      "location": "distro",
+      "shadowed": ["/usr/local/bin/awk"] },        // omitted when none
+  ],
+  "repos":   [ { "manager": "apt", "file": "…/docker.list", "line": 1,
+                 "id": null, "url": "https://download.docker.com/linux/debian",
+                 "suite": "bookworm", "components": ["stable"],
+                 "signed_by": ["/etc/apt/keyrings/docker.gpg"],
+                 "enabled": true, "gpg_check": null } ],
+  "history": [ { "manager": "apt", "at": "2026-11-21  08:00:00",
+                 "command": "apt install ./local-tool.deb",
+                 "repo": null,
+                 "packages": ["local-tool:amd64 (0.1)"] } ],
+  "coverage": { "surface": "proc",     // proc | walk
+                "processes_scanned": 214, "processes_denied": 0,
+                "kernel_threads": 48,
+                "paths": 96, "owned": 88, "unowned": 8,
+                "managers": [ { "manager": "dpkg", "db": "/var/lib/dpkg/status",
+                                "read": true, "files": 1840, "note": null } ] }
+}
+```
+
+**Status.** `ok` when every existing database was read and the surface was not
+truncated; otherwise `partial` with the first cause as `error.code` —
+`permission_denied` (refused processes), `budget_exceeded` (a named budget),
+`incomplete_data` (a database that exists and could not be read: the reason
+"unowned" must never be believed), `parse_error`, `unsupported` (the `norpm`
+build on an rpm host). An audit with no package database at all stays `ok` with
+a note: "every path is unowned by construction, which proves nothing".
+
+**Budgets**: 3 s for `/proc`; 20 000 dpkg `.list` files, 4 MiB each, 96 MiB
+total; 50 000 pacman directories; 200 000 gentoo package directories;
+2 000 000 rpm file entries and 5 s, whichever comes first; 5 000 files and depth
+4 for the offline walk (with the cache/build directories pruned); 2 000 repos,
+500 files per configuration directory, 1 MiB per file, 200 history entries.
+Every hit is named in a note.
+
+**Non-root**: the surface is read, foreign `/proc/<pid>/exe` is refused →
+`partial`/`permission_denied` with the count; the file lists are world-readable,
+so the ownership index is complete. **Offline (`--root`)**: not skipped — there
+is no process tree in an image, so the surface becomes a bounded walk of the
+out-of-distro roots (`/usr/local/{bin,sbin,libexec}`, `/opt`, `/srv`, `/home`,
+`/root`; FHS 3.0 ch. 4) and a note says that "running" is unknown. That is the
+container-image half of the question: which files of this image did no package
+manager install.
+
+**Meta**: `Name: "provenance"`, `Summary: "Running executables: package owner,
+location class, configured repositories"`, `RuntimeOnly: false` (the ownership
+half answers on an image), `Privileged: true` (foreign `/proc/<pid>/exe`),
+`Priority: 55` (between the cheap identity wave and the heavy inventory: the rpm
+lookup opens the database `packages` also opens, so they must not share a wave),
+not exclusive, not prerequisite, no `Stub`.
+
+**Costs**: no new dependency and no new error code; the one dependency touched
+is `go-rpmdb`, already linked for §6.10. The rpm candidate list and the
+containment guard for its OS path are duplicated from `packages`, where both are
+unexported. That duplication is temporary and has a named owner: the
+`engine/ospath` branch adds `Root.OSPath` to `fsx` (§4), after which this
+collector drops its copy — the same change removes `packages`' false refusal of
+an image whose database is reached through an absolute symlink. No
+`keywords.yaml` block either: the walk roots, the location classes and the
+alternative directory are closed lists, and the shadow directories are
+`exec.path`, which already exists.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -1959,6 +2149,7 @@ therefore informative, the argument §6.15 makes for the same numbers. The share
 | supervisors | no | `/var/spool/cron` and per-user `/run/screen`, `/tmp/tmux-*` `denied` (`partial`) |
 | packages (host) | no | complete (package DBs world-readable) |
 | packages (containers) | root or docker group | that container's packages only; the inventory is `containers` (§6.18) |
+| provenance | no* | ownership complete (file lists are world-readable); a foreign `/proc/<pid>/exe` is refused → `partial` with the count, and those paths are absent rather than guessed |
 | sudo | yes (0440 sudoers) | `sudo -n -l` best-effort, else `skipped` |
 | ansible | no* | `/etc` scanned, root/home trees missing (`partial`) |
 | vpn | yes (0700 configs, tailscaled state) | world-readable configs published, interfaces complete; a refused directory is `denied` and named in `sources[]` (`partial`) |
@@ -2126,6 +2317,24 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
 - **Package inventory**: per fixture, assert the exact package/version set
   against a golden list, and assert the count cross-check of §6.10 catches a
   truncated file (feed a truncated dpkg `status`, expect `partial` not `ok`).
+- **Provenance** (§6.21): fixture trees for the cases that produce a wrong
+  verdict rather than a missing one — a `hold ok installed` package (held is
+  installed: a desire-field prefix check drops it), a `deinstall ok
+  config-files` package whose `.list` still names a binary that now lives in
+  `/opt` (must stay unowned), an `update-alternatives` chain (`/usr/bin/awk` →
+  `/etc/alternatives/awk` → `/usr/bin/mawk`: owner of the *target*, chain
+  published), a hand-installed `/usr/local/bin/nginx` shadowing the packaged
+  `/usr/sbin/nginx` (both attributed, both sides of `shadowed[]`), a
+  `" (deleted)"` exe with and without a replacement on disk, a container merged
+  path (never attributed to the host's databases), an unreadable
+  `/var/lib/dpkg/info` and a refused `/proc/<pid>/exe` (both `partial`, never a
+  clean "unowned", and a refused path is absent rather than guessed), and an
+  offline image whose surface is the out-of-distro walk. The parsers get their
+  own fixtures: apt one-line and deb822 (including `trusted=yes` →
+  `gpg_check: false` and `signed-by` as a path), `.repo` sections with
+  `enabled=0`, apk tags, `pacman.conf` with an `Include` into a mirrorlist, apt
+  `history.log` with a comma inside the version tuple and a rotated `.gz`, and
+  zypper's repository column.
 - **VPN** (§6.15): per product, the normal case and the degraded one — a 0700
   config directory and a 0700 `/var/lib/tailscale` (`partial`/
   `permission_denied`, with the directory named in `sources[]`), an absent
@@ -2266,9 +2475,12 @@ From this spec's discussion:
 - ~~processes snapshot~~ **promoted to §6.17** (`/proc` reads, no gopsutil:
   a dependency for four fields is not a trade worth making)
 - out-of-distro root services (from `TODO.md`): units/binaries outside `/usr`,
-  `/opt` services — half-answered now by §6.1's `main_pid` + §6.17's `exe`
-  (`/opt/…` under a unit is visible); what stays open is "a root-owned binary
-  nothing supervises", which needs the process table *and* a judgment
+  `/opt` services. Half-answered now — the *binary* half is §6.21
+  (`provenance`: file lists say whether a package installed it), and a unit's
+  own binary is visible through §6.1's `main_pid` + §6.17's `exe`. What stays
+  open is "a root-owned binary nothing supervises", which needs the process
+  table *and* a judgment; the unit half (`ExecStart` of §6.1's fragments) is
+  still unparsed
 - osquery integration, sift-based search, external recon (TLS, favicon —
   `TODO.md` §Outside): backlog, not probe material
 - machine platform corroboration: cloud-init's own record
