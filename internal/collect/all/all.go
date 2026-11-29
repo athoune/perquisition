@@ -22,6 +22,7 @@ import (
 	_ "github.com/athoune/perquisition/internal/collect/openrc"
 	_ "github.com/athoune/perquisition/internal/collect/packages"
 	_ "github.com/athoune/perquisition/internal/collect/processes"
+	_ "github.com/athoune/perquisition/internal/collect/provenance"
 	_ "github.com/athoune/perquisition/internal/collect/selinux"
 	_ "github.com/athoune/perquisition/internal/collect/sudo"
 	_ "github.com/athoune/perquisition/internal/collect/systemd"
