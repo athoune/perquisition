@@ -280,6 +280,9 @@ func TestServiceDirs(t *testing.T) {
 	if scan.Instances[0].Kind != svc.KindRunit || scan.Instances[1].Kind != svc.KindS6 {
 		t.Errorf("instances not sorted by kind: %v", scan.Instances)
 	}
+	if scan.Incomplete {
+		t.Error("a stray file in /etc/service is not an s6-rc shape: the scan must stay complete")
+	}
 }
 
 // No service directory on this root: no row, and the absences in sources[].
@@ -293,6 +296,35 @@ func TestServiceDirsAbsent(t *testing.T) {
 	}
 	if o := source(t, scan, "etc/s6-overlay/s6-rc.d"); o != svc.OutcomeAbsent {
 		t.Errorf("s6-rc.d = %q, want absent", o)
+	}
+}
+
+// s6-rc's other two shapes: a oneshot carries `up`, a bundle carries
+// `type: bundle` and no script. Neither is a longrun, so neither is published —
+// but they are real declarations on an s6-overlay host, and an unprivileged
+// reader must be told they exist (AGENTS.md rule 8: a limit of ours is our fact).
+func TestServiceDirsS6RcShapesAreCounted(t *testing.T) {
+	ctx := ctxFor(t, map[string]string{
+		"/etc/s6-overlay/s6-rc.d/longrun/type": "longrun\n",
+		"/etc/s6-overlay/s6-rc.d/longrun/run":  "#!/bin/sh\n",
+		"/etc/s6-overlay/s6-rc.d/oneshot/type": "oneshot\n",
+		"/etc/s6-overlay/s6-rc.d/oneshot/up":   "#!/bin/sh\n",
+		"/etc/s6-overlay/s6-rc.d/bundle/type":  "bundle\n",
+		// A directory with neither `run` nor `type` is a stray entry, not a
+		// shape we failed to read: it must not make the result incomplete.
+		"/etc/s6-overlay/s6-rc.d/notes/README": "not a service\n",
+	})
+	scan := svc.S6(ctx)
+
+	in := instance(t, scan, svc.KindS6, "default")
+	if got := names(in); got != "longrun" {
+		t.Errorf("declared = %q, want only the longrun", got)
+	}
+	if !scan.Incomplete {
+		t.Error("two declared services were not published: the scan must say it is incomplete")
+	}
+	if !hasNote(scan, "no `run` script") {
+		t.Errorf("the unread shapes must be named, notes = %v", scan.Notes)
 	}
 }
 
@@ -447,6 +479,9 @@ func TestProgramBudgetCut(t *testing.T) {
 	if !hasNote(scan, "our declared-program budget (2") {
 		t.Errorf("the cut must be named as our budget, notes = %v", scan.Notes)
 	}
+	if !scan.Truncated {
+		t.Error("a cut list must be flagged: an ok over it is the silently incomplete answer §1.3 forbids")
+	}
 }
 
 // The config-file budget stops the ladder, names itself, and leaves the paths
@@ -464,6 +499,38 @@ func TestConfigFileBudgetStopsTheLadder(t *testing.T) {
 	}
 	if !hasNote(scan, "our config file budget (1") {
 		t.Errorf("the stop must be named as our budget, notes = %v", scan.Notes)
+	}
+	if !scan.Truncated {
+		t.Error("a ladder stopped by our file budget must be flagged, not just noted")
+	}
+}
+
+// at's own spools sit beside crontabs/ in /var/spool/cron on every Debian host
+// that has `at` installed. They are not crontabs: a job file parsed as one is a
+// declaration that does not exist, and listing them as consulted sources
+// mislabels what the audit read. They are pruned before the walk looks.
+func TestCronDoesNotReadAtSpools(t *testing.T) {
+	scan := svc.Cron(ctxFor(t, map[string]string{
+		"/var/spool/cron/crontabs/bob":   "@reboot /usr/local/bin/bob-job\n",
+		"/var/spool/cron/atjobs/0000a1b": "@reboot root /usr/bin/at-job\n",
+		"/var/spool/cron/atspool/0a1b2c": "binary-ish",
+		"/var/spool/cron/atjobs/.keep":   "",
+	}))
+
+	in := instance(t, scan, svc.KindCron, "default")
+	if got := names(in); got != "/usr/local/bin/bob-job" {
+		t.Fatalf("declared = %q, want only the user crontab's @reboot", got)
+	}
+	for _, s := range scan.Sources {
+		switch s.Path {
+		case "var/spool/cron/atjobs", "var/spool/cron/atspool":
+			t.Errorf("%s was consulted: at's spools are not crontabs", s.Path)
+		}
+	}
+	// The spool itself is still consulted, and its crontabs/ subdirectory with
+	// it: pruning two names must not prune the ladder.
+	if o := source(t, scan, "var/spool/cron/crontabs"); o != svc.OutcomeRead {
+		t.Errorf("var/spool/cron/crontabs = %q, want read", o)
 	}
 }
 

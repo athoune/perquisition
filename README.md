@@ -14,11 +14,11 @@ and how to check it from outside the process in
 
 ## Status
 
-Phase 1 is **feature-complete**: the engine, the contracts and all nineteen
+Phase 1 is **feature-complete**: the engine, the contracts and all twenty
 collectors are implemented — the thirteen of the v1 scope plus `machine`
 (`SPECS.md` §6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `accounts`
-(§6.20) and `provenance` (§6.21) — and two are specified and not yet written
-(`containers` §6.18, `supervisors` §6.19). The
+(§6.20), `provenance` (§6.21) and `supervisors` (§6.19) — and one is specified
+and not yet written (`containers` §6.18). The
 write-and-socket contract of §1.2/§11 is now a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What
@@ -36,6 +36,17 @@ exercised `ip` and caught three defects the Linux fixtures could not: zoned
 IPv6 literals, hex netmasks, and a bare `scopeid` read as an RT_SCOPE byte —
 all three fixed. §11's golden runs are what would turn a hand-checked pass into
 a gate; until then, "works on that host" is one sample, not evidence.
+
+A third pass (2026-11-29, Ubuntu 26.04, arm64, root, all twenty collectors)
+exercised `supervisors`: it published the host's real `crond` and tmux server,
+deduplicated `/var/run` against `/run`, and named every absent manager. It
+also caught two defects — `atjobs`/`atspool` read as crontabs, and an entry
+budget applied to the raw `/tmp` listing instead of the filtered one. Both
+were fixed and the pass was re-run on the same host: the spool defect is gone
+from the new output, while the budget one cannot be observed on a host that
+never reaches the cap and still rests on its test. `SPECS.md` §11.1 keeps the
+ledger of what a host actually exercised and what only fixtures have, because
+the two are not the same claim.
 
 | Collector | State | Notes |
 |---|---|---|
@@ -58,6 +69,7 @@ a gate; until then, "works on that host" is one sample, not evidence.
 | `machine` | implemented | bare metal vs VM, hypervisor and platform from DMI, `/proc/cpuinfo`, sysfs and a fallback `systemd-detect-virt`; every consulted source publishes an outcome (`read\|absent\|denied\|unparsable\|not_attempted\|failed`), and a hardware-vendor DMI with virtualization evidence is published as a conflict, not averaged away |
 | `systemd` | implemented | the should-run rule with the oneshot, crash-loop, active-trigger and template exceptions; `--failed` with causes; file fallback in `--root` |
 | `vpn` | implemented | WireGuard, OpenVPN, IPsec and Tailscale from config files plus `/proc/net/dev` and `IFF_UP` — no exec in the first cut, so it answers without root and inside an image; `sources[]` carries every artefact consulted (`read\|absent\|denied\|unparsable\|not_attempted\|failed`); directives are published from an allowlist, so `secrets[]` names the material an instance carries and never its bytes; CNI overlays are out of scope by an explicit trust-boundary argument |
+| `supervisors` | implemented | the layers that are not the init system — `supervisord`, s6/s6-overlay, runit, dinit, `@reboot` cron, tmux and screen — as *declarations* plus presence markers: `observed` is `up`/`down`/`unknown` and never "running" (a pidfile outlives its daemon), `sessions` is a count of screen files and `null` for tmux, a manager running without a readable config is a row rather than an omission, and `sources[]` names every config and runtime path consulted — including the ones another uid refused |
 
 `make stubs` lists what is left. The binary already produces a complete,
 schema-valid envelope with every collector present, which is what makes parallel

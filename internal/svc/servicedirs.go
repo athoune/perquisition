@@ -44,6 +44,7 @@ func serviceDirs(ctx *engine.Context, kind string, dirsOf func(*config.Superviso
 	in := newInstance(kind, defaultInstance)
 	present := false
 	uninspected := 0
+	shaped := 0
 
 	for _, dir := range dirs {
 		entries, outcome, _ := l.list(dir)
@@ -82,7 +83,17 @@ func serviceDirs(ctx *engine.Context, kind string, dirsOf func(*config.Superviso
 				continue
 			}
 			if !runExists {
-				continue // no `run` script: not a declared service (§6.19)
+				// s6-rc's other two shapes: a oneshot carries `up`, a bundle
+				// carries `type: bundle` plus contents.d/ and no script at
+				// all. `type` is the s6-rc signature and no other manager in
+				// this ladder has it, so counting it cannot mislabel a runit
+				// or dinit directory. They are real declarations this version
+				// does not publish, and they are counted — §6.19 says a shape
+				// we do not read is reported, never silently dropped.
+				if typed, typeAnswered, _ := probe(l, path.Join(child, "type")); typeAnswered && typed {
+					shaped++
+				}
+				continue // no `run` script: not a declared longrun (§6.19)
 			}
 			downExists, downAnswered, _ := probe(l, path.Join(child, "down"))
 			if !downAnswered {
@@ -107,6 +118,11 @@ func serviceDirs(ctx *engine.Context, kind string, dirsOf func(*config.Superviso
 	if uninspected > 0 {
 		l.scan.addNote("%d service director(y/ies) of kind %s could not be inspected and are missing from the declaration",
 			uninspected, kind)
+	}
+	if shaped > 0 {
+		l.scan.Incomplete = true
+		l.scan.addNote("%d service director(y/ies) of kind %s carry a `type` file and no `run` script (an s6-rc oneshot has `up`, a bundle has no script): this version publishes longruns only (SPECS.md §6.19)",
+			shaped, kind)
 	}
 	l.scan.Instances = append(l.scan.Instances, in.row(l))
 	return l.finish()

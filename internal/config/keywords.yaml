@@ -375,3 +375,63 @@ supervisors:
     dirs:
       - /etc/cron.d
       - /var/spool/cron
+
+  # Presence markers (SPECS.md 6.19): what says a manager exists on this host.
+  # A marker is evidence, never a verdict — a pidfile outlives its daemon on
+  # every host whose /run is not cleaned — and each path is consulted with one
+  # stat that answers in sources[] whatever happens, so "no supervisor here" is
+  # a claim we only make after looking.
+  #
+  # `kind` is the closed vocabulary Phase 2 branches on. `/run/s6` is a
+  # directory, and calling it a pidfile would be a lie no consumer could undo.
+  # `/var/run` is a symlink to `/run` on modern hosts: both spellings are kept
+  # because the older hosts have only one, and the collector deduplicates
+  # markers[] by resolved path.
+  markers:
+    paths:
+      - supervisor: supervisord
+        path: /run/supervisord.pid
+        kind: pidfile
+      - supervisor: supervisord
+        path: /run/supervisor.sock
+        kind: socket
+      - supervisor: supervisord
+        path: /var/run/supervisord.sock
+        kind: socket
+      - supervisor: s6
+        path: /run/s6
+        kind: rundir
+      - supervisor: s6
+        path: /run/service
+        kind: rundir
+      - supervisor: runit
+        path: /run/runit
+        kind: rundir
+      - supervisor: runit
+        path: /etc/runit/runsvdir
+        kind: rundir
+      - supervisor: dinit
+        path: /run/dinit
+        kind: rundir
+      - supervisor: cron
+        path: /run/crond.pid
+        kind: pidfile
+
+    # /tmp/tmux-<uid>/<socket>: the socket's own name is the instance, which is
+    # why two servers (`default` and a `-L work` one) are two rows. That name
+    # is only readable by the owning uid, so a denied directory is named
+    # `tmux-<uid>` rather than guessed.
+    tmux:
+      dirs:
+        - /tmp
+      dir_prefix: tmux-
+      max_entries: 256
+
+    # /run/screen/S-<user>/<pid>.<tty>: one session per file, so the count is a
+    # count of files we read, with the tty in the marker's detail.
+    screen:
+      dirs:
+        - /run/screen
+        - /var/run/screen
+      dir_prefix: S-
+      max_entries: 256

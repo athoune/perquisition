@@ -61,7 +61,7 @@ func Cron(ctx *engine.Context) Scan {
 
 	var files []string
 	for _, dir := range cfg.Dirs {
-		outcome, degraded := l.walkFiles(dir, l.b.MaxWalkDepth, isCronFile, &files)
+		outcome, degraded := l.walkFiles(dir, l.b.MaxWalkDepth, isCronFile, isAtSpool, &files)
 		if outcome == OutcomeAbsent {
 			continue
 		}
@@ -116,6 +116,19 @@ func Cron(ctx *engine.Context) Scan {
 // isCronFile matches every non-hidden file: a crontab carries no extension, in
 // /etc/cron.d as in the spool.
 func isCronFile(string) bool { return true }
+
+// isAtSpool prunes at's own spools. /var/spool/cron holds crontabs/ (and, on
+// older layouts, tabs/) beside atjobs/ and atspool/ whenever `at` is installed —
+// the walk depth reaches them on every Debian host, and a job file parsed as a
+// crontab is a declaration that does not exist. They are not consulted at all,
+// so they are not published as consulted sources either.
+func isAtSpool(name string) bool {
+	switch name {
+	case "atjobs", "atspool":
+		return true
+	}
+	return false
+}
 
 // isUserCrontab reports whether a path is an account's own crontab, where the
 // line has no user field because the file *is* the user. The two spellings
