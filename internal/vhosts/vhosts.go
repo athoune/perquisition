@@ -104,6 +104,21 @@ const (
 	ManagedInternal = "internal"
 )
 
+// The engines' own words for a declaration block, published as `kind`. They are
+// provenance for a human opening the file, not a normalized category: the
+// normalized fields are Layer, Names and Listen.
+const (
+	KindServer      = "server"      // nginx `server {}`, caddy `apps.http.servers.*`
+	KindVirtualHost = "virtualhost" // apache `<VirtualHost>`
+	KindFrontend    = "frontend"    // haproxy `frontend`
+	KindListen      = "listen"      // haproxy `listen`
+	KindSite        = "site"        // caddy site block
+	KindRouter      = "router"      // traefik `router`
+)
+
+// InstanceSystem is the instance id of a host-wide configuration file.
+const InstanceSystem = "system"
+
 // The source families. `config` is a file in the audited tree and is the only
 // one most engines publish; `systemd` names the unit that holds the activation
 // list (`-f`, a static provider) which §6.1 refuses to publish — the row is the
