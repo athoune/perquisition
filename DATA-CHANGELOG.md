@@ -21,3 +21,4 @@ published as `0.1.0`.
 | 0.1.0 | packages | `containers[].distro`: each container's own os-release as `{id, version_id}`, `null` when the image carries none — read inside the container's merged root, never the host's |
 | 0.2.0 | vpn | new collector: `technologies[]` per product with `installed`/`configured`, and per-instance `state`, `role`, `auth`, `listen`, plus `secrets[]` naming the material an instance carries — never its bytes (`SPECS.md` §6.15) |
 | 0.3.0 | ip | new collector: interfaces, addresses, routes and `tables_visible` (`SPECS.md` §6.16) |
+| 0.4.0 | accounts | new collector: `users[]` (`name`, `uid`, `gid`, `home`, `shell`, `locked` — null when `/etc/shadow` could not answer for that row), `groups[]` (`name`, `gid`, `members[]`), `sources[]` (`SPECS.md` §6.20) |
