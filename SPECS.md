@@ -2180,9 +2180,16 @@ lives.
   `/etc/passwd` and `/etc/group`*. `sources[]` names every file consulted, and
   a consumer that needs the directory asks for it another way rather than
   reading `users[]` as exhaustive.
-- **Budgets**: 512 users, 256 groups, 512 members per group, 256 chars of shell
-  path. Over → `partial`/`budget_exceeded`, the kept rows sorted identically
-  twice (§1.6), our cap in the note (AGENTS rule 8).
+- **Budgets**: 4096 users, 1024 groups, 4096 members per group, 256 chars of
+  shell path (truncated, named in a note), 4 MiB per file. Over →
+  `partial`/`budget_exceeded`, the rows kept **after** sorting (§1.6, so two
+  runs cut the same subset rather than whatever order the file happened to
+  have), with our cap in the note (AGENTS rule 8). The row caps are
+  deliberately high: `partial` has to stay rare enough to be worth reading,
+  and an inventory that stops at 512 accounts on a host with two thousand is
+  the truncation that lets "nobody in this list is in the `docker` group" read
+  as clean — the failure §1.3 exists to prevent. The first draft said 512,
+  for the same reason §6.15 chose high numbers there.
 
 **Status**: `ok` when `/etc/passwd` was read; `ok` with `users: []` **only**
 when it was consulted and is absent, with `sources[]` naming it — the line
