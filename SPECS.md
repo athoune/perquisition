@@ -1,20 +1,48 @@
 # SPECS — perquisition
 
-Status: draft v0.8 (2026-11-29) — v1 scope is decided and the sixteen
+Status: draft v0.9 (2026-11-29) — v1 scope is decided and the sixteen
 collectors of that scope are implemented (`init`, `distribution`, `load`,
 `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
 `packages`, `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`): engine,
 contracts and collector code are feature-complete for them. The write-and-socket
 contract of §11 is a gate now (`make write-contract`,
-`scripts/write-contract.sh`, one CI job). Three collectors are specified here
+`scripts/write-contract.sh`, one CI job). Four collectors are specified here
 and **not yet written** — `processes` (§6.17), `containers` (§6.18),
-`supervisors` (§6.19) — because the question the local phase has to answer
-("what runs on this server, supervised by what, and what runs the supervisor")
-is a tree, and the edge that makes it a tree was the one fact no collector
-published. They land as targets in the sense of `Meta.Stub`: registered, empty,
-listed by `--list-collectors`. What is missing before a release is still
-validation, not code — the golden integration runs of §11 (real containers,
-root and unprivileged) and the remaining CI gates of §8.
+`supervisors` (§6.19), `accounts` (§6.20) — because the question the local
+phase has to answer ("what runs on this server, supervised by what, and what
+runs the supervisor") is a tree, and the edge that makes it a tree was the one
+fact no collector published; the fourth, `accounts`, is the join the other axis
+of that question needs — a uid is not a verdict until the host's own account
+table says whose it is. They land as targets in the sense of `Meta.Stub`:
+registered, empty, listed by `--list-collectors` — and empty means
+`not_implemented`, never `ok` with an empty list: §6.18 is built around the
+absence-of-evidence bug, and a stub that answered `ok` would be that bug
+shipping in the collector's own first release. What is missing before a release
+is still validation, not code — the golden integration runs of §11 (real
+containers, root and unprivileged) and the remaining CI gates of §8.
+Changes from v0.8: the **posture** half of `containers`, and the accounts that
+make one of its verdicts computable. §6.18 gains four blocks read from the same
+`GET /containers/{id}/json` response the collector already parses — `user`
+(the declared user and the uid/gid it resolves to), `mounts[]` (what the
+container can reach of the host), `namespaces` (which host namespaces it
+shares), `security` (`privileged`, capabilities, devices, seccomp/AppArmor) —
+plus a `daemon` block on `runtimes[]` read from `GET /info`, the only source
+that answers `userns`/`rootless` when the daemon's flags come from the unit's
+`ExecStart` and there is no `daemon.json` to read. The fields were chosen
+because five verdicts the local phase has to reach were otherwise
+uncomputable: *does this container run as the host's root*, *has it mounted a
+host path it must not have*, *does it share the host's namespaces*, *is it
+privileged*, *may the account its uid lands on log in*. The envelope could say
+"containers exist" and nothing about what they are allowed to do. §6.20
+(`accounts`) is new for the same reason seen from the host side: nothing has
+ever read `/etc/passwd` or `/etc/group`, so *which uid a container's user is
+on this host*, *whether that account may log in*, and *who is in the `docker`
+group* (root-equivalence by membership) are all `not_evaluable` today. §6.18 is
+still unshipped, so its new fields ride the collector's own first changelog row
+instead of earning one; `accounts` earns a row at the version that first ships
+it. `schema_version` still does not move: `results` is open in the schema
+(`additionalProperties` → `result`), so a new collector key and new `data`
+blocks are `probe.version` facts, not structural ones.
 Changes from v0.7: three collectors and one ownership move, all for the same
 question — the **supervised service graph**. `processes` (§6.17) publishes the
 process table with its cgroup: that is the join key, and without it the other
@@ -35,9 +63,10 @@ process that listens" is not the service. §3.1 states the join once, so that
 four collectors do not each invent a tree. `schema_version` does **not** move:
 the envelope's structure is unchanged and its `data` payload is deliberately
 outside the schema. What moves is `probe.version` (0.4.0 for the first batch) —
-pre-1.0, so a removal rides the minor — with six `DATA-CHANGELOG.md` rows, each
-naming the version its change first ships in: three collectors (§6.17–§6.19),
-one removal (`packages.containers[]`), two enriched shapes (§6.1, §6.9).
+pre-1.0, so a removal rides the minor — with seven `DATA-CHANGELOG.md` rows,
+each naming the version its change first ships in: four collectors
+(§6.17–§6.20), one removal (`packages.containers[]`), two enriched shapes
+(§6.1, §6.9).
 Changes from v0.6: collector `ip` (§6.16) — the host's addresses and routing
 table, i.e. what `ip address list` and `ip route list` show, on a target whose
 toolset is unknown ahead of time. The section also writes down the one gap the
@@ -1583,11 +1612,16 @@ The table is a few hundred KB on a busy host.
 ### 6.18 Containers (`containers`)
 
 **Goal** (per user): which containers run, under which runtime, with what
-lifecycle promise, and what is declared *inside* them. This is the middle of
+lifecycle promise, what is declared *inside* them, and **what they are allowed
+to do** — how far their reach into the host goes (`mounts`), which host
+namespace they share (`namespaces`), whom they run as (`user`), which
+permissions they were granted (`security`), and what the daemon itself was
+configured to allow (`runtimes[].daemon`). This is the middle of
 the cascade: `systemd` starts `docker.service`, docker starts the client's
 containers, and the ones that ship an init run services of their own inside.
 Without this node the graph has a hole exactly where the client's workload
-lives.
+lives — and the inventory half of this section answers "what exists", which
+is the question nobody gets breached by.
 
 **Why it is no longer a field of `packages`.** `packages` enumerates containers
 because it must — a container's package DB lives in its merged directory — and
@@ -1617,7 +1651,7 @@ a gap, not an answer.
 
 | Runtime | Source | What we get | Cost |
 |---|---|---|---|
-| docker | `GET /containers/json?all=true` + `GET /containers/{id}/json`, + `GET /version` | everything below | the HTTP client of §6.10, already written |
+| docker | `GET /containers/json?all=true` + `GET /containers/{id}/json` + `GET /version` + `GET /info` | everything below | the HTTP client of §6.10, already written |
 | podman (rootful, rootless) | the same API surface (`/v1.40/libpod` compatible) on the system or the per-user socket | the same fields, minus whatever that socket refuses | the same client; socket paths in `keywords.containers.sockets` |
 | containerd / CRI / k3s / cri-o | **no protocol in v1** | the cgroup subtree, its processes, and the shim that owns them | zero: §6.17 already read it |
 | LXC / `systemd-nspawn` | `/var/lib/lxc/*/config`, `/etc/systemd/nspawn/*.nspawn` | declared, never observed | a §12 candidate, not v1 |
@@ -1663,6 +1697,42 @@ someone to a server at 3 a.m. (AGENTS rule 7).
         { "host_ip": "0.0.0.0", "host_port": 3000,
           "container_port": 3000, "proto": "tcp" }
       ],
+      "user": {                         // Config.User, and what it resolves to
+        "raw": "",                      // "" = the image declares none = uid 0,
+                                        // an answer, never unknown (OCI default)
+        "uid": 0, "gid": 0              // read from the container's own
+                                        // /etc/passwd through `interior`;
+                                        // null when that root was unreadable
+      },
+      "mounts": [                       // sorted by (destination, source)
+        { "type": "bind", "source": "/srv/forgejo", "destination": "/data",
+          "rw": true, "propagation": "rprivate",
+          "driver": null, "options": [] }
+      ],
+      "namespaces": {                   // HostConfig's own modes, verbatim;
+                                        // "" or an absent field → null = "this
+                                        // container declares nothing"
+        "network": "forgejo_default",   // <network name> | bridge | default |
+                                        // host | none | container:<id> | null
+        "pid": null,                    // no explicit mode declared
+        "ipc": null, "uts": null, "cgroup": null,
+        "userns": null                  // "" here means the *daemon* decides;
+                                        // runtimes[].daemon answers that one
+      },
+      "security": {                     // the permission set, verbatim
+        "privileged": false,
+        "cap_add": [], "cap_drop": [],  // sorted; the runtime's own names
+        "devices": [                    // sorted by path
+          { "path": "/dev/kmsg", "permissions": "rw" }
+        ],
+        "security_opt": [],             // apparmor=unconfined, seccomp=unconfined,
+                                        // no-new-privileges, label=disable — verbatim
+        "apparmor_profile": "docker-default",  // the response's own field
+        "seccomp_profile": null,        // same; null when the response has none,
+                                        // and never read as "unconfined": that
+                                        // spelling lives in security_opt
+        "readonly_rootfs": false
+      },
       "labels": {                       // allowlist: keywords.containers.publish_labels
         "com.docker.compose.project": "forgejo",
         "com.docker.compose.service": "server"
@@ -1679,7 +1749,26 @@ someone to a server at 3 a.m. (AGENTS rule 7).
   ],
   "runtimes": [                         // sorted by runtime; presence, not inventory
     { "runtime": "docker", "detected": true, "answered": true,
-      "socket": "var/run/docker.sock", "version": "28.4.0", "containers_seen": 6 }
+      "socket": "var/run/docker.sock", "version": "28.4.0", "containers_seen": 6,
+      "daemon": {                       // GET /info, one call per runtime; null
+                                        // when it did not answer (see sources[])
+        "security_options": ["name=apparmor", "name=seccomp,profile=builtin",
+                             "name=cgroupns"],
+                                        // verbatim, in the daemon's order. The
+                                        // four that carry posture are
+                                        // name=userns (remap effective), name=rootless,
+                                        // name=selinux, name=no-new-privileges —
+                                        // and the sample has none of them: this
+                                        // container's uid 0 above is this
+                                        // host's uid 0, which is why the two
+                                        // blocks are read together
+        "ipv4_forwarding": true,
+        "live_restore": false,
+        "logging_driver": "json-file",
+        "warnings": [                   // the daemon's own words; budget 16
+          "DEPRECATED: The \"api-cors-header\" config parameter …"
+        ]
+      } }
   ],
   "sources": [                          // sorted by (source, path) — §6.13's discipline
     { "source": "socket", "path": "run/containerd/containerd.sock",
@@ -1720,6 +1809,82 @@ someone to a server at 3 a.m. (AGENTS rule 7).
   invisible in the final document.
 - `exit_code` is `null` while running, never `0`: a running container has not
   exited, and a `0` there reads as a clean run in every consumer's grouping.
+- **`user` is a declaration and `uid` a resolution; neither is a verdict.**
+  `raw` is `Config.User` verbatim, and `""` means the image declares none —
+  which is uid 0 in the specification, so an empty `raw` is *root*, not
+  *unknown*. It is the one place this collector reads a default as a fact, and
+  the reason is that the default is written in the format's specification, not
+  left to the daemon's mood. `uid`/`gid` are resolved against **the container's
+  own** `/etc/passwd`, read through `interior` (`merged_dir` when the graph
+  driver has one, `proc_root` otherwise), so an unreadable root gives `null`
+  with `interior.outcome` naming the cause — never `0`, never guessed. What
+  that uid means *on this host* (root; an account with a login shell; an
+  account nobody ever created) is the join with `accounts` (§6.20) and it is
+  made by the consumer: `shell` belongs to §6.20, and a copy of it here would
+  be a second owner of one fact.
+- **`mounts[]` is the container's reach into the host, not a list of paths.**
+  `Mounts[]` and `HostConfig.Binds` merged into one record shape, sorted by
+  `(destination, source)`, budgeted at 64 entries per container. `type` is the
+  runtime's own word (`bind`, `volume`, `tmpfs`, `npipe`); `source` is a host
+  path for a bind and a volume name for a volume; `driver` is a volume's
+  driver. A *local* volume whose driver options carry `device=/` and `o=bind`
+  is published as `type: "volume"` with those `options[]` — it is a volume and
+  it is a host path, and the collector publishes both halves instead of
+  reclassifying one into the other: the consumer that wants "equivalent to a
+  bind mount" has every word it needs, and the one that wants the daemon's
+  account of it gets that. Over budget → `partial`/`budget_exceeded` with our
+  cap in the note (AGENTS rule 8), never a silently short list that reads as
+  "the container has 64 mounts".
+- **`namespaces` is what the container shares with the host, in the runtime's
+  own words.** `network`, `pid`, `ipc`, `uts`, `cgroup`, `userns`, each the
+  verbatim `HostConfig` mode (`host`, `bridge`, `default`, `none`,
+  `container:<id>`, a network name). `null` is the empty or absent field —
+  "this container declares nothing" — and what that means depends on the field:
+  for `pid`, `ipc`, `uts` and `cgroup` it is the container's own namespace
+  (the empty mode is the API's default); for `network` it is the daemon's
+  default network; for `userns` it is the daemon's `userns-remap` decision,
+  which `runtimes[].daemon` answers because only the daemon knows it. A
+  `host` here is where every namespace-escape review starts, and
+  `container:<id>` is the fact that two containers are one for the purpose of
+  isolation — the shape compose's `network_mode`/`ipc` sharing arrives in.
+- **`security` is the permission set, and nothing in it is collapsed.**
+  `privileged`, `cap_add`/`cap_drop` (sorted, the runtime's own names),
+  `devices` (sorted by path, with `permissions`), `security_opt` (sorted
+  verbatim strings: `apparmor=unconfined`, `seccomp=unconfined`,
+  `no-new-privileges`, `label=disable` are all this one field), the profile
+  names the response carries (`apparmor_profile`, `seccomp_profile`, `null`
+  when it carries none), and `readonly_rootfs`. `cap_add` containing `ALL` is
+  not re-spelled `full-privileges`: the consumer that wants the collapsed
+  verdict can collapse it, and the one that wants to know *which* capability
+  was granted cannot recover it from a verdict.
+- **`daemon` is the one fact no container can carry.** `GET /info`, one call
+  per runtime on the client §6.10 already wrote, and it publishes verbatim:
+  `security_options[]` in the daemon's own order (`name=apparmor`,
+  `name=seccomp,profile=…`, `name=selinux`, `name=userns`, `name=rootless`,
+  `name=cgroupns`, `name=no-new-privileges` — the complete list of v28.4.0's
+  `fillSecurityOptions`, not a guess about it), `ipv4_forwarding`,
+  `live_restore`, `logging_driver` and `warnings[]`. It is the only source
+  that answers `userns` on a host where the flag sits in the systemd unit's
+  `ExecStart` and no `daemon.json` exists to read: the declaration lives in a
+  file, the effect lives in the daemon, and a collector that read only the file
+  would publish "no user namespace" about a host that has one. Note what is
+  *not* there: the response has no `rootless` field — that answer is
+  `name=rootless` inside `security_options`, which is why nothing in this
+  block is parsed into a friendlier shape. The remap range itself is not
+  published either: it needs file parsing, and no verdict needs it, because
+  `name=userns` present (or `name=rootless`), read next to the same container's
+  `namespaces.userns`, already answers whether that container's uid 0 is the
+  host's uid 0. `warnings[]` is published because the daemon writes its own
+  misconfigurations there — an API bound to `tcp://` without TLS is announced
+  by the daemon itself, and a collector that discarded that string would be
+  filtering what the daemon was trying to say; budget 16 entries, verbatim, no
+  interpretation. `logging_driver` is a name and stays a name: the driver's
+  *options* (`max-size`) are in neither this response nor any file that is
+  guaranteed to exist, so "unbounded logs" is a rule that must answer
+  `not_evaluable` rather than read a default as a configuration. When the call
+  refuses, `daemon` is `null` and `sources[]` names `GET /info` with its
+  outcome: the gap is published, and the report's posture rules become
+  `not_evaluable` instead of answering a question nobody asked the daemon.
 
 **The interior — reading a container's root without entering it.** `/proc/<pid>/root`
 is the container's mount-namespace root, readable by this process (root, or
@@ -1763,7 +1928,10 @@ id; `partial`/`permission_denied` when a socket exists and refuses (the classic
 non-root case: `/var/run/docker.sock` is 0660 `root:docker`);
 `partial`/`incomplete_data` when a merged dir or a proc root refused, with the
 container named; `partial`/`incomplete_data` **and the runtime named** when a
-runtime is detected and did not answer — the silent-absence rule; `ok` with
+runtime is detected and did not answer — the silent-absence rule; the same
+`partial` with the runtime named when `GET /info` refused: the inventory is
+intact, the `daemon` posture facts are not, and `ok` here would let a report
+present an unanswered `userns` question as a configured one; `ok` with
 `containers: []` only when no runtime is detected at all, and then `sources[]`
 names every path that was consulted and came back absent.
 
@@ -1791,18 +1959,20 @@ container's `distro` moves with it and gains a second source (§6.10 no longer
 reads os-release), so a btrfs/zfs host keeps a distro it used to lose.
 `schema_version` stays `1.0.0` — the envelope's structure is unchanged and this
 `data` payload is outside the schema by design. `probe.version` moves with it
-(pre-1.0, so a removal rides the minor) and the six `DATA-CHANGELOG.md` rows each
-name the version their change first ships in; two of them are this section's —
-this collector new, `packages` `containers[]` removed. The other four: §6.17 and
-§6.19 new, §6.1's inventory half, §6.9's `cgroup`. A consumer that needs both
-during a transition gates on `probe.version`, which is the only thing that keeps
-that promise true.
+(pre-1.0, so a removal rides the minor) and the seven `DATA-CHANGELOG.md`
+rows each name the version their change first ships in; two of them are this
+section's — this collector new, `packages` `containers[]` removed. The other
+five: §6.17, §6.19 and §6.20 new, §6.1's inventory half, §6.9's `cgroup`. A
+consumer that needs both during a transition gates on `probe.version`, which is
+the only thing that keeps that promise true.
 
 **Costs**: no dependency, no exec, one `keywords.containers` block (sockets,
-`publish_labels`, budgets: 1000 containers, 64 labels, 64 ports, 256 declared
-names, 8 MiB per API response, 10 s per request). The shared detection package
-of `internal/svc/` is the real cost, and it is paid before the third caller
-rather than after.
+`publish_labels`, budgets: 1000 containers, 64 labels, 64 ports, 64 mounts,
+256 declared names, 16 daemon warnings, 8 MiB per API response, 10 s per
+request), and one more call per runtime on a client that already exists —
+`GET /info`, same dial, same budget, `daemon: null` when it refuses. The shared
+detection package of `internal/svc/` is the real cost, and it is paid before
+the third caller rather than after.
 
 ### 6.19 Supervisors (`supervisors`)
 
@@ -1940,6 +2110,120 @@ names). Budgets there: 16 config files per manager, 64 KiB per file, depth 2,
 therefore informative, the argument §6.15 makes for the same numbers. The shared
 `internal/svc/` extraction is paid in §6.18, not twice.
 
+### 6.20 Accounts (`accounts`)
+
+**Goal**: which accounts this host's files declare, which of them may log in,
+and which of them hold a privileged group. Three questions, three file reads,
+and no collector has ever answered any of them — `users: shells (/etc/passwd),
+locked accounts, sudo group membership` has sat in §12's candidate list since
+the first draft.
+
+**Why now**: `containers[].user` (§6.18) publishes the uid a container runs
+as, and a uid is not a verdict. On a host where the daemon has no user
+namespace (`runtimes[].daemon.security_options`), uid 0 in the container *is*
+uid 0 on the host; on a host where it has one, uid 1000 is a subordinate uid
+nobody logs in with. Between those two answers and "which account is that on
+this host" sits this collector, and without it the rule the local phase most
+needs — *does this container run as an account that may give someone a shell* —
+has to answer `not_evaluable`. The `docker` group is the same story from the
+other side: membership there is uid 0 on a default install, it is why
+`/var/run/docker.sock` is 0660 `root:docker`, and `/etc/group` is where it
+lives.
+
+**Data**:
+
+```jsonc
+{
+  "users": [                              // sorted by (uid, name)
+    { "name": "root", "uid": 0, "gid": 0, "home": "/root",
+      "shell": "/bin/bash",               // verbatim; the verdict is the consumer's
+      "locked": null },                   // true | false | null — shadow was
+                                           // refused (sources[]), so no row
+                                           // claims a password state
+    { "name": "svc-forgejo", "uid": 991, "gid": 991, "home": "/nonexistent",
+      "shell": "/usr/sbin/nologin", "locked": null }
+  ],
+  "groups": [                             // sorted by (gid, name)
+    { "name": "docker", "gid": 999, "members": ["mlecarme", "ci"] }
+  ],
+  "sources": [                            // sorted by (source, path) — §6.13's discipline
+    { "source": "file", "path": "etc/shadow", "outcome": "denied" }
+  ]
+}
+```
+
+- **`shell` is verbatim, never a `can_login` boolean.** `/usr/sbin/nologin`,
+  `/bin/false`, `/usr/bin/nologin` and a site's own script are all "no login",
+  and which strings belong on that list is knowledge about distributions that
+  changes without a probe release. The consumer's collapsing copy is reviewed
+  in the consumer's repository; a collapsing copy here would be enforced by
+  nothing and read by everyone.
+- **`locked` comes from `/etc/shadow`, and `null` is the honest third value.**
+  `true` for a `!`/`*`-prefixed or empty field, `false` for a hash, `null` when
+  the file was refused — `0640 root:shadow` on every distro this tool targets,
+  so the unprivileged run always ends with `locked: null` for every row and a
+  `sources[]` entry naming the path. `locked: false` is **never** inferred from
+  a shadow that could not be read: reporting "I could not look" as "the
+  password is set" is the same lie as its opposite, and it is the direction a
+  lockout-hardening report happens to want.
+- **`groups` is where root-equivalence is published.** `docker`, `lxd`,
+  `podman`, `sudo`, `wheel` — a member of the runtime's group reaches uid 0
+  without a single password. The list is published whole rather than filtered
+  to "dangerous" group names: which groups are privileged is a judgment about a
+  distribution and a daemon's configuration, made by the consumer that already
+  knows which runtime this host runs (§6.18's `runtimes[]`).
+- **These are the *files*, not the host's directory.** `nsswitch.conf` may
+  answer from `sssd`, `LDAP` or `winbind`, and the probe does not `getent`: it
+  is an exec (§1.1) and its answer depends on a daemon that may be down, so it
+  would be a second, moodier source. A host whose accounts live in a directory
+  answers `ok` about its local files and nothing about the directory — so the
+  verdict this collector supports is stated as what it is: *as declared by
+  `/etc/passwd` and `/etc/group`*. `sources[]` names every file consulted, and
+  a consumer that needs the directory asks for it another way rather than
+  reading `users[]` as exhaustive.
+- **Budgets**: 4096 users, 1024 groups, 4096 members per group, 256 chars of
+  shell path (truncated, named in a note), 4 MiB per file. Over →
+  `partial`/`budget_exceeded`, the rows kept **after** sorting (§1.6, so two
+  runs cut the same subset rather than whatever order the file happened to
+  have), with our cap in the note (AGENTS rule 8). The row caps are
+  deliberately high: `partial` has to stay rare enough to be worth reading,
+  and an inventory that stops at 512 accounts on a host with two thousand is
+  the truncation that lets "nobody in this list is in the `docker` group" read
+  as clean — the failure §1.3 exists to prevent. The first draft said 512,
+  for the same reason §6.15 chose high numbers there.
+
+**Status**: `ok` when `/etc/passwd` was read; `ok` with `users: []` **only**
+when it was consulted and is absent, with `sources[]` naming it — the line
+§6.15 draws and §6.19 repeats, since `skipped` is never the code for "nothing
+found"; `partial`/`not_found` when `/etc/passwd` was read but `/etc/group` was
+absent, because a root that declares accounts and no group file is not a system
+this tool knows; `partial`/`permission_denied` when `/etc/group` or
+`/etc/shadow` refused, with the path in `sources[]`. `gshadow` is never a
+fallback: the membership this collector publishes is `/etc/group`'s.
+
+**Non-root**: `/etc/passwd` and `/etc/group` are world-readable on every
+supported distro, so the inventory and the `docker` group are complete
+unprivileged; only `locked` needs root. That is a `partial`, not a skip —
+`Privileged: true` in Meta says the *full* answer needs root, which is what the
+column in §7 is for.
+
+**Offline (`--root`)**: `RuntimeOnly: false` — a mounted image carries its own
+`/etc/passwd` and `/etc/group`, and "which accounts does this image ship" is a
+config-level question of exactly §4's kind. Same paths, rooted at the image.
+
+**Meta**: `Priority` 10 (cheap identity, before anything that may join on it),
+`RuntimeOnly: false`, `Privileged: true`, not prerequisite, not exclusive.
+
+**Envelope consequence**: a new collector key — `probe.version` moves and one
+`DATA-CHANGELOG.md` row appears at the version that first ships it;
+`schema_version` does not move (`results` is open in the schema). §12's `users`
+candidate is spent by this section, and §6.18's `user` bullet is the reason it
+was written now rather than later.
+
+**Costs**: three file reads, no dependency, no exec, no walk — `/etc/passwd`,
+`/etc/group`, `/etc/shadow` when readable — and about 1 KiB of `data` on a
+normal host.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -1957,6 +2241,7 @@ therefore informative, the argument §6.15 makes for the same numbers. The share
 | containers (docker, podman) | root or the runtime's group | `partial`: sockets denied, the cgroup tier still names the containers |
 | containers (containerd, CRI, k3s) | no | anonymous containers — cgroup only, `name`/`image` null, named as a gap |
 | supervisors | no | `/var/spool/cron` and per-user `/run/screen`, `/tmp/tmux-*` `denied` (`partial`) |
+| accounts | no* | `/etc/passwd` + `/etc/group` complete (world-readable), `locked` `null` (`partial`) |
 | packages (host) | no | complete (package DBs world-readable) |
 | packages (containers) | root or docker group | that container's packages only; the inventory is `containers` (§6.18) |
 | sudo | yes (0440 sudoers) | `sudo -n -l` best-effort, else `skipped` |
@@ -2214,19 +2499,49 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   `/proc/stat` and never from the wall clock, and that two runs on the same
   fixture agree byte for byte after the harness's PID renumbering — the
   collector must not renumber anything itself (§3.1).
-- **Containers** (§6.18): a fake docker socket serving the three endpoints
-  (the `containers_test.go` pattern of §6.10), asserting every published field
+- **Containers** (§6.18): a fake docker socket serving the four endpoints
+  (`/containers/json`, `/containers/{id}/json`, `/version`, `/info` — the
+  `containers_test.go` pattern of §6.10), asserting every published field
   against the daemon's JSON — `RestartPolicy`, `Ports`, `Labels` after the
-  allowlist, `State.Pid`, `State.Health`, `State.ExitCode` — and that a
-  running container keeps `exit_code: null`. Then the four degraded cases: a
-  socket that refuses (`partial`/`permission_denied`, socket named); a host
+  allowlist, `State.Pid`, `State.Health`, `State.ExitCode`, then the posture
+  blocks: `Config.User` (`"root"`, `""` and `"1000:1000"` — the empty one must
+  read `uid: 0`, not `null`), `Mounts[]` including a local volume carrying
+  `device=/`+`o=bind` (published as `type: "volume"` **with** its options),
+  `HostConfig.{Privileged,CapAdd,CapDrop,PidMode,IpcMode,NetworkMode,ReadonlyRootfs,SecurityOpt}`,
+  and `info.{SecurityOptions,IPv4Forwarding,LiveRestoreEnabled,LoggingDriver,Warnings}`
+  copied verbatim into `runtimes[].daemon` (assert `SecurityOptions` keeps the
+  daemon's order and that a `name=userns` answer is **not** re-spelled) — plus
+  that a running container keeps `exit_code: null`. Then the five degraded
+  cases: a socket that refuses (`partial`/`permission_denied`, socket named); a
+  host
   with `containerd.sock` present and no docker (**must not** be `ok` with an
   empty list — this is the test that would have caught the silent absence);
-  a merged dir whose `proc_root` is denied (`interior.outcome: denied`); and a
+  a merged dir whose `proc_root` is denied (`interior.outcome: denied`); a
   container whose `/etc/runlevels` names three services (three `declared[]`
-  entries, `init_system: openrc`). A redaction test greps the **whole
+  entries, `init_system: openrc`); and `/info` answering 404 or refusing
+  (`daemon: null`, `sources[]` naming the call, status `partial`, **not** `ok`
+  — the test that keeps an unanswered `userns` question from reading as a
+  configured one). A redaction test greps the **whole
   marshalled envelope** for a label value outside the allowlist and for the
   string `--password`.
+- **Accounts** (§6.20): a fixture root whose `/etc/passwd` carries `root`, a
+  `nologin` service account and an account whose shell path does not exist
+  (published verbatim, not "invalid"); `/etc/group` with `docker` holding two
+  members, and one group over the member budget (`partial`, our cap named);
+  no readable `/etc/shadow` (`locked: null` on **every** row, `sources[]`
+  naming `etc/shadow`, status `partial` — assert it is never `false`); and a
+  root fixture where a `!`-prefixed shadow entry reads `locked: true` while a
+  hashed one reads `false`. Assert `users` is sorted by `(uid, name)` and that
+  a uid appearing under two names keeps both rows rather than one silently
+  winning. Assert that a `--root` fixture without `/etc/passwd` answers `ok`
+  with `users: []` **and** a `sources[]` entry naming it as consulted-and-absent
+  — never `ok` without that entry, and never `partial`: this is the §6.15 line,
+  and the entry is what keeps it from being silent absence. Keep the pair
+  distinguishable in the fixtures: that one, and a root whose `/etc/passwd`
+  directory is `000` (`partial`/`permission_denied`, rows absent for a named
+  reason) — "no accounts declared" and "the accounts were refused" are the same
+  distinction §6.18 is built around, and a fixture set missing one of them lets
+  a regression collapse them unnoticed.
 - **Supervisors** (§6.19): a supervisord ini with an `[include]`, a program
   with `autostart=false`, one `command` built from `${ENV}` (unparsable, not
   expanded); s6 and runit service dirs with and without the `down` file
@@ -2251,7 +2566,11 @@ From this spec's discussion:
   options audit (`noexec`,`nosuid`,`nodev`), `/proc/mounts`
 - pending reboot: `/var/run/reboot-required(.pkgs)`, `/etc/needs-restarting`,
   running kernel vs newest `/boot` kernel
-- users: shells (`/etc/passwd`), locked accounts, sudo group membership
+- ~~users: shells (`/etc/passwd`), locked accounts, sudo group membership~~
+  **promoted to §6.20** (`accounts`: `/etc/passwd` for shells and `locked`,
+  the whole `/etc/group` for `docker`/`sudo`/`wheel` membership — the
+  membership is the same fact read from the file where it lives). Nothing of
+  this line is left outside that section.
 - sshd configuration (`/etc/ssh/sshd_config`, root for full `Include` scan):
   `PermitRootLogin`, `PasswordAuthentication`
 - TLS certificate expiry: scan PEM/DER under `/etc/ssl`, `/etc/letsencrypt`,
