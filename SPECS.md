@@ -2657,7 +2657,14 @@ the enabled row wins (`origin.path` is the path we read through,
   here would mean guessing a package name — the local phase has both sides.
 - **`sources[]`** is §6.13's discipline: every path consulted appears, every one
   that refused keeps its outcome, so "no web server on this host" is
-  distinguishable from "I did not look at this host's `/etc`".
+  distinguishable from "I did not look at this host's `/etc`". An engine whose
+  parser does not exist yet contributes two different answers, and the
+  difference is the point: its ladder records every entry point it looked for,
+  `absent` when the path does not exist; and when one does exist, it publishes
+  one `not_attempted` row per entry point, with `source: "config"`. A host with
+  no web server therefore stays `ok`; a host whose apache configuration this
+  build cannot read is `partial`, and the reason travels in `sources[]` as well
+  as in the status message.
 
 **Traefik: the provider is the subject, not an afterthought.** It is the one
 engine whose declaration usually is not a file, and the section is built so the
