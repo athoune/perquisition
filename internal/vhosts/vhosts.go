@@ -48,7 +48,10 @@ const (
 //     differently and which matches the bare domain *and* its subdomains —
 //     a wider claim than `*.example.com`, hence its own kind;
 //   - regex: a regular expression in the engine's own dialect;
-//   - discard: `_` (nginx) and `_default_` (apache), names no request matches.
+//   - discard: `_` (nginx) and `_default_` (apache), names no request matches;
+//   - any: `*`, a site that answers for whatever arrives (caddy's catch-all
+//     address, and the only spelling that means "everything" rather than "the
+//     literal asterisk").
 const (
 	NameExact         = "exact"
 	NameWildcardStart = "wildcard_start"
@@ -56,6 +59,7 @@ const (
 	NameLeadingDot    = "leading_dot"
 	NameRegex         = "regex"
 	NameDiscard       = "discard"
+	NameAny           = "any"
 )
 
 // Target kinds of `backends[]`. No hostname is ever resolved (§8): `app:8080`
@@ -88,6 +92,13 @@ const (
 	OutcomeUnparsable   = "unparsable"
 	OutcomeNotAttempted = "not_attempted"
 	OutcomeFailed       = "failed"
+)
+
+// Who renews a certificate. `managed_by` is null when the configuration does
+// not say, which is the honest default rather than a guess.
+const (
+	ManagedACME     = "acme"
+	ManagedInternal = "internal"
 )
 
 // The source families. `config` is a file in the audited tree and is the only

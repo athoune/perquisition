@@ -69,8 +69,15 @@ func Run(env *Env, parsers []Parser) Outcome {
 			case OutcomeFailed:
 				out.Failed++
 			case OutcomeNotAttempted:
-				out.NotAttempted++
-				out.EnginesNotAttempted = append(out.EnginesNotAttempted, inst.Engine)
+				// Only an engine whose parser does not exist is "not
+				// attempted". A read the file budget stopped also records
+				// `not_attempted` in sources[], and folding the two would
+				// report "no parser for caddy" on a host that merely has a
+				// large ladder — the budget flag is already the answer there.
+				if inst.NotAttempted {
+					out.NotAttempted++
+					out.EnginesNotAttempted = append(out.EnginesNotAttempted, inst.Engine)
+				}
 			}
 
 			id := inst.Engine + ":" + inst.Name

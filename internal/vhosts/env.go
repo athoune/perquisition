@@ -151,6 +151,19 @@ func (e *Env) Scope(inst *Instance) *Scope {
 	return &Scope{env: e, inst: inst}
 }
 
+// RecordUnjudged publishes a row without folding it into the instance's
+// outcome. It is for a ladder candidate the parser chose not to read because an
+// earlier one answered: the row documents the ladder, and calling it
+// `not_attempted` must not read as "no parser for this engine" (§6.22).
+func (s *Scope) RecordUnjudged(name, outcome, detail string) {
+	s.env.Record(name, outcome, detail)
+}
+
+// Cfg is this collector's `vhosts:` block. A parser needs its own ladder in
+// Parse as well as in Discover — caddy's two document shapes are read from two
+// different lists, and one of them is a ladder while the other is a set.
+func (s *Scope) Cfg() config.Vhosts { return s.env.Cfg }
+
 // Root exposes the audited tree for the few reads a parser does itself
 // (directory listings, stats of a certificate path). There is no writer.
 func (s *Scope) Root() *fsx.Root { return s.env.Root }
