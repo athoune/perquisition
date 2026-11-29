@@ -79,15 +79,16 @@ jobs:
         run: make repro-check
 
   # SPECS.md §11: a full live audit under strace, inside a pinned container.
-  # Two properties the unit tests cannot see — no write-capable syscall on the
-  # host filesystem, and no socket family besides AF_UNIX (the Docker socket)
-  # and AF_NETLINK (the `ip` tier). The script also asserts that AF_NETLINK was
-  # created: without that, the gate could pass by measuring nothing, which is
-  # the VmHWM defect §11 names. The container grants SYS_PTRACE to strace, and
-  # the tree is mounted read-only, so a write that escaped the tracer would
-  # still fail with EROFS and appear in it.
+  # Three properties the unit tests cannot see — no write-capable syscall on the
+  # host filesystem, no socket family besides AF_UNIX (the Docker socket) and
+  # AF_NETLINK (the `ip` tier), and no shell executed anywhere in the traced
+  # tree (the argv-only rule of §4). The script also asserts that an AF_NETLINK
+  # socket and an execve were seen: without those, the gate could pass by
+  # measuring nothing, which is the VmHWM defect §11 names. The container
+  # grants SYS_PTRACE to strace, and the tree is mounted read-only, so a
+  # write that escaped the tracer would still fail with EROFS and appear in it.
   write-contract:
-    name: write and socket contract
+    name: write, socket and shell contract
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,5 +96,5 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: false
-      - name: no writes, only AF_UNIX and AF_NETLINK
+      - name: no writes, only AF_UNIX/AF_NETLINK, no shell
         run: make write-contract
