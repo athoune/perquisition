@@ -37,6 +37,15 @@ IPv6 literals, hex netmasks, and a bare `scopeid` read as an RT_SCOPE byte —
 all three fixed. §11's golden runs are what would turn a hand-checked pass into
 a gate; until then, "works on that host" is one sample, not evidence.
 
+A third pass (2026-11-29, Ubuntu 26.04, arm64, root, all twenty collectors)
+exercised `supervisors`: it published the host's real `crond` and tmux server,
+deduplicated `/var/run` against `/run`, and named every absent manager. It
+also caught two defects — `atjobs`/`atspool` read as crontabs, and an entry
+budget applied to the raw `/tmp` listing instead of the filtered one — both
+fixed after the run. `SPECS.md` §11.1 keeps the ledger of what that host
+actually exercised and what only fixtures have, because the two are not the
+same claim.
+
 | Collector | State | Notes |
 |---|---|---|
 | `init` | implemented | PID 1, init system, container signals; publishes shared facts |

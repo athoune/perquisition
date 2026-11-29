@@ -2888,6 +2888,16 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   naming two sessions; a tmux socket with no session list (`sessions: null`,
   never `0`); a `0600 /var/spool/cron` (`denied`). Assert that `observed` is
   `unknown`, not `down`, when the whole directory was denied (AGENTS rule 8).
+  Then the join cases: a manager that marks without declaring (a marker and no
+  config → a row with `config_paths: []`, `outcome: absent`, `observed: up`); a
+  host carrying both supervisord packagings (the marker set is attributed to one
+  row, the other answers `unknown` with a note); `/var/run` symlinked to `/run`
+  (one marker, two `sources[]` rows); a real unix socket behind 300 unrelated
+  `/tmp` entries (the entry cap counts what the ladder matched, not the
+  directory); `atjobs/` and `atspool/` beside `crontabs/` (pruned before the
+  walk, never published as consulted crontabs); a supervisord program list over
+  `max_programs` (`partial`/`budget_exceeded`, our cap named); and `--root`
+  (declarations answer, `observed: unknown`, no `runtime` row, status `ok`).
 - **The join** (§3.1): a golden fixture asserting the three edges *exist* —
   a `processes[].cgroup` equal to a `systemd.services[].control_group`, a
   `containers[].cgroup` equal to some process's cgroup, and a container's `pid`
@@ -2895,6 +2905,53 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   probe never builds one): a test that the tree can be built, which is the only
   promise §3.1 makes.
 - **Reproducibility**: CI double-build hash comparison.
+
+### 11.1 Live coverage — what a server has run, and what it has not
+
+The bullets above say what the fixtures pin and what CI is meant to exercise.
+They are not evidence about a host. This ledger is, and it is written as a
+claim about evidence rather than about confidence: a row without a live mark is
+a row whose first server may still surprise us, and a document that hid the
+difference would be §1.3's silently incomplete answer, one level up from the
+payload.
+
+Scope for now: `supervisors` (§6.19), from a full live audit on 2026-11-29 —
+one Ubuntu 26.04 host, `arm64`, `systemd`, live mode, **as root**, all twenty
+collectors, exit 0. The audit file itself is not committed: §3 makes the
+envelope confidential and `.gitignore` enforces it.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| `@reboot` parsed from `/etc/crontab`, `/etc/cron.d/*`, spool `crontabs/` | yes | paths read, **no `@reboot` line on that host**: `declared: []`, so the positive parse is fixture-only |
+| a marker produces `observed: up` | yes | **yes**: `/run/crond.pid` (cron) and one real tmux socket |
+| `observed: down` when every configured marker answered absent | yes | **no**: every manager whose config answered was running |
+| `observed: unknown` for `--root` and for a refusal | yes | **no** (live, root) |
+| `/var/run` resolving to `/run` → one marker, two `sources[]` rows | yes | **yes**: `var/run/screen` published as "same directory as run/screen, enumerated once" |
+| screen sessions counted from `S-<user>/<pid>.<tty>` | yes | **no**: `/run/screen` exists on that host and holds no session |
+| tmux rows, `sessions: null`, numeric-uid shape, socket check | yes (real unix sockets) | **yes**: one server, one row, a regular file beside it ignored |
+| supervisord, s6, s6-overlay, runit, dinit declarations | yes | **no**: every configured path answered `absent` |
+| a manager running with no readable declaration (marker-only row) | yes | **no** |
+| host-level markers attributed to one instance (two packagings) | yes | **no** |
+| unprivileged refusal (`partial`/`permission_denied`, `sessions: null`) | yes (`chmod 000`) | **no**: the audit ran as root |
+| `--root`: declarations answer, `observed: unknown`, status `ok` | yes | **no** |
+| budget cut → `partial`/`budget_exceeded` | yes | **no** |
+| s6-rc oneshot/bundle → note and `partial`/`incomplete_data` | yes | **no** (no s6 on that host) |
+| `atjobs`/`atspool` pruned, never published as consulted crontabs | yes | **the defect was found live** — both appeared in `sources[]`; the fix (`d976ec4`) is fixture-tested only |
+| `max_entries` counts what the ladder matched, not the raw listing | yes | **the defect was found live** — the ladder reads `/tmp`, the host's busiest directory; the fix (`742c5d8`) is fixture-tested only |
+
+Two consequences worth stating instead of leaving to the reader:
+
+- **The live run predates both fixes.** The audit came from commit `28a6f7f`;
+  `742c5d8` and `d976ec4` land after it and have only been through the test
+  suite. Re-running on the same host is the cheap way to close that, and it is
+  not the same evidence as the first run.
+- **No host with a non-init supervisor has been audited.** supervisord, s6,
+  s6-overlay, runit and dinit are the whole point of §6.19 and have only ever
+  been seen in fixture trees; so has a screen holding sessions. The golden
+  containers of this section cover package databases, not service managers, and
+  none of them ships one. Until a host or an image carrying one is audited, the
+  declaration half is asserted by tests, not observed on a machine — which is
+  the distinction `sources[]` exists to make readable, applied to this document.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
