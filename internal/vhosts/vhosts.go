@@ -90,10 +90,14 @@ const (
 	OutcomeFailed       = "failed"
 )
 
-// SourceConfig is the only source family this collector reads: a file in the
-// audited tree. `sources[].source` stays a named field even with one value,
-// because §6.13's shape is what Phase 2 already parses.
-const SourceConfig = "config"
+// The source families. `config` is a file in the audited tree and is the only
+// one most engines publish; `systemd` names the unit that holds the activation
+// list (`-f`, a static provider) which §6.1 refuses to publish — the row is the
+// evidence behind an `enabled: null` (§6.22).
+const (
+	SourceConfig  = "config"
+	SourceSystemd = "systemd"
+)
 
 // Data is the collector's payload. Every slice is initialised by the platform:
 // an omitted array reads as "not collected", which is the silence §1.3 bans.

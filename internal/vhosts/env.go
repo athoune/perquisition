@@ -61,12 +61,22 @@ func NewEnv(root *fsx.Root, cfg config.Vhosts, budget Budget) *Env {
 // can open. Recording the same path twice keeps the first row: parse order is
 // deterministic, so the result is too.
 func (e *Env) Record(name, outcome, detail string) {
+	e.RecordAs(SourceConfig, name, outcome, detail)
+}
+
+// RecordAs is Record with an explicit family, for the artefacts that are not a
+// file this collector reads: the unit whose ExecStart holds the activation
+// list is the one case, and it belongs to `systemd` rather than to `config`
+// (§6.22). It classifies nothing — the instance's outcome is about the
+// declarations, and an activation list we are forbidden to read is not a gap in
+// them.
+func (e *Env) RecordAs(family, name, outcome, detail string) {
 	p := RelativePath(name)
-	key := SourceConfig + "\x00" + p
+	key := family + "\x00" + p
 	if _, ok := e.sources[key]; ok {
 		return
 	}
-	e.sources[key] = Source{Source: SourceConfig, Path: p, Outcome: outcome, Detail: detail}
+	e.sources[key] = Source{Source: family, Path: p, Outcome: outcome, Detail: detail}
 }
 
 // Sources renders the ledger sorted by (source, path).
@@ -122,6 +132,11 @@ type Instance struct {
 	Issues []Issue
 	// NotAttempted marks an engine whose parser this build does not carry.
 	NotAttempted bool
+	// Budget marks an instance a cap of ours cut before it finished — a
+	// listing truncated by max_glob_matches, a section list stopped by
+	// max_declarations. It is the discovery-time half of the signal a scope
+	// raises while reading; the collector reports both as budget_exceeded.
+	Budget bool
 }
 
 // Issue is one gap inside an instance.
@@ -230,7 +245,7 @@ func (s *Scope) ReadFile(name string) ([]byte, error) {
 	if truncated {
 		s.budget = true
 		s.Record(name, OutcomeUnparsable,
-			fmt.Sprintf("truncated at max_config_bytes=%d bytes: the tail was not parsed", s.env.Budget.MaxConfigBytes))
+			fmt.Sprintf("truncated at max_config_bytes=%d bytes (our budget): the tail was not parsed", s.env.Budget.MaxConfigBytes))
 		return data, nil
 	}
 	s.Record(name, OutcomeRead, "")

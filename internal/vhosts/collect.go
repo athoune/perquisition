@@ -58,7 +58,7 @@ func Run(env *Env, parsers []Parser) Outcome {
 			}
 
 			inst.Outcome = scope.FinalOutcome()
-			if scope.budget {
+			if scope.budget || inst.Budget {
 				out.Budget = true
 			}
 			switch inst.Outcome {
