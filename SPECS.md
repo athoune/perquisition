@@ -616,6 +616,14 @@ Non-root: complete.
   publishing both is deliberate — the kernel and the daemon disagree exactly
   when somebody has been editing iptables by hand, and that disagreement is a
   finding, not a duplicate.
+  It is **one path, in the host's spelling**: the unified path on a v2 host,
+  the `name=systemd` line on a v1 one, because the join target (a unit's
+  `control_group`, a container's `cgroup`) is spelled the same way on the same
+  host. `processes` (§6.17) publishes both spellings because it is the
+  reference fact; this field is the edge. It is read by the scan that already
+  opened `/proc/<pid>` rather than left to a join, and that is the whole point:
+  a consumer holding `--only network` has no process table to join against, and
+  a pid with no cgroup is an attribution it cannot finish.
 - A socket activated by systemd belongs to a `.socket` unit, not to the process
   holding the fd: on the reference host port 22 is open, owned by PID 1, while
   `ssh.service` is `disabled`. Phase 2 resolves that through

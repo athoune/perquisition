@@ -49,13 +49,20 @@ domain          53/udp
 
 func TestProcNetEndToEnd(t *testing.T) {
 	dir := enginetest.Tree(t, map[string]string{
-		"/proc/net/tcp":   tcpTable,
-		"/proc/net/udp":   udpTable,
-		"/proc/1234/comm": "nginx\n",
-		"/etc/services":   servicesFile,
+		"/proc/net/tcp":     tcpTable,
+		"/proc/net/udp":     udpTable,
+		"/proc/1234/comm":   "nginx\n",
+		"/proc/1234/cgroup": "0::/system.slice/nginx.service\n",
+		// A second owner on a cgroup v1 host: one line per controller, and the
+		// name=systemd line is the one that names a unit.
+		"/proc/5678/comm": "oldd\n",
+		"/proc/5678/cgroup": "12:cpuset:/\n" +
+			"1:name=systemd:/system.slice/legacy.service\n",
+		"/etc/services": servicesFile,
 	})
 	enginetest.Symlink(t, dir, "socket:[100]", "/proc/1234/fd/3")
 	enginetest.Symlink(t, dir, "/usr/sbin/nginx", "/proc/1234/exe")
+	enginetest.Symlink(t, dir, "socket:[103]", "/proc/5678/fd/4")
 
 	c := enginetest.Lookup(t, "network")
 	res := enginetest.Run(t, c, dir, enginetest.Options{})
@@ -89,6 +96,11 @@ func TestProcNetEndToEnd(t *testing.T) {
 	if ssh.Exe == nil || *ssh.Exe != "/usr/sbin/nginx" {
 		t.Errorf("exe = %v, want /usr/sbin/nginx", ssh.Exe)
 	}
+	// The edge: one path in the host's spelling, which is what a unit's
+	// control_group or a container's cgroup is spelled like on this host.
+	if ssh.Cgroup == nil || *ssh.Cgroup != "/system.slice/nginx.service" {
+		t.Errorf("cgroup = %v, want the unified path", ssh.Cgroup)
+	}
 
 	alt := out.Sockets[1]
 	if alt.LocalPort != 8080 {
@@ -107,6 +119,10 @@ func TestProcNetEndToEnd(t *testing.T) {
 	}
 	if unknown.Service != nil {
 		t.Errorf("service = %q; a port nobody knows must be null, not invented", *unknown.Service)
+	}
+	// The v1 spelling: no `0::` line, so the name=systemd one is the answer.
+	if unknown.Cgroup == nil || *unknown.Cgroup != "/system.slice/legacy.service" {
+		t.Errorf("cgroup = %v, want the name=systemd path on a v1 host", unknown.Cgroup)
 	}
 
 	dns := out.Sockets[3]
@@ -377,4 +393,77 @@ func num(p *int) string {
 		return "<nil>"
 	}
 	return strconv.Itoa(*p)
+}
+
+func TestOwnerCgroupPicksTheHostSpelling(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want *string
+	}{
+		{
+			name: "unified",
+			raw:  "0::/system.slice/docker-abc.scope\n",
+			want: ptr("/system.slice/docker-abc.scope"),
+		},
+		{
+			name: "v1",
+			raw:  "12:cpuset:/\n1:name=systemd:/system.slice/sshd.service\n",
+			want: ptr("/system.slice/sshd.service"),
+		},
+		{
+			// A hybrid (a container with cgroupfs v1 mounted by the runtime):
+			// the unified path is the one the join targets use.
+			name: "both",
+			raw:  "1:name=systemd:/system.slice/legacy.service\n0::/system.slice/modern.service\n",
+			want: ptr("/system.slice/modern.service"),
+		},
+		{name: "no cgroup filesystem", raw: "", want: nil},
+		{name: "no name=systemd line", raw: "12:cpuset:/\n", want: nil},
+		{name: "garbage", raw: "not a cgroup line\n", want: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ownerCgroup([]byte(tc.raw))
+			if (got == nil) != (tc.want == nil) {
+				t.Fatalf("cgroup = %v, want %v", deref(got), deref(tc.want))
+			}
+			if got != nil && *got != *tc.want {
+				t.Errorf("cgroup = %q, want %q", *got, *tc.want)
+			}
+		})
+	}
+}
+
+// A socket whose owner has no cgroup file still answers: the attribution is
+// missing, the socket is not.
+func TestOwnerWithoutCgroupIsNull(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/net/tcp":   tcpTable,
+		"/proc/1234/comm": "nginx\n",
+		"/etc/services":   servicesFile,
+	})
+	enginetest.Symlink(t, dir, "socket:[100]", "/proc/1234/fd/3")
+	enginetest.Symlink(t, dir, "/usr/sbin/nginx", "/proc/1234/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "network"), dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	ssh := res.Data.(data).Sockets[0]
+	if ssh.PID == nil || *ssh.PID != 1234 {
+		t.Fatalf("pid = %v, want 1234", ssh.PID)
+	}
+	if ssh.Cgroup != nil {
+		t.Errorf("cgroup = %q on a process with no cgroup file, want null", *ssh.Cgroup)
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+func deref(s *string) any {
+	if s == nil {
+		return nil
+	}
+	return *s
 }

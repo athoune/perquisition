@@ -58,8 +58,15 @@ type socket struct {
 	PID       *int    `json:"pid"`
 	Comm      *string `json:"comm"`
 	Exe       *string `json:"exe"`
-	Service   *string `json:"service"`
-	Source    string  `json:"source"`
+	// Cgroup is the owning process's cgroup, in the spelling this host uses
+	// (SPECS.md §6.9): the unified path on a v2 host, the `name=systemd` line
+	// on a v1 one. One path, not two, because the join target — a unit's
+	// `control_group` (§6.1) or a container's `cgroup` (§6.18) — is spelled
+	// the same way on the same host. `processes` publishes both spellings
+	// because it is the reference fact; this field is the edge.
+	Cgroup  *string `json:"cgroup"`
+	Service *string `json:"service"`
+	Source  string  `json:"source"`
 
 	// inode links the entry to the fd scan. Unexported on purpose: it is
 	// kernel bookkeeping, not a fact anyone audits.
@@ -173,7 +180,7 @@ func scanVerdict(stats scanStats, err error) (engine.Code, string) {
 			"cannot scan /proc for socket owners: %v", err)
 	case stats.missing > 0 && stats.denied > 0:
 		return engine.CodePermission, fmt.Sprintf(
-			"%d process fd directories refused the scan (another user's /proc/<pid>/fd needs root); %d sockets have no owner",
+			"%d process fd directories refused the scan (another user's /proc/<pid>/fd needs root); %d sockets have no owner, so no cgroup either",
 			stats.denied, stats.missing)
 	case stats.missing > 0 && stats.timedOut:
 		return engine.CodeTimeout, fmt.Sprintf(
