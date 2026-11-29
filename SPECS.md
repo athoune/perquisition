@@ -93,9 +93,10 @@ SBOM documents (SPDX/CycloneDX via syft) are produced and fed to Grype. Phase 3
    and the package scanners parse in place (go-rpmdb opens the rpmdb read-only —
    no lock file, no scratch copy). If a future collector genuinely needs scratch
    space, the contract is amended deliberately, in the open — never by accident.
-   **Asserted by test, not promised**: an integration run under
-   `strace -f -e trace=openat,creat,unlink,rename,renameat` must show zero
-   write-capable syscalls on the host filesystem (§11).
+   **Asserted by test, not promised**: an integration run under `strace` must
+   show zero write-capable syscalls on the host filesystem — and, same rule as
+   §4's argv-only exec, zero shells executed (§11 carries the gate and its
+   exact trace set).
    No outbound network connection (the Docker unix socket is local IPC, not
    network). An `AF_NETLINK` socket to the running kernel (§6.16) is local IPC
    of the same kind: no packet leaves the machine. The CI gate traces
@@ -2011,9 +2012,10 @@ verify what it is.
   the double-build reproducibility check, and finally a full live audit under
   `strace` inside a pinned container with `CAP_SYS_PTRACE` and the tree mounted
   read-only (`scripts/write-contract-container.sh` → `scripts/write-contract.sh`)
-  that asserts no write-capable syscall
-  and no socket family besides `AF_UNIX`/`AF_NETLINK`, and that an `AF_NETLINK`
-  socket *was* created so the gate cannot pass by measuring nothing. Actions
+  that asserts no write-capable syscall,
+  no socket family besides `AF_UNIX`/`AF_NETLINK` and no shell executed (§4),
+  and that an `AF_NETLINK` socket *and* an `execve` were seen so the gate
+  cannot pass by measuring nothing. Actions
   are pinned by commit SHA,
   and the analysis tools are pinned by version in the `Makefile` and invoked
   through `go run` — so `staticcheck` and `govulncheck` never enter `go.mod`,
@@ -2160,18 +2162,32 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   (`--root` unset) and mounted read-only into a second container with
   `--root /mnt/image` — must agree on every config-level collector and report
   `skipped: "offline mode"` on every runtime one.
-- **Write contract** (§1.2): run under
-  `strace -f -e trace=openat,creat,unlink,rename,renameat` and assert **zero**
-  write-capable syscalls on the host filesystem. Run it inside a container with
-  `CAP_SYS_PTRACE` and the audited tree mounted read-only: a write that escaped
-  the tracer still fails with `EROFS`, and the container is the only environment
-  where `strace` does not depend on the runner's own ptrace policy. The same run
-  traces `socket` and asserts that the only address families ever created are
-  `AF_UNIX` (the container runtimes' sockets, §6.10 and §6.18) and `AF_NETLINK`
-  (§6.16): no
-  `AF_INET`/`AF_INET6`, ever. Without this second trace the "no network" gate
-  would pass on a collector that opened a netlink socket — and a gate that
-  passes by measuring nothing is the `VmHWM` defect one bullet down.
+- **Write contract** (§1.2): the gate is `scripts/write-contract.sh` (one CI
+  job, `make write-contract`), run under `strace -f` with the trace set the
+  script carries — `openat`/`openat2` plus the mutating syscalls (`creat`,
+  `unlink`, `unlinkat`, `rmdir`, `mkdirat`, `rename`, `renameat`,
+  `renameat2`, `symlinkat`, `linkat`, `truncate`, `ftruncate`), `socket`,
+  `execve`, `execveat`. It asserts **zero** write-capable syscalls on the host
+  filesystem. Run it inside a container with `CAP_SYS_PTRACE` and the audited
+  tree mounted read-only: a write that escaped the tracer still fails with
+  `EROFS`, and the container is the only environment where `strace` does not
+  depend on the runner's own ptrace policy. The same run asserts two more
+  properties: the only address families ever created are `AF_UNIX` (the
+  container runtimes' sockets, §6.10 and §6.18) and `AF_NETLINK` (§6.16) — no
+  `AF_INET`/`AF_INET6`, ever (without this trace the "no network" gate would
+  pass on a collector that opened a netlink socket, which is why §8's
+  `DialContext` check alone is not enough) — and **zero shells executed**
+  anywhere in the traced tree, the §4 argv-only rule asserted from outside,
+  matched on the execve path the kernel executes rather than on argv[0]: a
+  caller-chosen string, and a string one judges is a string one guesses. A
+  helper that is itself a script does not trip that check: the kernel loads
+  the interpreter inside the same execve and strace never sees a second one.
+  The gate also asserts its own measurements — at least one `AF_NETLINK`
+  socket and at least one `execve` must appear in the trace — because a gate
+  that passes by measuring nothing is the `VmHWM` defect one bullet down. The
+  gate prints the sorted list of every distinct binary the run executed
+  whatever the verdict — the evidence behind "no shell". The client-facing
+  reading of all of this is `docs/verification.md`.
 - **Memory budget** (§4): full audit inside `docker run --memory=256m`; assert
   `audit.peak_rss_bytes` stays under the limit and that the process is never
   OOM-killed. The gate also asserts that the measurement **exists**: a null is

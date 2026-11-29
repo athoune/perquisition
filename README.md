@@ -8,7 +8,9 @@ Phase 1 is **collection only — facts, not standards**. Local analysis and the
 MCP server are separate projects: this repository publishes what they consume,
 namely the audit envelope and its schema in [`schema/`](schema/). The full design
 lives in [`SPECS.md`](SPECS.md); dependency policy in
-[`DEPENDENCIES.md`](DEPENDENCIES.md).
+[`DEPENDENCIES.md`](DEPENDENCIES.md); what the binary actually does at runtime
+and how to check it from outside the process in
+[`docs/verification.md`](docs/verification.md).
 
 ## Status
 
@@ -16,11 +18,11 @@ Phase 1 is **feature-complete**: the engine, the contracts and all thirteen v1
 collectors are implemented, plus the `machine` (`SPECS.md` §6.13), `vpn`
 (§6.15) and `ip` (§6.16) collectors — sixteen in all, none a stub. The
 write-and-socket contract of §1.2/§11 is now a gate (`make write-contract`): a
-full live audit under `strace` performs no write-capable syscall and creates no
-socket family besides `AF_UNIX` and `AF_NETLINK`. What is missing before a
-release is validation rather than code — the golden integration runs of
-`SPECS.md` §11 (real containers, root and unprivileged) and the remaining CI
-gates of §8.
+full live audit under `strace` performs no write-capable syscall, creates no
+socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What
+is missing before a release is validation rather than code — the golden
+integration runs of `SPECS.md` §11 (real containers, root and unprivileged) and
+the remaining CI gates of §8.
 
 A first live pass has been run by hand (2026-11-27: one arm64 host, systemd
 259, root and unprivileged, envelope read against the host's own answers). It
@@ -102,7 +104,7 @@ make check          # gofmt + vet + tests: the gate before review, offline
 make staticcheck    # staticcheck, pinned version, run through `go run`
 make govulncheck    # vulnerability scan (needs network: the vulnerability DB)
 make repro-check    # two builds must produce identical bytes
-make write-contract # strace in a pinned container: no write, only AF_UNIX/AF_NETLINK
+make write-contract # strace in a pinned container: no write, only AF_UNIX/AF_NETLINK, no shell
 make ci             # all of the above; needs Docker for write-contract
 ```
 
@@ -110,7 +112,7 @@ make ci             # all of the above; needs Docker for write-contract
 supply chain (`go mod verify`, vendor sync), build and test, and the
 write-and-socket contract (a full live audit under `strace` in a pinned
 `debian:bookworm-slim` container with `SYS_PTRACE`, the tree mounted
-read-only). The published
+read-only: no write, only `AF_UNIX`/`AF_NETLINK`, no shell). The published
 schema is checked by `make check-schema`, which fails when the probe's output
 and `schema/envelope.schema.json` stop agreeing. Actions are
 pinned by commit SHA and the linters by version, so a new release of either
@@ -177,6 +179,13 @@ to *this repository and this workflow*, it does not replace it. And like every
 signature, it only exists if someone runs the command: a check nobody performs
 blocks nothing.
 
+Provenance says where the binary came from; it says nothing about what it does
+once running. That question is answered separately, from outside the process:
+[`docs/verification.md`](docs/verification.md) is the client-facing guide —
+the contract in one screen, the executable proof (`make write-contract`), the
+same proof by hand under `strace`, the eBPF alternative for a live host, and
+the blind spots every one of those methods shares.
+
 ## Layout
 
 ```
@@ -189,6 +198,7 @@ internal/facts/            cross-collector facts (init detection)
 internal/collect/<name>/   one package per collector — the unit of parallel work
 internal/collect/all/      the single list of collectors (blank imports)
 internal/pkgdb/            package-database parsers, owned by `packages`
+docs/                      verification guide: what the binary does, how to check it
 scripts/                   CI helpers: the strace write/socket contract (host script + container wrapper)
 ```
 
