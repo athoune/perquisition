@@ -82,7 +82,7 @@ def build_header(pkg: dict) -> bytes:
     def add_int32(tag: int, values: list) -> None:
         while len(data) % 4:  # int32 alignment
             data.append(0)
-        add(tag, INT32, put(struct.pack(">%di" % len(values), *values)), len(values))
+        add(tag, INT32, put(struct.pack(f">{len(values)}i", *values)), len(values))
 
     # The region entry points at the trailer, which is written last.
     add(HEADERIMMUTABLE, BIN, 0, 16)
