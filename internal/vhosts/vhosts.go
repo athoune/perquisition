@@ -51,7 +51,9 @@ const (
 //   - discard: `_` (nginx) and `_default_` (apache), names no request matches;
 //   - any: `*`, a site that answers for whatever arrives (caddy's catch-all
 //     address, and the only spelling that means "everything" rather than "the
-//     literal asterisk").
+//     literal asterisk");
+//   - mask: a wildcard that is not at a label edge (`app*.example.com`),
+//     which apache's ServerAlias accepts and none of the three above describe.
 const (
 	NameExact         = "exact"
 	NameWildcardStart = "wildcard_start"
@@ -60,6 +62,7 @@ const (
 	NameRegex         = "regex"
 	NameDiscard       = "discard"
 	NameAny           = "any"
+	NameMask          = "mask"
 )
 
 // Target kinds of `backends[]`. No hostname is ever resolved (§8): `app:8080`

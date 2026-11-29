@@ -159,6 +159,25 @@ func (s *Scope) RecordUnjudged(name, outcome, detail string) {
 	s.env.Record(name, outcome, detail)
 }
 
+// Annotate appends a sentence to the detail of a row already on the ledger,
+// without changing its outcome and without creating a row for a path nobody
+// consulted. It is for the findings that belong to a file the parser did read
+// ("packaging not identified: relative includes resolved against …").
+func (s *Scope) Annotate(name, detail string) {
+	p := RelativePath(name)
+	key := SourceConfig + "\x00" + p
+	prev, ok := s.env.sources[key]
+	if !ok {
+		return
+	}
+	if prev.Detail == "" {
+		prev.Detail = detail
+	} else {
+		prev.Detail += "; " + detail
+	}
+	s.env.sources[key] = prev
+}
+
 // Cfg is this collector's `vhosts:` block. A parser needs its own ladder in
 // Parse as well as in Discover — caddy's two document shapes are read from two
 // different lists, and one of them is a ladder while the other is a set.

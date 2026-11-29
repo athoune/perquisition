@@ -60,3 +60,31 @@ func Enabled(v bool) *bool { return &v }
 
 // StringPtr is the pointer-taking helper the model's nullable fields need.
 func StringPtr(s string) *string { return &s }
+
+// Int and Bool build the optional fields a parser fills from a directive that
+// may not be there.
+func Int(v int) *int { return &v }
+
+// Bool returns a pointer to v.
+func Bool(v bool) *bool { return &v }
+
+// Str returns a pointer to s.
+func Str(s string) *string { return &s }
+
+// Tracker records the declaration files already expanded. A diamond include and
+// an include cycle answer false the second time, which is the same answer for
+// the same reason: expanding twice duplicates declarations, and the audit must
+// not care whether the author's graph was a loop or a convenience.
+type Tracker struct{ seen map[string]bool }
+
+// NewTracker starts an include walk.
+func NewTracker() *Tracker { return &Tracker{seen: map[string]bool{}} }
+
+// First reports whether canonical has not been expanded yet, and records it.
+func (t *Tracker) First(canonical string) bool {
+	if t.seen[canonical] {
+		return false
+	}
+	t.seen[canonical] = true
+	return true
+}
