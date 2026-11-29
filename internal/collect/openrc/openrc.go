@@ -30,6 +30,7 @@ import (
 
 	"github.com/athoune/perquisition/internal/engine"
 	"github.com/athoune/perquisition/internal/execx"
+	"github.com/athoune/perquisition/internal/svc"
 )
 
 type collector struct{}
@@ -47,8 +48,10 @@ func (c *collector) Meta() engine.Meta {
 }
 
 // Paths inside the audited root. stateSource values for data.StateSource.
+// The declaration half — /etc/runlevels itself — is read through
+// internal/svc, so a container's interior and this collector share one scan
+// (SPECS.md §6.18, §12).
 const (
-	runlevelsDir  = "/etc/runlevels"
 	svcDir        = "/run/openrc"
 	softlevelFile = "softlevel"
 
@@ -59,13 +62,9 @@ const (
 
 // initSystemName is the init_system value the prerequisite init collector
 // publishes; detection is its job, not ours (SPECS.md §5).
-const initSystemName = "openrc"
+const initSystemName = svc.OpenRC
 
 const (
-	// maxDirEntries budgets every ReadDir this collector makes. A runlevel or
-	// state directory holds at most one entry per service; the budget exists so
-	// a crafted tree cannot turn the scan into an unbounded one (SPECS.md §1.4).
-	maxDirEntries = 8192
 	// maxCauseLookups caps `rc-service <unit> status` invocations per audit.
 	// Every enabled service broken at once is exactly when the probe must not
 	// spend its collector deadline on serial execs.
@@ -129,14 +128,12 @@ type data struct {
 	Failed []finding `json:"failed"`
 }
 
-// runlevel is one directory under /etc/runlevels. Entries are symlinks to
-// /etc/init.d/*, except that a symlink resolving to a directory is a stacked
-// runlevel (default/boot -> ../boot), not a service.
-type runlevel struct {
-	Name     string   `json:"name"`
-	Services []string `json:"services"`
-	Stacked  []string `json:"stacked"`
-}
+// runlevel is one directory under /etc/runlevels. The shared shape and its
+// JSON tags live with the shared scan in internal/svc (SPECS.md §12); the
+// alias keeps this collector's published vocabulary local without a second
+// copy of the struct. The scan's own type stays svc.RunlevelScan: only the
+// published shape needs a name here.
+type runlevel = svc.Runlevel
 
 type service struct {
 	Name      string   `json:"name"`
@@ -172,7 +169,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	budgetMsg := ""
 
 	// 1. Should-run set: files under /etc/runlevels, no exec (SPECS.md §6.2).
-	scan, scanErr := scanRunlevels(ctx)
+	scan, scanErr := svc.ScanRunlevels(ctx)
 	levelsFound := scanErr == nil
 	if levelsFound {
 		out.Runlevels = scan.Levels
@@ -276,7 +273,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	case !levelsFound && state == nil:
 		parts := []string{}
 		if scanErr != nil {
-			parts = append(parts, "no "+runlevelsDir+": "+scanErr.Error())
+			parts = append(parts, "no "+svc.RunlevelsDir+": "+scanErr.Error())
 		}
 		parts = append(parts, stateDiag...)
 		res = engine.Failed(engine.CodeNotFound, strings.Join(parts, "; "), nil)
@@ -284,7 +281,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		res = engine.Partial(engine.CodeNotFound,
 			"runtime state unavailable: "+strings.Join(stateDiag, "; "), out)
 	case !levelsFound:
-		res = engine.Partial(engine.CodeNotFound, "no "+runlevelsDir+": "+scanErr.Error(), out)
+		res = engine.Partial(engine.CodeNotFound, "no "+svc.RunlevelsDir+": "+scanErr.Error(), out)
 	case budgetMsg != "":
 		res = engine.Partial(engine.CodeBudget, budgetMsg, out)
 		usedBudget = true
@@ -345,13 +342,13 @@ func initGate(ctx *engine.Context) *engine.Result {
 		return nil
 	case "":
 		return engine.Skipped(engine.CodeNotFound, "init system not detected")
-	case "unknown":
+	case svc.Unknown:
 		// The init collector answers "unknown" when it found no evidence
 		// either way (SPECS.md §5). That is not the same fact as "not
 		// OpenRC", and saying so would be the guess facts exist to prevent.
 		return engine.Skipped(engine.CodeNotFound,
 			"init system reported as unknown: cannot tell whether OpenRC is in use")
-	case "busybox":
+	case svc.Busybox:
 		// SPECS.md §6.2: legacy busybox init without OpenRC is a skip, with
 		// sysvinit support explicitly out of scope for now.
 		return engine.Skipped(engine.CodeUnsupported,
@@ -360,61 +357,6 @@ func initGate(ctx *engine.Context) *engine.Result {
 		return engine.Skippedf(engine.CodeNotFound,
 			"openrc is not the init system on this host (init_system=%s)", sys)
 	}
-}
-
-// runlevelScan is the should-run set read from /etc/runlevels.
-type runlevelScan struct {
-	Levels []runlevel
-	// Enabled maps a service name to the runlevels it is enabled in. Keys are
-	// only ever ranged over after sorting; values are appended in runlevel
-	// order, which ReadDir already sorted.
-	Enabled    map[string][]string
-	Truncated  bool
-	Unreadable int
-}
-
-// scanRunlevels reads the two levels deep of /etc/runlevels. The error is
-// about /etc/runlevels itself; an unreadable runlevel inside is counted, not
-// fatal (SPECS.md §1.3: one permission error must not abort an audit).
-func scanRunlevels(ctx *engine.Context) (runlevelScan, error) {
-	scan := runlevelScan{Levels: []runlevel{}, Enabled: map[string][]string{}}
-	entries, err := ctx.Root.ReadDir(runlevelsDir)
-	if err != nil {
-		return scan, err
-	}
-	if len(entries) > maxDirEntries {
-		entries = entries[:maxDirEntries]
-		scan.Truncated = true
-	}
-	for _, e := range entries {
-		levelPath := path.Join(runlevelsDir, e.Name())
-		if !ctx.Root.IsDir(levelPath) {
-			continue // a stray file in /etc/runlevels is not a runlevel
-		}
-		level := runlevel{Name: e.Name(), Services: []string{}, Stacked: []string{}}
-		svcEntries, err := ctx.Root.ReadDir(levelPath)
-		if err != nil {
-			scan.Unreadable++
-			continue
-		}
-		if len(svcEntries) > maxDirEntries {
-			svcEntries = svcEntries[:maxDirEntries]
-			scan.Truncated = true
-		}
-		for _, se := range svcEntries {
-			child := path.Join(levelPath, se.Name())
-			if ctx.Root.IsDir(child) {
-				level.Stacked = append(level.Stacked, se.Name())
-				continue
-			}
-			// Includes dangling symlinks: an enabled service whose script was
-			// deleted is a service (a broken one), not a stacked runlevel.
-			level.Services = append(level.Services, se.Name())
-			scan.Enabled[se.Name()] = append(scan.Enabled[se.Name()], e.Name())
-		}
-		scan.Levels = append(scan.Levels, level)
-	}
-	return scan, nil
 }
 
 // rcStatusState runs `rc-status -a -C` and parses its stdout. -C is
@@ -482,8 +424,8 @@ func fileState(ctx *engine.Context, booted bool) (map[string]string, bool, bool)
 			continue
 		}
 		anyDir = true
-		if len(entries) > maxDirEntries {
-			entries = entries[:maxDirEntries]
+		if len(entries) > svc.MaxDirEntries {
+			entries = entries[:svc.MaxDirEntries]
 			truncated = true
 		}
 		for _, e := range entries {
@@ -659,7 +601,7 @@ func unionKeys(a map[string][]string, b map[string]string) []string {
 }
 
 func scanBudgetMsg() string {
-	return fmt.Sprintf("directory scan hit its entry budget (%d entries per directory)", maxDirEntries)
+	return fmt.Sprintf("directory scan hit its entry budget (%d entries per directory)", svc.MaxDirEntries)
 }
 
 func sortedKeys[V any](m map[string]V) []string {

@@ -4,6 +4,11 @@
 // half the other collectors need to know whether they even apply. Its verdicts
 // are conservative: "unknown" is a valid answer and is preferred over a guess
 // that would silently change another collector's behaviour.
+//
+// The init-system ladder itself lives in internal/svc (SPECS.md §12): a
+// container's interior asks the same question of its own root (§6.18), and one
+// implementation of "which init is this" cannot drift from the other. This
+// collector keeps PID 1 and containerisation, which are the host's own facts.
 package init
 
 import (
@@ -13,6 +18,7 @@ import (
 
 	"github.com/athoune/perquisition/internal/engine"
 	"github.com/athoune/perquisition/internal/facts"
+	"github.com/athoune/perquisition/internal/svc"
 )
 
 type collector struct{}
@@ -37,13 +43,12 @@ type data struct {
 	Signals     []string `json:"signals"`
 }
 
-// Init systems we can name. Anything else is "unknown" on purpose.
+// The two init-system names this package spells out on its own (a skip message
+// and the tests above). The ladder and the full vocabulary live in
+// internal/svc (SPECS.md §5 read by §6.18 against a container's root).
 const (
-	systemd  = "systemd"
-	openrc   = "openrc"
-	sysvinit = "sysvinit"
-	busybox  = "busybox"
-	unknown  = "unknown"
+	openrc  = svc.OpenRC
+	unknown = svc.Unknown
 )
 
 func (c *collector) Collect(ctx *engine.Context) *engine.Result {
@@ -58,7 +63,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	container, containerSignals := detectContainer(ctx)
 	signals = append(signals, containerSignals...)
 
-	system := detectInitSystem(ctx, pid1, &signals)
+	system := svc.InitSystem(ctx, pid1, &signals)
 
 	out := data{
 		PID1:        pid1,
@@ -86,58 +91,6 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		res = engine.Partial(engine.CodeOffline, "offline mode: /proc unavailable, detection from filesystem artifacts only", out)
 	}
 	return res
-}
-
-// detectInitSystem prefers PID 1 (the truth) and falls back to artifacts (what
-// an offline image can offer).
-func detectInitSystem(ctx *engine.Context, pid1 *string, signals *[]string) string {
-	comm := ""
-	if pid1 != nil {
-		comm = *pid1
-	}
-	add := func(format string) { *signals = append(*signals, format) }
-
-	switch comm {
-	case "systemd":
-		add("pid1=systemd")
-		return systemd
-	case "openrc-init":
-		add("pid1=openrc-init")
-		return openrc
-	case "init":
-		// Busybox's init and sysvinit are both called "init"; the filesystem
-		// decides.
-		if ctx.Root.Exists("/etc/runlevels") {
-			add("pid1=init;/etc/runlevels")
-			return openrc
-		}
-		if ctx.Root.Exists("/bin/busybox") || ctx.Root.Exists("/usr/bin/busybox") {
-			add("pid1=init;busybox")
-			return busybox
-		}
-		add("pid1=init")
-		return sysvinit
-	}
-
-	// Artifact fallback: live systems where /proc is hidden, and images.
-	if ctx.Root.Exists("/run/systemd/system") {
-		add("/run/systemd/system")
-		return systemd
-	}
-	if ctx.Root.Exists("/etc/runlevels") {
-		add("/etc/runlevels")
-		return openrc
-	}
-	if ctx.Root.Exists("/etc/inittab") {
-		add("/etc/inittab")
-		return sysvinit
-	}
-	if ctx.Root.Exists("/bin/busybox") || ctx.Root.Exists("/usr/bin/busybox") {
-		add("busybox binary")
-		return busybox
-	}
-	add("no init artifact")
-	return unknown
 }
 
 // detectContainer collects container signals. Strong evidence (a marker file or

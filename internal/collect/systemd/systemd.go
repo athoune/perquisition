@@ -31,13 +31,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/athoune/perquisition/internal/engine"
 	"github.com/athoune/perquisition/internal/execx"
+	"github.com/athoune/perquisition/internal/svc"
 )
 
 type collector struct{}
@@ -69,11 +69,6 @@ const (
 )
 
 const (
-	// maxDirEntries bounds every ReadDir the file fallback makes: a unit
-	// directory holds at most one entry per installed unit, and the budget
-	// exists so a crafted tree cannot turn the scan into an unbounded one
-	// (SPECS.md §1.4).
-	maxDirEntries = 8192
 	// maxShowUnits bounds `systemctl show` targets. One exec carries them
 	// all, but a hostile tree can name hundreds of thousands of units; the
 	// cut is alphabetical, so the same host always keeps the same slice
@@ -190,15 +185,11 @@ type finding struct {
 	Cause *string `json:"cause"`
 }
 
-// scanStats is what the file fallback cost (§6.1 source 6).
-type scanStats struct {
-	// Dirs are the configured unit directories that answered, sorted.
-	Dirs []string `json:"dirs"`
-	// Files counts service unit files seen in those directories.
-	Files      int  `json:"files"`
-	Unreadable int  `json:"unreadable"`
-	Truncated  bool `json:"truncated"`
-}
+// scanStats is what the file fallback cost (§6.1 source 6). The shared shape
+// and its JSON tags live with the shared scan in internal/svc (SPECS.md §12);
+// the alias keeps this collector's published vocabulary local without a second
+// copy of the struct.
+type scanStats = svc.Stats
 
 // row is one line of `systemctl list-units` or `systemctl --failed`:
 // UNIT LOAD ACTIVE SUB DESCRIPTION (§6.1.1, §6.1.3).
@@ -434,30 +425,30 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 			}
 			note("installed and enabled state comes from systemctl's own unit-file listing")
 		} else {
-			scan := scanUnitFiles(ctx)
-			out.UnitScan = &scan.stats
-			scanStatsPtr = &scan.stats
+			scan := svc.ScanUnitFiles(ctx)
+			out.UnitScan = &scan.Stats
+			scanStatsPtr = &scan.Stats
 			// Counted whether or not any directory answered: a directory that
 			// exists and refuses us is a gap, not a nonexistence (rule 8).
-			if scan.stats.Unreadable > 0 {
-				note("%d configured unit director(y/ies) exist but could not be read", scan.stats.Unreadable)
+			if scan.Stats.Unreadable > 0 {
+				note("%d configured unit director(y/ies) exist but could not be read", scan.Stats.Unreadable)
 			}
-			for _, name := range unionStrings(scan.installed, sortedKeys(scan.enabled)) {
-				svc := service{Name: name}
-				if scan.enabled[name] {
-					svc.UnitFileState = ptr("enabled")
+			for _, name := range unionStrings(scan.Installed, sortedKeys(scan.Enabled)) {
+				svcUnit := service{Name: name}
+				if scan.Enabled[name] {
+					svcUnit.UnitFileState = ptr("enabled")
 				}
-				out.Services = append(out.Services, svc)
+				out.Services = append(out.Services, svcUnit)
 			}
-			if len(scan.stats.Dirs) > 0 {
+			if len(scan.Stats.Dirs) > 0 {
 				out.Source = sourceUnitFiles
 				// §6.1.6 promises installed/enabled only. Saying which half
 				// is missing is the difference between a fact and a gap.
 				note("the file fallback reports installed and enabled state only: runtime state, disablement and static units are unknown (§6.1 source 6)")
-				if scan.stats.Truncated {
+				if scan.Stats.Truncated {
 					addBudget(fmt.Sprintf(
 						"our directory budget (%d entries per directory) cut the unit-file scan: the service list is a lower bound",
-						maxDirEntries))
+						svc.MaxDirEntries))
 				}
 			}
 		}
@@ -530,11 +521,11 @@ func initGate(ctx *engine.Context) *engine.Result {
 		return engine.Skipped(engine.CodeNotFound, "init system not detected")
 	}
 	switch sys := ctx.Facts.InitSystem(); sys {
-	case "systemd":
+	case svc.Systemd:
 		return nil
 	case "":
 		return engine.Skipped(engine.CodeNotFound, "init system not detected")
-	case "unknown":
+	case svc.Unknown:
 		// "unknown" means the init collector found no evidence either way.
 		// That is not the same fact as "not systemd", and saying so would be
 		// the guess facts exist to prevent.
@@ -718,7 +709,7 @@ func nothingMessage(ctx *engine.Context, list listResult, scan *scanStats) strin
 	if list.rowsErr != nil {
 		parts = append(parts, list.rowsErr.Error())
 	}
-	dirs := unitDirs(ctx)
+	dirs := svc.UnitDirs(ctx)
 	unreadable := scan != nil && len(scan.Dirs) == 0 && scan.Unreadable > 0
 	switch {
 	case len(dirs) == 0:
@@ -731,13 +722,6 @@ func nothingMessage(ctx *engine.Context, list listResult, scan *scanStats) strin
 		parts = append(parts, "no unit directory exists under the audited root ("+strings.Join(dirs, ", ")+")")
 	}
 	return strings.Join(parts, "; ")
-}
-
-func unitDirs(ctx *engine.Context) []string {
-	if ctx.Config == nil {
-		return nil
-	}
-	return ctx.Config.Systemd.UnitDirs
 }
 
 // buildViews merges the three listings into one view per known unit.
@@ -1738,83 +1722,6 @@ func journalLines(ctx *engine.Context) int {
 }
 
 // ---- file fallback (§6.1.6) --------------------------------------------
-
-// unitFileScan is what the file fallback found.
-type unitFileScan struct {
-	installed []string        // every service unit file seen, sorted
-	enabled   map[string]bool // name → found in a *.wants/ directory
-	stats     scanStats
-}
-
-// scanUnitFiles enumerates the configured unit directories: a service file at
-// the top level is installed, a symlink inside a *.wants/ directory is
-// enabled (§6.1.6).
-//
-// File contents are deliberately not read. §6.1.6 promises installed and
-// enabled state only, both are directory facts, and reading every unit file
-// in a tree we do not control is a budget we would have to invent a number
-// for.
-func scanUnitFiles(ctx *engine.Context) unitFileScan {
-	s := unitFileScan{installed: []string{}, enabled: map[string]bool{}}
-	seen := map[string]bool{}
-	dirs := append([]string{}, unitDirs(ctx)...)
-	sort.Strings(dirs)
-
-	for _, dir := range dirs {
-		if !ctx.Root.Exists(dir) {
-			continue // /lib vs /usr/lib: exactly one of them is usually there
-		}
-		entries, err := ctx.Root.ReadDir(dir)
-		if err != nil {
-			// An absent directory is normal; a directory that exists and
-			// refuses us is a gap we must count (SPECS.md §1.3).
-			s.stats.Unreadable++
-			continue
-		}
-		if len(entries) > maxDirEntries {
-			entries = entries[:maxDirEntries]
-			s.stats.Truncated = true
-		}
-		s.stats.Dirs = append(s.stats.Dirs, dir)
-
-		for _, e := range entries {
-			child := path.Join(dir, e.Name())
-			switch {
-			case strings.HasSuffix(e.Name(), ".wants") && ctx.Root.IsDir(child):
-				s.scanWants(ctx, child)
-			case strings.HasSuffix(e.Name(), ".service"):
-				s.stats.Files++
-				if !seen[e.Name()] {
-					seen[e.Name()] = true
-					s.installed = append(s.installed, e.Name())
-				}
-			}
-		}
-	}
-	sort.Strings(s.installed)
-	return s
-}
-
-// scanWants reads one *.wants/ directory: every service entry in it is a
-// unit systemd starts when that target is active. Dangling symlinks count —
-// an enabled unit whose file was deleted is a broken service, not an absent
-// one, and hiding it would hide the breakage.
-func (s *unitFileScan) scanWants(ctx *engine.Context, dir string) {
-	entries, err := ctx.Root.ReadDir(dir)
-	if err != nil {
-		s.stats.Unreadable++
-		return
-	}
-	if len(entries) > maxDirEntries {
-		entries = entries[:maxDirEntries]
-		s.stats.Truncated = true
-	}
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".service") {
-			s.enabled[e.Name()] = true
-		}
-	}
-}
 
 // parseUnitRows parses §6.1.1's and §6.1.3's listings: UNIT LOAD ACTIVE SUB
 // DESCRIPTION, one unit per line. A line whose first field is not a unit name
