@@ -558,8 +558,42 @@ func TestScreenRefusedDirectory(t *testing.T) {
 
 // ---- status rule ---------------------------------------------------------
 
-// A command the supervisor expands at runtime is published as unparsable, not
-// expanded: guessing the environment is not this probe's job (§6.19).
+// The non-root case that drove the code: `/var/spool/cron/crontabs` is 1730
+// root:crontab on every Debian host, so an unprivileged audit is refused it.
+// That is a permission fact — "I may not look" — not a declaration that failed
+// to parse, and Phase 2 must be able to tell the two apart.
+func TestDeniedDeclarationIsPermissionDenied(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root lists the spool: the refusal fixture needs an unprivileged uid")
+	}
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/crontab":                 "SHELL=/bin/sh\n",
+		"/var/spool/cron/crontabs/bob": "@reboot /usr/local/bin/job\n",
+	})
+	locked := filepath.Join(dir, "var/spool/cron/crontabs")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	out, res := collectWith(t, dir, func(*engine.Context) {}, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error == nil || res.Error.Code != engine.CodePermission {
+		t.Fatalf("status = %s (%v), want partial/permission_denied", res.Status, res.Error)
+	}
+	cron := rowFor(t, out, svc.KindCron, defaultInstance)
+	if cron.Outcome != string(svc.OutcomeDenied) {
+		t.Errorf("outcome = %q, want denied", cron.Outcome)
+	}
+	if s := source(t, out, "var/spool/cron/crontabs"); s.Source != svc.SourceConfig || s.Outcome != svc.OutcomeDenied {
+		t.Errorf("var/spool/cron/crontabs = %+v, want config/denied", s)
+	}
+	if !containsDetail(res, "var/spool/cron/crontabs") {
+		t.Errorf("the status message must name the refused declaration: %v", res.Error)
+	}
+}
+
+// A declaration that parses badly is the other failure: same status level,
+// different code, because the audit could look and what it found made no sense.
 func TestUnparsableCommandIsIncompleteData(t *testing.T) {
 	out, res := collect(t, map[string]string{
 		"/etc/supervisor/supervisord.conf": "[program:app]\ncommand=${HOME}/bin/app\n",

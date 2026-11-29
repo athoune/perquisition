@@ -31,9 +31,10 @@ vocabulary gains `rundir` (a directory is presence evidence too, and calling it
 a "pidfile" would have been a lie Phase 2 could not undo), `down` is only
 publishable when *every* configured marker answered absent, host-level markers
 of a kind with several instances are attributed to one row instead of to all of
-them, a refusal at runtime is `permission_denied` while an incomplete
-declaration stays `incomplete_data` (§6.19's original sentence), and a list our
-own budget cut is `budget_exceeded` rather than an `ok` with a note. The
+them, a refusal is `permission_denied` wherever it lands — declaration or
+marker, because "may I look" is one question — while `incomplete_data` is kept
+for a declaration that parsed badly, and a list our own budget cut is
+`budget_exceeded` rather than an `ok` with a note. The
 s6-overlay limitation the table had hidden — a `run` script is a longrun, and a
 oneshot (`up`) or a bundle is not that shape — is stated instead of implied.
 Changes from v0.9.2: `provenance` (§6.21) is implemented — the section and the
@@ -2177,24 +2178,29 @@ configuration and not a constant in the binary.
 **Status**: `ok` when every configured path answered and every declaration
 parsed; `ok` with `supervisors: []` when nothing was found **and** every path
 was consulted — the same line §6.15 draws; `skipped` is never the code for
-"nothing found". The three ways the answer can be incomplete carry three
-codes, because Phase 2 branches on them and two of the three are routinely
+"nothing found". The ways the answer can be less than complete carry three
+codes, because Phase 2 branches on them and two of them are routinely
 confused:
 
-- `partial`/`incomplete_data` when a declaration was `denied` or `unparsable`
-  (a `command` built from `${ENV}` at runtime is a real case, and it is
-  reported as unparsable rather than expanded). The sentence above is kept: the
-  *declaration* is what is incomplete.
-- `partial`/`permission_denied` when the only refusals are at runtime — another
-  uid's `/run/screen/S-<user>`, an unreadable `/tmp/tmux-<uid>`, an unreadable
-  `/var/spool/cron`. The declarations are complete; what could not be counted
-  is a session, and the two facts are not the same failure.
 - `partial`/`budget_exceeded` when a cap of ours fired: 16 config files per
   kind, 256 declared programs per instance, `max_entries` of a session
   directory, 8 `[include]` directives. A cut list is not "everything answered",
   and an `ok` over it would be the silently incomplete answer §1.3 forbids
-  (`accounts`, §6.20, draws the same line for its row caps). Budget outranks
+  (`accounts`, §6.20, draws the same line for its row caps). This one outranks
   the other two: it is the one a reader can raise.
+- `partial`/`permission_denied` when a consulted path refused us, in either
+  half — `/var/spool/cron/crontabs` at 1730 `root:crontab`, a 0600
+  `supervisord.conf`, another uid's `/run/screen/S-<user>`. One word per
+  question: *may I look?* is a permission fact and *what I read made no sense*
+  is a data fact; a refusal reported as `incomplete_data` makes an ordinary
+  unprivileged run read like a corrupt host. The first draft of this section
+  said `incomplete_data` for a denied config — a non-root audit settled it the
+  other way, and the path list in the message is what tells the reader which
+  half refused.
+- `partial`/`incomplete_data` when a declaration did not parse (a `command`
+  built from `${ENV}` is a real case, reported as unparsable rather than
+  expanded), when its read failed, or when it is the s6-rc shape this version
+  does not read (below).
 
 **Non-root**: `/run/screen` and `/tmp/tmux-*` are per-user, `/var/spool/cron`
 needs root. `partial`/`permission_denied` with the paths named in `outcome` and

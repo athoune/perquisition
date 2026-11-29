@@ -200,19 +200,18 @@ func attachMarkers(rows []row, rt *runtime) []row {
 	return rows
 }
 
-// finish turns the collected evidence into a status. The order of the cases is
-// §6.19's: our own budget outranks an incomplete declaration, which outranks a
-// runtime refusal — each is a different failure, and two of the three are
-// routinely confused.
+// finish turns the collected evidence into a status. The order is §6.19's: our
+// own budget outranks a refusal, which outranks a declaration that did not
+// parse. Three different failures, and two of them are routinely confused.
 func finish(out data, scan svc.Scan, rt *runtime, notes []string) *engine.Result {
 	var res *engine.Result
 	switch {
 	case scan.Truncated || (rt != nil && rt.truncated):
 		res = engine.Partial(engine.CodeBudget, budgetMessage(), out)
-	case scan.Incomplete || hasIncompleteDeclaration(out):
-		res = engine.Partial(engine.CodeIncomplete, incompleteMessage(out), out)
-	case rt != nil && rt.denied:
+	case hasDenial(out, rt):
 		res = engine.Partial(engine.CodePermission, denialMessage(out), out)
+	case scan.Incomplete || hasUnparsableDeclaration(out):
+		res = engine.Partial(engine.CodeIncomplete, incompleteMessage(out), out)
 	default:
 		res = engine.OK(out)
 	}
@@ -222,12 +221,30 @@ func finish(out data, scan svc.Scan, rt *runtime, notes []string) *engine.Result
 	return res
 }
 
-// hasIncompleteDeclaration reports whether a row's declaration is less than it
-// claims: denied, unparsable, or failed. `absent` is a complete answer.
-func hasIncompleteDeclaration(out data) bool {
+// hasDenial reports whether a consulted path refused us, in either half — a
+// declaration (`/var/spool/cron/crontabs` at 1730, a 0600 supervisord.conf) or
+// a marker (another uid's S-<user>). One word per question: "may I look?" is a
+// permission fact, and a non-root audit that reported it as incomplete data
+// would read like a corrupt host.
+func hasDenial(out data, rt *runtime) bool {
+	if rt != nil && rt.denied {
+		return true
+	}
+	for _, r := range out.Supervisors {
+		if r.Outcome == string(svc.OutcomeDenied) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasUnparsableDeclaration reports whether a declaration was read and could not
+// be certified — or could not be read at all for a reason that is not a
+// refusal. `absent` is a complete answer and `denied` has its own code.
+func hasUnparsableDeclaration(out data) bool {
 	for _, r := range out.Supervisors {
 		switch svc.Outcome(r.Outcome) {
-		case svc.OutcomeDenied, svc.OutcomeUnparsable, svc.OutcomeFailed, svc.OutcomeNotAttempted:
+		case svc.OutcomeUnparsable, svc.OutcomeFailed, svc.OutcomeNotAttempted:
 			return true
 		}
 	}
@@ -259,19 +276,21 @@ func incompleteMessage(out data) string {
 		len(named), capList(named))
 }
 
-// denialMessage names the runtime paths that refused us. What they hold is
-// unknown, not empty: that distinction is the whole point of the code.
+// denialMessage names every path that refused us, in either half: the spool we
+// could not list and the socket directory another uid owns are the same fact
+// for Phase 2. What they hold is unknown, not empty — that distinction is the
+// whole point of the code.
 func denialMessage(out data) string {
 	var named []string
 	for _, s := range out.Sources {
-		if s.Source == svc.SourceRuntime && s.Outcome == svc.OutcomeDenied {
+		if s.Outcome == svc.OutcomeDenied {
 			named = append(named, s.Path)
 		}
 	}
 	if len(named) == 0 {
-		return "a runtime path refused this audit: what it holds is unknown, not absent"
+		return "a path refused this audit: what it holds is unknown, not absent"
 	}
-	return fmt.Sprintf("%d runtime path(s) were refused: %s — what they hold is unknown, not absent",
+	return fmt.Sprintf("%d path(s) were refused: %s — what they hold is unknown, not absent",
 		len(named), capList(named))
 }
 
