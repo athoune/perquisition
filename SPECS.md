@@ -8,10 +8,11 @@ are feature-complete for them. A fourteenth collector, `machine` (§6.13), and a
 fifteenth, `vpn` (§6.15), were added to the spec on 2026-11-27 and are both
 implemented. A sixteenth, `ip` (§6.16), was specified and implemented on
 2026-11-28: the file, AF_NETLINK and exec tiers, with the §11 cases covered by
-in-tree tests. What is missing before a release is validation, not code — the
-golden integration runs of §11, the strace write-contract check (including the
-`socket()` trace that admits only `AF_UNIX` and `AF_NETLINK`) and the CI gates
-of §8.
+in-tree tests. The write-and-socket contract of §11 is a gate now
+(`make write-contract`, `scripts/write-contract.sh`, one CI job). What is
+missing before a release is validation, not code — the golden integration runs
+of §11 (real containers, root and unprivileged) and the remaining CI gates of
+§8.
 Changes from v0.6: collector `ip` (§6.16) — the host's addresses and routing
 table, i.e. what `ip address list` and `ip route list` show, on a target whose
 toolset is unknown ahead of time. The section also writes down the one gap the
@@ -1345,11 +1346,15 @@ verify what it is.
 - **Auditor-side checks**: `go version -m <binary>` prints every dependency
   version embedded in the binary → cross-check against `go.mod`/`go.sum`;
   `sha256sum` published next to each release.
-- **CI gates**: `.github/workflows/ci.yml` runs the three groups `make ci`
+- **CI gates**: `.github/workflows/ci.yml` runs the four groups `make ci`
   runs locally: `gofmt`/`vet`/`staticcheck`/`govulncheck`, then `go mod
   verify` and the vendor-sync check (`go mod vendor` must leave a clean diff),
   then the tests under `-race`, both release builds, the `norpm` variant and
-  the double-build reproducibility check. Actions are pinned by commit SHA,
+  the double-build reproducibility check, and finally a full live audit under
+  `strace` (`scripts/write-contract.sh`) that asserts no write-capable syscall
+  and no socket family besides `AF_UNIX`/`AF_NETLINK`, and that an `AF_NETLINK`
+  socket *was* created so the gate cannot pass by measuring nothing. Actions
+  are pinned by commit SHA,
   and the analysis tools are pinned by version in the `Makefile` and invoked
   through `go run` — so `staticcheck` and `govulncheck` never enter `go.mod`,
   `vendor/` or `go version -m`, and the allowlist keeps applying to what

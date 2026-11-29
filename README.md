@@ -14,11 +14,13 @@ lives in [`SPECS.md`](SPECS.md); dependency policy in
 
 Phase 1 is **feature-complete**: the engine, the contracts and all thirteen v1
 collectors are implemented, plus the `machine` (`SPECS.md` §6.13), `vpn`
-(§6.15) and `ip` (§6.16) collectors — sixteen in all, none a stub. What is
-missing before a release is validation rather than code — the golden
-integration runs of `SPECS.md` §11 (real containers, root and unprivileged),
-the strace write-contract check (with the `socket()` trace that admits only
-`AF_UNIX` and `AF_NETLINK`), and the CI gates of §8.
+(§6.15) and `ip` (§6.16) collectors — sixteen in all, none a stub. The
+write-and-socket contract of §1.2/§11 is now a gate (`make write-contract`): a
+full live audit under `strace` performs no write-capable syscall and creates no
+socket family besides `AF_UNIX` and `AF_NETLINK`. What is missing before a
+release is validation rather than code — the golden integration runs of
+`SPECS.md` §11 (real containers, root and unprivileged) and the remaining CI
+gates of §8.
 
 A first live pass has been run by hand (2026-11-27: one arm64 host, systemd
 259, root and unprivileged, envelope read against the host's own answers). It
@@ -100,11 +102,13 @@ make check          # gofmt + vet + tests: the gate before review, offline
 make staticcheck    # staticcheck, pinned version, run through `go run`
 make govulncheck    # vulnerability scan (needs network: the vulnerability DB)
 make repro-check    # two builds must produce identical bytes
-make ci             # all of the above, in the order the workflow runs them
+make write-contract # strace: no write, only AF_UNIX/AF_NETLINK (Linux only)
+make ci             # all of the above on Linux, in the order the workflow runs them
 ```
 
-`.github/workflows/ci.yml` is the same gates, three jobs: static analysis,
-supply chain (`go mod verify`, vendor sync), build and test. The published
+`.github/workflows/ci.yml` is the same gates, four jobs: static analysis,
+supply chain (`go mod verify`, vendor sync), build and test, and the
+write-and-socket contract (a full live audit under `strace`). The published
 schema is checked by `make check-schema`, which fails when the probe's output
 and `schema/envelope.schema.json` stop agreeing. Actions are
 pinned by commit SHA and the linters by version, so a new release of either
@@ -136,6 +140,7 @@ internal/facts/            cross-collector facts (init detection)
 internal/collect/<name>/   one package per collector — the unit of parallel work
 internal/collect/all/      the single list of collectors (blank imports)
 internal/pkgdb/            package-database parsers, owned by `packages`
+scripts/                   CI helpers: the strace write/socket contract
 ```
 
 ## Working in parallel
