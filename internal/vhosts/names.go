@@ -14,6 +14,9 @@ import (
 // which is why it is not folded into wildcard_start.
 func ClassifyName(value string) string {
 	switch {
+	case value == "*":
+		// A catch-all: every request, not the literal asterisk.
+		return NameAny
 	case value == "_" || value == "_default_":
 		// The engine's own discard spelling: a server that answers nothing
 		// specific, kept as a row so the file count stays honest.

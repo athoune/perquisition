@@ -5,15 +5,6 @@ import (
 	"sort"
 )
 
-// ProviderReporter is the optional half of Parser for an engine whose
-// declarations usually are not a file (traefik). A parser that cannot read a
-// configured provider publishes a row with observable:false, which forces
-// `partial` — a host whose vhosts live in etcd must not present as a host
-// without vhosts (SPECS.md §6.22).
-type ProviderReporter interface {
-	Providers(*Instance) []Provider
-}
-
 // Outcome is what one collect run produced, with the counts the collector
 // turns into a status. The split keeps the engine vocabulary out of this
 // package: the model publishes facts, the collector names a code.
@@ -24,6 +15,10 @@ type Outcome struct {
 	Unparsable   int
 	Failed       int
 	NotAttempted int
+	// Unobservable counts the declared providers this build cannot read: a
+	// host whose virtual hosts live in etcd must not present as a host without
+	// virtual hosts (SPECS.md §6.22).
+	Unobservable int
 	Budget       bool
 	// EnginesNotAttempted names the engines this build carries a discovery
 	// ladder for but no parser, in engine order. The collector names them in
@@ -104,8 +99,12 @@ func Run(env *Env, parsers []Parser) Outcome {
 			}
 			out.Data.Servers = append(out.Data.Servers, server)
 
-			if pr, ok := p.(ProviderReporter); ok {
-				out.Data.Providers = append(out.Data.Providers, pr.Providers(inst)...)
+			for _, prov := range inst.Providers {
+				prov.Server = id
+				out.Data.Providers = append(out.Data.Providers, prov)
+				if !prov.Observable {
+					out.Unobservable++
+				}
 			}
 		}
 	}

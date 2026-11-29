@@ -130,6 +130,11 @@ type Instance struct {
 	Declarations []VirtualHost
 	// Issues are the non-read outcomes, in the order they were found.
 	Issues []Issue
+	// Providers is traefik's provider table: which declaration sources exist,
+	// and which of them this build can read. It is empty for every other
+	// engine, and an unobservable provider is what makes a host `partial`
+	// rather than a host with no virtual hosts (§6.22).
+	Providers []Provider
 	// NotAttempted marks an engine whose parser this build does not carry.
 	NotAttempted bool
 	// Budget marks an instance a cap of ours cut before it finished — a

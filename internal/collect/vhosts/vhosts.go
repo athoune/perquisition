@@ -61,6 +61,9 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	out := vhosts.Run(env, vhosts.Parsers())
 
 	switch {
+	case out.Unobservable > 0:
+		return engine.Partial(engine.CodeIncomplete,
+			"a declared provider cannot be read: the host may declare virtual hosts that are not published (see providers[])", out.Data)
 	case out.Budget:
 		return engine.Partial(engine.CodeBudget,
 			"a read budget cut the vhosts scan: the host may declare more than was published (see sources[])", out.Data)
