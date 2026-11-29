@@ -35,7 +35,7 @@ CONTAINER_IMAGE ?= debian:bookworm-slim
 export CONTAINER_IMAGE
 
 .PHONY: all build build-norpm run test test-race cover vet lint staticcheck \
-        govulncheck mod-verify vendor-sync fmt check ci repro-check \
+        govulncheck mod-verify vendor-sync fmt check ci repro-check analysis-test \
         check-schema write-contract print-version release stubs vendor tidy clean
 
 all: build
@@ -57,6 +57,12 @@ test:
 
 test-race:
 	go test -race ./...
+
+# Phase 2 (`analysis/`) is Python and the standard library only. Kept out of
+# `check` on purpose: the probe must stay buildable with nothing but Go, and a
+# runner without python3 must not fail a probe test run.
+analysis-test:
+	python3 -m unittest discover -s analysis/tests
 
 cover:
 	go test -coverprofile=coverage.out ./...

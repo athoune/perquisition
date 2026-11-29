@@ -78,6 +78,28 @@ jobs:
       - name: reproducible
         run: make repro-check
 
+  # Phase 2 (`analysis/`) is Python and the standard library only, so this job
+  # installs nothing: no Go, no pip. It is a job of its own rather than a step
+  # in build-and-test for the reason the Makefile gives next to the target —
+  # `make check` must stay green on a machine that has nothing but Go, and a
+  # probe collector branch must not go red because a runner's Python moved.
+  #
+  # No setup-python: it would be a third action to audit and pin, and it would
+  # buy a version this code does not depend on (`sqlite3` and friends ship with
+  # the interpreter, and the loader refuses an envelope major it does not know
+  # instead of guessing). The version that ran is printed below, so the log
+  # names its interpreter — a pin with no reader is the `VmHWM` defect §11
+  # describes.
+  analysis:
+    name: analysis (Phase 2)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: interpreter
+        run: python3 --version
+      - name: loader, schema and query tests
+        run: make analysis-test
+
   # SPECS.md §11: a full live audit under strace, inside a pinned container.
   # Three properties the unit tests cannot see — no write-capable syscall on the
   # host filesystem, no socket family besides AF_UNIX (the Docker socket) and
