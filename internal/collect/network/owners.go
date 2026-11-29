@@ -15,9 +15,10 @@ import (
 
 // owner is the process a socket inode belongs to.
 type owner struct {
-	pid  int
-	comm *string
-	exe  *string
+	pid    int
+	comm   *string
+	exe    *string
+	cgroup *string
 }
 
 // scanStats records how far the fd scan got. The counters are the evidence
@@ -133,9 +134,10 @@ func socketInode(target string) (string, bool) {
 	return inode, true
 }
 
-// lookupOwner reads the identity of one process. comm and exe may be null —
-// a kernel thread has no exe, and a read racing with exit answers nothing —
-// while the pid stays: it is what Phase 2 needs to ask follow-up questions.
+// lookupOwner reads the identity of one process. comm, exe and cgroup may be
+// null — a kernel thread has no exe, and a read racing with exit answers
+// nothing — while the pid stays: it is what Phase 2 needs to ask follow-up
+// questions.
 func lookupOwner(ctx *engine.Context, pid int) owner {
 	o := owner{pid: pid}
 	base := fmt.Sprintf("/proc/%d", pid)
@@ -143,10 +145,49 @@ func lookupOwner(ctx *engine.Context, pid int) owner {
 	if exe, err := ctx.Root.Readlink(base + "/exe"); err == nil {
 		o.exe = &exe
 	}
+	// The cgroup is what turns "a socket with a pid" into "a socket served by
+	// this unit or this container" (SPECS.md §6.9). It is read here, in the
+	// scan that already opened /proc/<pid>, and not left to a join: a consumer
+	// holding `--only network` has no process table to join against.
+	if raw, truncated, err := ctx.Root.ReadFileLimited(base+"/cgroup", 4096); err == nil && !truncated {
+		o.cgroup = ownerCgroup(raw)
+	}
 	return o
 }
 
-// attachOwners fills pid/comm/exe on every socket that has an owner.
+// ownerCgroup resolves /proc/<pid>/cgroup to one path, in the host's spelling.
+//
+// A unified host prints exactly `0::/system.slice/docker-<id>.scope`; a v1 host
+// prints one line per controller and the `name=systemd` line is the one that
+// names a unit. Publishing only the unified form would publish null for every
+// socket on the 2016-vintage server this tool is for, and an attribution that
+// is silently absent reads exactly like a socket nobody owns (§1.3).
+func ownerCgroup(raw []byte) *string {
+	var unified, systemd *string
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, ":", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		path := parts[2]
+		switch {
+		case parts[0] == "0" && parts[1] == "":
+			unified = &path
+		case parts[1] == "name=systemd":
+			systemd = &path
+		}
+	}
+	if unified != nil {
+		return unified
+	}
+	return systemd
+}
+
+// attachOwners fills pid/comm/exe/cgroup on every socket that has an owner.
 func attachOwners(owners map[string]owner, sockets []socket) {
 	for i := range sockets {
 		o, ok := owners[sockets[i].inode]
@@ -157,6 +198,7 @@ func attachOwners(owners map[string]owner, sockets []socket) {
 		sockets[i].PID = &pid
 		sockets[i].Comm = o.comm
 		sockets[i].Exe = o.exe
+		sockets[i].Cgroup = o.cgroup
 	}
 }
 
