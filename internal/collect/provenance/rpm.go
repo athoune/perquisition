@@ -132,8 +132,13 @@ func lookupRPM(ctx *engine.Context, wanted map[string]bool) managerOutcome {
 		if stopped != "" {
 			res.problems = append(res.problems, problem{engine.CodeBudget, "rpm: " + stopped})
 		}
-		// A candidate that failed is context only when a later one answered:
-		// an upgraded host keeps a stale BDB next to a live sqlite.
+		// A candidate that failed before this one answered still degrades the
+		// result, unlike in `packages` — an upgraded host keeps a stale BDB
+		// next to a live sqlite, and the live one is read here. The difference
+		// is what each collector claims: `packages` publishes an inventory and
+		// the leftover is context, while this one publishes a negative claim
+		// about paths, and a database it could not read may have listed the
+		// owner of one of them (AGENTS.md rule 8).
 		res.problems = append(res.problems, attempts...)
 		return res
 	}
