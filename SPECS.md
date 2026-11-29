@@ -1,26 +1,25 @@
 # SPECS — perquisition
 
-Status: draft v0.10 (2026-11-29) — v1 scope is decided and nineteen
+Status: draft v0.11 (2026-11-29) — v1 scope is decided and twenty
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `accounts`,
-`provenance`): engine, contracts and collector code are feature-complete for them. The
+`provenance`, `vhosts`): engine, contracts and collector code are
+feature-complete for them. The
 write-and-socket contract of §11 is a gate now (`make write-contract`,
-`scripts/write-contract.sh`, one CI job). Three collectors are specified here
-and **not yet written** — `containers` (§6.18), `supervisors` (§6.19) and
-`vhosts` (§6.22). The first two because the question the local phase has to
+`scripts/write-contract.sh`, one CI job). Two collectors are specified here
+and **not yet written** — `containers` (§6.18) and `supervisors` (§6.19) —
+because the question the local phase has to
 answer ("what runs on this server, supervised by what, and what runs the
 supervisor") is a tree, and the edge that makes it a tree was the one fact no
-collector published; `vhosts` for the opposite reason: it is five configuration
-formats behind one model, and the model is what five parser branches have to
-agree on before any of them is written. `containers` and `supervisors` land as
+collector published. They land as
 targets in the sense of `Meta.Stub`: registered, empty, listed by
 `--list-collectors` — and empty means `not_implemented`, never `ok` with an
 empty list: §6.18 is built around the absence-of-evidence bug, and a stub that
 answered `ok` would be that bug shipping in the collector's own first release.
-`vhosts` lands differently and §6.22 says why: its skeleton *is* the model, so
-it answers from its first commit — five engines reported `not_attempted` and a
-`partial` status, never `ok` with nothing — and it never sets `Stub`, because a
+`vhosts` landed differently and §6.22 says why: its skeleton *is* the model, so
+it answered from its first commit — five engines reported `not_attempted` and a
+`partial` status, never `ok` with nothing — and it never set `Stub`, because a
 flag that five parallel branches would each have to flip is a shared file
 edited five times. `accounts` (§6.20) answers the
 other axis of the same question — a uid is not a verdict until the host's own
@@ -28,6 +27,12 @@ account table says whose it is — and it ships, so it has left this list. What
 is missing before a release is still validation, not code — the golden
 integration runs of §11 (real containers, root and unprivileged) and the
 remaining CI gates of §8.
+Changes from v0.10: `vhosts` (§6.22) is implemented — the model, the collector
+and the five grammars (nginx, apache, haproxy, caddy, traefik). The section
+itself is unchanged: what the five ports produced is the shape it specified,
+and the two corrections they forced are recorded where they belong (the one
+path spelling, §6.22; a provider nobody can read forcing `partial`, §6.22 and
+§13).
 Changes from v0.9.3: `vhosts` (§6.22) is specified — five engines, one model,
 declarations only, and no `exec` in the first cut. The section is written before
 the code on purpose: the shared model is what five parallel parser branches must
