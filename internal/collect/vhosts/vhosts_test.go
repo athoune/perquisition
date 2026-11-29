@@ -1,0 +1,166 @@
+package vhosts
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/athoune/perquisition/internal/engine"
+	"github.com/athoune/perquisition/internal/engine/enginetest"
+	"github.com/athoune/perquisition/internal/vhosts"
+
+	// The engine parsers register themselves; the collector imports none of
+	// them, which is what lets five branches share no file.
+	_ "github.com/athoune/perquisition/internal/vhosts/apache"
+	_ "github.com/athoune/perquisition/internal/vhosts/caddy"
+	_ "github.com/athoune/perquisition/internal/vhosts/haproxy"
+	_ "github.com/athoune/perquisition/internal/vhosts/nginx"
+	_ "github.com/athoune/perquisition/internal/vhosts/traefik"
+)
+
+func dataOf(t *testing.T, res *engine.Result) vhosts.Data {
+	t.Helper()
+	data, ok := res.Data.(vhosts.Data)
+	if !ok {
+		t.Fatalf("data is %T, want vhosts.Data", res.Data)
+	}
+	return data
+}
+
+// TestEmptyHostIsOKWithEveryLadderConsulted: "no web server here" is an answer,
+// not a skip, and every entry point must be named absent (§6.22 status rule).
+func TestEmptyHostIsOKWithEveryLadderConsulted(t *testing.T) {
+	res := enginetest.Run(t, &collector{}, "", enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	data := dataOf(t, res)
+	if len(data.Servers) != 0 || len(data.VirtualHosts) != 0 {
+		t.Fatalf("data = %+v", data)
+	}
+	if len(data.Providers) != 0 || data.Providers == nil {
+		t.Fatalf("providers = %#v, want an empty array", data.Providers)
+	}
+	absent := 0
+	for _, s := range data.Sources {
+		if s.Outcome == vhosts.OutcomeAbsent {
+			absent++
+		}
+	}
+	if absent != 10 {
+		t.Fatalf("absent sources = %d, want 10 (1 nginx + 2 apache + 1 haproxy + 3 caddy + 3 traefik): %+v",
+			absent, data.Sources)
+	}
+}
+
+func TestImplementedEngineIsOK(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/nginx/nginx.conf": `
+http {
+    server {
+        listen 80;
+        server_name app.example.com;
+    }
+}
+`,
+	})
+	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	data := dataOf(t, res)
+	if len(data.Servers) != 1 || data.Servers[0].ID != "nginx:system" {
+		t.Fatalf("servers = %+v", data.Servers)
+	}
+	if len(data.VirtualHosts) != 1 || data.VirtualHosts[0].Server != "nginx:system" {
+		t.Fatalf("vhosts = %+v", data.VirtualHosts)
+	}
+}
+
+// TestUnwrittenEngineForcesPartial is §6.18's absence-of-evidence rule applied
+// to a configuration source: a host whose apache vhosts this build cannot read
+// must not look like a host without apache.
+func TestUnwrittenEngineForcesPartial(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/apache2/apache2.conf": "Listen 80\n",
+	})
+	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
+	if res.Status != engine.StatusPartial {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	if res.Error == nil || res.Error.Code != engine.CodeNotImplemented {
+		t.Fatalf("error = %+v", res.Error)
+	}
+	if !strings.Contains(res.Error.Message, "apache") {
+		t.Fatalf("message does not name the engine: %q", res.Error.Message)
+	}
+	if data := dataOf(t, res); len(data.Servers) != 1 || data.Servers[0].Engine != "apache" {
+		t.Fatalf("servers = %+v", data.Servers)
+	}
+}
+
+func TestTruncatedReadIsPartialAndNamesTheBudget(t *testing.T) {
+	// A comment longer than max_config_bytes: the parser never reaches the
+	// server block, and the audit must say the cap is ours.
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/nginx/nginx.conf": "# " + strings.Repeat("x", 70<<10) + "\nhttp { server { listen 80; } }\n",
+	})
+	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
+	if res.Status != engine.StatusPartial {
+		t.Fatalf("status = %s", res.Status)
+	}
+	if res.Error == nil || res.Error.Code != engine.CodeBudget {
+		t.Fatalf("error = %+v", res.Error)
+	}
+}
+
+func TestRefusedFileIsPartialWithPermission(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a 000 file; the degradation needs an unprivileged probe")
+	}
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/nginx/nginx.conf": "http { }\n",
+	})
+	if err := os.Chmod(dir+"/etc/nginx/nginx.conf", 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
+	if res.Status != engine.StatusPartial {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	if res.Error == nil || res.Error.Code != engine.CodePermission {
+		t.Fatalf("error = %+v", res.Error)
+	}
+	data := dataOf(t, res)
+	found := false
+	for _, s := range data.Sources {
+		if s.Path == "etc/nginx/nginx.conf" && s.Outcome == vhosts.OutcomeDenied {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("refused path not named in sources[]: %+v", data.Sources)
+	}
+}
+
+// TestNoHostnameIsResolved is the contract's cheapest proof: a hostname target
+// stays a hostname, and nothing in the payload looks like a resolved address.
+func TestNoHostnameIsResolved(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/nginx/nginx.conf": `
+http {
+    server {
+        listen 80;
+        server_name app.example.com;
+        location / { proxy_pass http://backend.internal; }
+    }
+}
+`,
+	})
+	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
+	data := dataOf(t, res)
+	b := data.VirtualHosts[0].Backends[0]
+	if b.Target != "http://backend.internal" || b.TargetKind != vhosts.TargetHostname {
+		t.Fatalf("backend = %+v", b)
+	}
+}

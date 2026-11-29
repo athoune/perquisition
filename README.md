@@ -17,8 +17,11 @@ and how to check it from outside the process in
 Phase 1 is **feature-complete**: the engine, the contracts and all nineteen
 collectors are implemented — the thirteen of the v1 scope plus `machine`
 (`SPECS.md` §6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `accounts`
-(§6.20) and `provenance` (§6.21) — and three are specified and not yet written
-(`containers` §6.18, `supervisors` §6.19, `vhosts` §6.22). The
+(§6.20) and `provenance` (§6.21) — and two are specified and not yet written
+(`containers` §6.18, `supervisors` §6.19). `vhosts` (§6.22) is in progress: its
+shared model, collector and nginx parser are in place, and a host whose vhosts
+live in apache, haproxy, caddy or traefik is reported `partial` with
+`not_attempted` in `sources[]` rather than as a host without vhosts. The
 write-and-socket contract of §1.2/§11 is now a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What
@@ -60,7 +63,7 @@ a gate; until then, "works on that host" is one sample, not evidence.
 | `vpn` | implemented | WireGuard, OpenVPN, IPsec and Tailscale from config files plus `/proc/net/dev` and `IFF_UP` — no exec in the first cut, so it answers without root and inside an image; `sources[]` carries every artefact consulted (`read\|absent\|denied\|unparsable\|not_attempted\|failed`); directives are published from an allowlist, so `secrets[]` names the material an instance carries and never its bytes; CNI overlays are out of scope by an explicit trust-boundary argument |
 | `containers` | specified | which containers run, under which runtime, with what lifecycle promise, and what they are allowed to do (`user`, `mounts`, `namespaces`, `security`); the inventory `packages` used to publish and should not have — §6.18 |
 | `supervisors` | specified | declarations and presence markers for supervisord, s6, runit, dinit, tmux, screen and `@reboot`; observation stays with `processes`, so "declared and absent" is computable — §6.19 |
-| `vhosts` | specified | declared virtual hosts for nginx, apache, haproxy, caddy and traefik: listeners, names, backends, TLS, and `enabled` as a tri-state; declarations only, no exec, so it answers complete in `--root` — §6.22 |
+| `vhosts` | in progress | the model and the nginx parser are in place: declarations are read through `include` (globs, depth, a cycle reported on realpath) and the disabled `sites-available/` tree is published with `enabled: false`; `names[]` normalises nginx's wildcard, leading-dot, regex and `_` spellings; `listen[]` keeps `ssl`/`default_server`/`udp`; `tls` is `termination` or `passthrough` (`ssl_preread`) with `key_present` by Stat, never a key read; credentials in a `proxy_pass` are redacted and only their presence published; a host whose vhosts live in apache, haproxy, caddy or traefik is `partial` with `not_attempted` in `sources[]` — §6.22 |
 
 `make stubs` lists what is left. The binary already produces a complete,
 schema-valid envelope with every collector present, which is what makes parallel

@@ -234,13 +234,16 @@ are shared contracts, and everyone pays for them.
 | `provenance` | implemented — the reference for a negative claim: "unowned" degrades the whole result when a package database exists and could not be read (AGENTS rule 8), and for publishing configured repositories plus install history instead of inventing the one repo a version came from |
 | `containers` | **specified, not written** (§6.18, SPECS v0.8) — takes the container inventory away from `packages`, reads a container's own root without entering it, and publishes a runtime it could not ask as a gap rather than as an empty list |
 | `supervisors` | **specified, not written** (§6.19, SPECS v0.8) — declarations and presence markers only (`supervisord`, s6, runit, dinit, tmux, screen, `@reboot`), with observation left to the process table |
-| `vhosts` | **specified, not written** (§6.22, SPECS v0.10) — declared virtual hosts for nginx, apache, haproxy, caddy and traefik; declarations only (no exec, complete in `--root`), `enabled` tri-state, and a remote traefik provider published as a gap. Not a `Meta.Stub`: the skeleton answers, with every engine `not_attempted` in `sources[]` |
+| `vhosts` | **in progress** (§6.22, SPECS v0.10) — the shared model (`internal/vhosts/`), the collector and the **nginx** parser are in place; apache, haproxy, caddy and traefik carry their discovery ladder and report `not_attempted`, making the host `partial`. Declarations only (no exec, complete in `--root`), `enabled` tri-state, and a remote traefik provider published as a gap. Never `Meta.Stub` |
 
 Nineteen collectors are implemented — the thirteen of the original scope plus
 `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `accounts`
-(§6.20) and `provenance` (§6.21) — and three more are specified as targets:
+(§6.20) and `provenance` (§6.21) — and two more are specified as targets:
 `containers` (§6.18) and `supervisors` (§6.19), registered as `Meta.Stub` so the
-envelope stays complete while they are written, and `vhosts` (§6.22), which
-answers from its skeleton on and therefore never sets the flag. `Meta.Stub` stays
-in the contract for exactly that reason, and `make stubs` prints whichever
-remain. New collector work still follows the one-agent-one-package rule above.
+envelope stays complete while they are written. `vhosts` (§6.22) is landing
+engine by engine: the model, the collector and nginx are in, and a host that
+carries an engine whose parser is not written is `partial` with
+`not_attempted` in `sources[]`, never `ok` with nothing — which is why it never
+sets `Meta.Stub`. `Meta.Stub` stays in the contract for exactly that reason,
+and `make stubs` prints whichever remain. New collector work still follows the
+one-agent-one-package rule above.

@@ -26,5 +26,14 @@ import (
 	_ "github.com/athoune/perquisition/internal/collect/selinux"
 	_ "github.com/athoune/perquisition/internal/collect/sudo"
 	_ "github.com/athoune/perquisition/internal/collect/systemd"
+	_ "github.com/athoune/perquisition/internal/collect/vhosts"
 	_ "github.com/athoune/perquisition/internal/collect/vpn"
+	// The five vhosts engine parsers register into internal/vhosts from their
+	// own init(); the collector imports none of them, so an engine branch
+	// replaces one package and edits no shared file (§6.22).
+	_ "github.com/athoune/perquisition/internal/vhosts/apache"
+	_ "github.com/athoune/perquisition/internal/vhosts/caddy"
+	_ "github.com/athoune/perquisition/internal/vhosts/haproxy"
+	_ "github.com/athoune/perquisition/internal/vhosts/nginx"
+	_ "github.com/athoune/perquisition/internal/vhosts/traefik"
 )

@@ -375,3 +375,47 @@ supervisors:
     dirs:
       - /etc/cron.d
       - /var/spool/cron
+
+vhosts:
+  # Declared virtual hosts of the five engines (SPECS.md 6.22). The budget is
+  # the platform's and is shared by every engine branch: a zero cap is not
+  # "unlimited", it is a collector that reads nothing, and validation refuses
+  # it. Each engine sub-block holds its own ladder — the file the engine loads,
+  # and the tree it keeps declarations it does not.
+  budget:
+    max_config_files: 16          # per instance; a default Debian nginx tree is ~12
+    max_config_bytes: 65536       # ReadFileLimited; a truncated read is published as such
+    max_include_depth: 8          # a cycle is detected on realpath, not by depth
+    max_declarations: 512
+    max_glob_matches: 64          # one include pattern never expands past this
+
+  nginx:
+    main: [/etc/nginx/nginx.conf]
+    # Published with enabled: false unless an include reaches them. Debian's
+    # sites-available/ is the tree a2ensite/a2dissite edits.
+    disabled: [/etc/nginx/sites-available]
+
+  apache:
+    main:
+      - /etc/apache2/apache2.conf
+      - /etc/httpd/conf/httpd.conf
+    disabled: [/etc/apache2/sites-available]
+
+  haproxy:
+    main: [/etc/haproxy/haproxy.cfg]
+
+  caddy:
+    # autosave.json is the configuration Caddy actually loaded; the Caddyfile
+    # is a declaration view, because adapting it needs `caddy adapt` (exec).
+    autosave:
+      - /var/lib/caddy/.config/caddy/autosave.json
+      - /root/.config/caddy/autosave.json
+    caddyfile: [/etc/caddy/Caddyfile]
+
+  traefik:
+    # Static configuration: which providers exist. The dynamic configuration
+    # lives where the provider says, which is the parser's business.
+    static:
+      - /etc/traefik/traefik.yml
+      - /etc/traefik/traefik.yaml
+      - /etc/traefik/traefik.toml
