@@ -9,6 +9,7 @@ package supervisors
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -430,6 +431,32 @@ func TestOneSocketTwoSpellings(t *testing.T) {
 	}
 	if both != 2 {
 		t.Errorf("sources rows for the two spellings = %d, want 2", both)
+	}
+}
+
+// The entry cap bounds sessions, not neighbours: a /tmp with more files than
+// the budget must still find the tmux server that sorts after them. Capping the
+// raw listing first hid a real server behind 256 temporary files, and the note
+// would have blamed a budget for a gap the filter could avoid.
+func TestBusyTmpStillFindsTheServer(t *testing.T) {
+	dir, err := os.MkdirTemp("", "pq-busy")
+	if err != nil {
+		t.Fatalf("mkdtemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	for i := 0; i < 300; i++ {
+		writeFixture(t, dir, fmt.Sprintf("/tmp/aaa-%03d", i), "")
+	}
+	unixSocket(t, dir, "/tmp/tmux-1000/default")
+
+	out, res := collectWith(t, dir, func(*engine.Context) {}, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), notes = %v", res.Status, res.Error, res.Notes)
+	}
+	r := rowFor(t, out, KindTmux, "default")
+	if got := markerPaths(r); got != "socket:tmp/tmux-1000/default" {
+		t.Errorf("markers = %s, want the one real server", got)
 	}
 }
 

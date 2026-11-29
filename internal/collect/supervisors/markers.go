@@ -138,20 +138,23 @@ func (r *runtime) set(kind string) *markerSet {
 // against another uid's socket (§6.19).
 func (r *runtime) tmux(ctx *engine.Context, l config.SessionLadder) {
 	seen := map[string]string{}
+	// The shape is /tmp/tmux-<uid>: a numeric uid suffix is the whole
+	// difference between tmux and any other tool whose directory starts with
+	// "tmux-" (powerline's does, and publishing its cache as a tmux server
+	// would be a finding about our prefix, not about the host).
+	isUID := func(e fs.DirEntry) bool {
+		if !e.IsDir() {
+			return false
+		}
+		_, ok := numericSuffix(e.Name(), l.DirPrefix)
+		return ok
+	}
+	isFile := func(e fs.DirEntry) bool { return !e.IsDir() }
+
 	for _, dir := range l.Dirs {
-		for _, e := range r.listDir(ctx, dir, l.MaxEntries, seen) {
-			if !e.IsDir() {
-				continue
-			}
-			// The shape is /tmp/tmux-<uid>: a numeric uid suffix is the whole
-			// difference between tmux and any other tool whose directory starts
-			// with "tmux-" (powerline's does, and publishing its cache as a tmux
-			// server would be a finding about our prefix, not about the host).
-			if _, ok := numericSuffix(e.Name(), l.DirPrefix); !ok {
-				continue
-			}
+		for _, e := range r.listDir(ctx, dir, l.MaxEntries, seen, isUID) {
 			child := path.Join(dir, e.Name())
-			sockets, outcome := r.readBounded(ctx, child, l.MaxEntries)
+			sockets, outcome := r.readBounded(ctx, child, l.MaxEntries, isFile)
 			if outcome != svc.OutcomeRead {
 				// The directory is the evidence: the socket's own name is
 				// unreadable, so the row is named after the entry — the only
@@ -161,7 +164,7 @@ func (r *runtime) tmux(ctx *engine.Context, l config.SessionLadder) {
 				continue
 			}
 			for _, s := range sockets {
-				if s.IsDir() || strings.HasPrefix(s.Name(), ".") {
+				if strings.HasPrefix(s.Name(), ".") {
 					continue
 				}
 				p := path.Join(child, s.Name())
@@ -187,17 +190,19 @@ func (r *runtime) tmux(ctx *engine.Context, l config.SessionLadder) {
 // is not (AGENTS.md rule 8).
 func (r *runtime) screen(ctx *engine.Context, l config.SessionLadder) {
 	seen := map[string]string{}
+	isUser := func(e fs.DirEntry) bool {
+		if !e.IsDir() {
+			return false
+		}
+		return strings.HasPrefix(e.Name(), l.DirPrefix) && len(e.Name()) > len(l.DirPrefix)
+	}
+	isFile := func(e fs.DirEntry) bool { return !e.IsDir() }
+
 	for _, dir := range l.Dirs {
-		for _, e := range r.listDir(ctx, dir, l.MaxEntries, seen) {
-			if !e.IsDir() || !strings.HasPrefix(e.Name(), l.DirPrefix) {
-				continue
-			}
+		for _, e := range r.listDir(ctx, dir, l.MaxEntries, seen, isUser) {
 			user := strings.TrimPrefix(e.Name(), l.DirPrefix)
-			if user == "" {
-				continue
-			}
 			child := path.Join(dir, e.Name())
-			files, outcome := r.readBounded(ctx, child, l.MaxEntries)
+			files, outcome := r.readBounded(ctx, child, l.MaxEntries, isFile)
 			if outcome != svc.OutcomeRead {
 				r.sessionRow(KindScreen, user, nil,
 					marker{Kind: markerRundir, Path: trimRoot(child)})
@@ -208,9 +213,6 @@ func (r *runtime) screen(ctx *engine.Context, l config.SessionLadder) {
 				count   int
 			)
 			for _, f := range files {
-				if f.IsDir() {
-					continue
-				}
 				tty, ok := sessionTTY(f.Name())
 				if !ok {
 					continue // not the <pid>.<tty>[.<host>] shape screen writes
@@ -262,7 +264,7 @@ func (r *runtime) sessionRow(kind, instance string, sessions *int, markers ...ma
 // directory already enumerated through another spelling (/var/run is /run)
 // still gets its own sources[] row — it was consulted — but its entries are not
 // walked twice, which would double every session count.
-func (r *runtime) listDir(ctx *engine.Context, dir string, max int, seen map[string]string) []fs.DirEntry {
+func (r *runtime) listDir(ctx *engine.Context, dir string, max int, seen map[string]string, match func(fs.DirEntry) bool) []fs.DirEntry {
 	key := dir
 	if resolved, err := ctx.Root.OSPath(dir); err == nil {
 		key = resolved
@@ -274,14 +276,20 @@ func (r *runtime) listDir(ctx *engine.Context, dir string, max int, seen map[str
 	}
 	seen[key] = trimRoot(dir)
 
-	entries, _ := r.readBounded(ctx, dir, max)
+	entries, _ := r.readBounded(ctx, dir, max, match)
 	return entries
 }
 
 // readBounded is the one listing primitive of this file: it records the source
-// row, applies the entry cap and names the cut as ours. The returned outcome is
-// the answer the caller turns into a row.
-func (r *runtime) readBounded(ctx *engine.Context, dir string, max int) ([]fs.DirEntry, svc.Outcome) {
+// row, keeps the entries the ladder is about, applies the entry cap and names
+// the cut as ours. The returned outcome is the answer the caller turns into a
+// row.
+//
+// match runs before the cap on purpose: max_entries bounds how many sessions we
+// publish, not how many temp files sit next to them. Capping the raw listing
+// first would let a busy /tmp hide the one tmux server behind the cut — and the
+// note would blame a budget for a gap the filter could have avoided.
+func (r *runtime) readBounded(ctx *engine.Context, dir string, max int, match func(fs.DirEntry) bool) ([]fs.DirEntry, svc.Outcome) {
 	rel := trimRoot(dir)
 	entries, err := ctx.Root.ReadDir(dir)
 	if err != nil {
@@ -301,15 +309,22 @@ func (r *runtime) readBounded(ctx *engine.Context, dir string, max int) ([]fs.Di
 		r.addSource(rel, outcome, detail)
 		return nil, outcome
 	}
-	if len(entries) > max {
-		entries = entries[:max]
+	kept := make([]fs.DirEntry, 0, len(entries))
+	for _, e := range entries {
+		if match(e) {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) > max {
+		kept = kept[:max]
 		r.truncated = true
-		r.note("our entry budget (%d) cut the listing of %s: the sessions under it are a lower bound", max, rel)
-		r.addSource(rel, svc.OutcomeRead, strp(fmt.Sprintf("cut at %d entries (our budget)", max)))
-		return entries, svc.OutcomeRead
+		r.note("our entry budget (%d matching entries) cut the listing of %s: the sessions under it are a lower bound",
+			max, rel)
+		r.addSource(rel, svc.OutcomeRead, strp(fmt.Sprintf("cut at %d matching entries (our budget)", max)))
+		return kept, svc.OutcomeRead
 	}
 	r.addSource(rel, svc.OutcomeRead, nil)
-	return entries, svc.OutcomeRead
+	return kept, svc.OutcomeRead
 }
 
 // addSource records one consulted runtime path, always under SourceRuntime:
