@@ -26,15 +26,15 @@ func TestEveryEngineHasAParser(t *testing.T) {
 	}
 }
 
-// TestEmptyRootIsPartial names the current state of the batch: every engine is a
-// skeleton, and each one is a gap named as ours rather than a comment on the
-// host. This test changes when the parsers land, and that is the point — it is
-// the one place that records how complete the collector is.
+// TestEmptyRootIsPartial names the current state of the batch: apache answers,
+// and the four skeletons are a gap named as ours. This test changes when the
+// fourth engine lands, and that is the point — it is the one place that records
+// how complete the collector is.
 func TestEmptyRootIsPartial(t *testing.T) {
 	res := enginetest.Run(t, &collector{}, "", enginetest.Options{})
 
 	if res.Status != engine.StatusPartial {
-		t.Fatalf("status = %s, want partial while every engine is a skeleton", res.Status)
+		t.Fatalf("status = %s, want partial while four engines are skeletons", res.Status)
 	}
 	if res.Error == nil || res.Error.Code != engine.CodeIncomplete {
 		t.Fatalf("error = %+v, want incomplete_data", res.Error)
@@ -50,18 +50,21 @@ func TestEmptyRootIsPartial(t *testing.T) {
 	if d.Servers == nil || d.VirtualHosts == nil || d.Providers == nil || d.Sources == nil {
 		t.Fatalf("every array must be present, never null: %s", enginetest.JSON(t, d))
 	}
-	if len(d.Servers) != 0 || len(d.VirtualHosts) != 0 {
-		t.Fatalf("an engine we did not look at must publish no server: %s", enginetest.JSON(t, d))
+	if len(d.VirtualHosts) != 0 {
+		t.Fatalf("an empty root declares no virtual host, got %d", len(d.VirtualHosts))
 	}
 
-	// Every configured path of every engine appears, as not_attempted: that is
-	// the difference between "there is nothing" and "I did not look" (§1.3).
+	// The apache ladder was consulted and every path is genuinely absent; the
+	// four skeletons say not_attempted instead, which is the difference
+	// between "there is nothing" and "I did not look" (§1.3).
 	outcomes := map[string]model.Outcome{}
 	for _, src := range d.Sources {
 		outcomes[src.Path] = src.Outcome
 	}
+	if got := outcomes["etc/apache2/apache2.conf"]; got != model.OutcomeAbsent {
+		t.Fatalf("etc/apache2/apache2.conf = %q, want absent", got)
+	}
 	for _, p := range []string{
-		"etc/apache2/apache2.conf",
 		"etc/nginx/nginx.conf",
 		"etc/haproxy/haproxy.cfg",
 		"etc/caddy/Caddyfile",
@@ -99,5 +102,60 @@ func TestStatusRule(t *testing.T) {
 		if res.Status != engine.StatusPartial || res.Error == nil || res.Error.Code != engine.CodeIncomplete {
 			t.Fatalf("%s = %s (%+v), want partial/incomplete_data", outcome, res.Status, res.Error)
 		}
+	}
+}
+
+// TestEndToEndDebian runs the collector, not the parser: one apache declaration
+// must reach the payload through the registry, the session and the merge.
+func TestEndToEndDebian(t *testing.T) {
+	files := map[string]string{
+		"/etc/apache2/apache2.conf": "Listen 80\nIncludeOptional sites-enabled/*\n",
+		"/etc/apache2/sites-enabled/app.conf": `<VirtualHost *:80>
+	ServerName app.example.com
+	DocumentRoot /srv/app
+</VirtualHost>
+`,
+	}
+	dir := enginetest.Tree(t, files)
+	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{})
+
+	d := res.Data.(model.Data)
+	if len(d.Servers) != 1 || d.Servers[0].ID != "apache:system" {
+		t.Fatalf("servers = %s", enginetest.JSON(t, d.Servers))
+	}
+	if d.Servers[0].Declarations != 1 || len(d.VirtualHosts) != 1 {
+		t.Fatalf("declarations = %d, virtual hosts = %d", d.Servers[0].Declarations, len(d.VirtualHosts))
+	}
+	vh := d.VirtualHosts[0]
+	if len(vh.Names) != 1 || vh.Names[0].Value != "app.example.com" {
+		t.Fatalf("names = %+v", vh.Names)
+	}
+	if vh.Enabled == nil || !*vh.Enabled {
+		t.Fatalf("enabled = %v", vh.Enabled)
+	}
+
+	// Apache answered; the four skeletons are why this is partial.
+	if res.Status != engine.StatusPartial {
+		t.Fatalf("status = %s, want partial", res.Status)
+	}
+}
+
+// TestOfflineAnswersTheSame is §6.22's promise: the whole answer is a file read,
+// so a mounted image gives the same declarations, enabled included.
+func TestOfflineAnswersTheSame(t *testing.T) {
+	files := map[string]string{
+		"/etc/apache2/apache2.conf": "Listen 443 https\nIncludeOptional sites-enabled/*\n",
+		"/etc/apache2/sites-enabled/app.conf": `<VirtualHost *:443>
+	ServerName app.example.com
+	SSLEngine on
+</VirtualHost>
+`,
+	}
+	dir := enginetest.Tree(t, files)
+	live := enginetest.Run(t, &collector{}, dir, enginetest.Options{})
+	offline := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
+
+	if got, want := enginetest.JSON(t, offline.Data), enginetest.JSON(t, live.Data); got != want {
+		t.Fatalf("offline differs from live:\noffline: %s\nlive:    %s", got, want)
 	}
 }
