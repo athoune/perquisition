@@ -2129,6 +2129,12 @@ configuration and not a constant in the binary.
   candidate and a root decision, not a field. Screen is the opposite case:
   `/run/screen/S-<user>/<pid>.<tty>` names one session per file, so `sessions`
   is a count of files we read, with the tty in `detail`.
+- **`tmux-` is a shape, not a prefix.** A directory under the configured roots
+  counts only when its suffix is a uid, and an entry inside it only when it *is*
+  a socket. The first live run carried `/tmp/tmux-powerline_mlecarme/` holding a
+  regular file, and publishing that cache as a tmux server would have been a
+  finding about our prefix, not about the host. The same rule names a refused
+  directory: `tmux-<uid>` is the entry, so it is published as the instance.
 - **A refused session directory still names a supervisor, and `sessions` becomes
   `null` there.** The `S-<user>` entry is the marker: an unprivileged run lists
   `/run/screen` and is denied inside every directory but its own, so the row for
