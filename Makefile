@@ -30,6 +30,10 @@ BIN     := bin/$(NAME)
 DIST    := dist
 TARGETS := linux/amd64 linux/arm64
 
+# The write/socket contract runs inside this image (see `write-contract`).
+CONTAINER_IMAGE ?= debian:bookworm-slim
+export CONTAINER_IMAGE
+
 .PHONY: all build build-norpm run test test-race cover vet lint staticcheck \
         govulncheck mod-verify vendor-sync fmt check ci repro-check \
         check-schema write-contract print-version release stubs vendor tidy clean
@@ -118,18 +122,14 @@ check: lint test
 check-schema:
 	go test ./internal/engine/ -run 'TestFixturesMatchPublishedSchema' -count=1
 
-# The write and socket contract of SPECS.md §1.2/§11: a full live audit under
-# strace must perform no write-capable syscall and create no socket family
-# besides AF_UNIX and AF_NETLINK, and must actually create a netlink socket so
-# the gate cannot pass by measuring nothing. Linux-only (strace); the audit runs
-# live because --root would skip the `ip` netlink tier. Skipped, loudly, where
-# strace cannot exist; CI runs it as its own job.
+# The write and socket contract of SPECS.md §1.2/§11 runs inside a pinned
+# container: strace needs SYS_PTRACE, and the audit must not inherit the CI
+# runner's toolset. The repository is mounted read-only there, so a write that
+# escaped the tracer still cannot land on the host tree. The audit is live
+# because --root would skip the `ip` netlink tier and the gate would measure
+# nothing. Docker is required; CONTAINER_IMAGE picks another image.
 write-contract:
-	@if [ "$$(uname -s)" = Linux ]; then \
-		./scripts/write-contract.sh; \
-	else \
-		echo "write-contract: skipped (needs Linux and strace)"; \
-	fi
+	@./scripts/write-contract-container.sh
 
 # Two builds of the same tree must produce the same bytes. Pinned version, date
 # and commit: the point is to vary nothing except the clock.

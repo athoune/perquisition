@@ -22,9 +22,10 @@
 # collector, `ip` among them, and the netlink tier would never be exercised.
 # --sample 0 keeps the sampler from holding the audit open for a minute.
 #
-# Linux only: strace and /proc are required. Set TRACE=/path/to/trace to skip
-# the run and parse an existing trace instead — that is how the parser is
-# tested on a developer's machine without a Linux host.
+# Runs on a Linux host or inside a container; scripts/write-contract-container.sh
+# provides the pinned container CI uses (SYS_PTRACE, tree mounted read-only).
+# Set TRACE=/path/to/trace to skip the run and parse an existing trace instead —
+# that is how the parser is tested on a developer's machine without a Linux host.
 set -euo pipefail
 export LC_ALL=C
 

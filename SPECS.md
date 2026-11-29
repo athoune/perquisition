@@ -1351,7 +1351,9 @@ verify what it is.
   verify` and the vendor-sync check (`go mod vendor` must leave a clean diff),
   then the tests under `-race`, both release builds, the `norpm` variant and
   the double-build reproducibility check, and finally a full live audit under
-  `strace` (`scripts/write-contract.sh`) that asserts no write-capable syscall
+  `strace` inside a pinned container with `CAP_SYS_PTRACE` and the tree mounted
+  read-only (`scripts/write-contract-container.sh` → `scripts/write-contract.sh`)
+  that asserts no write-capable syscall
   and no socket family besides `AF_UNIX`/`AF_NETLINK`, and that an `AF_NETLINK`
   socket *was* created so the gate cannot pass by measuring nothing. Actions
   are pinned by commit SHA,
@@ -1502,12 +1504,15 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   `skipped: "offline mode"` on every runtime one.
 - **Write contract** (§1.2): run under
   `strace -f -e trace=openat,creat,unlink,rename,renameat` and assert **zero**
-  write-capable syscalls on the host filesystem. The same run traces `socket`
-  and asserts that the only address families ever created are `AF_UNIX` (the
-  Docker socket, §6.10) and `AF_NETLINK` (§6.16): no `AF_INET`/`AF_INET6`,
-  ever. Without this second trace the "no network" gate would pass on a
-  collector that opened a netlink socket — and a gate that passes by measuring
-  nothing is the `VmHWM` defect one bullet down.
+  write-capable syscalls on the host filesystem. Run it inside a container with
+  `CAP_SYS_PTRACE` and the audited tree mounted read-only: a write that escaped
+  the tracer still fails with `EROFS`, and the container is the only environment
+  where `strace` does not depend on the runner's own ptrace policy. The same run
+  traces `socket` and asserts that the only address families ever created are
+  `AF_UNIX` (the Docker socket, §6.10) and `AF_NETLINK` (§6.16): no
+  `AF_INET`/`AF_INET6`, ever. Without this second trace the "no network" gate
+  would pass on a collector that opened a netlink socket — and a gate that
+  passes by measuring nothing is the `VmHWM` defect one bullet down.
 - **Memory budget** (§4): full audit inside `docker run --memory=256m`; assert
   `audit.peak_rss_bytes` stays under the limit and that the process is never
   OOM-killed. The gate also asserts that the measurement **exists**: a null is
