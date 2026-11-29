@@ -1,13 +1,13 @@
 # SPECS — perquisition
 
-Status: draft v0.8 (2026-11-29) — v1 scope is decided and the sixteen
-collectors of that scope are implemented (`init`, `distribution`, `load`,
-`ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
-`packages`, `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`): engine,
+Status: draft v0.8.1 (2026-11-29) — v1 scope is decided and seventeen
+collectors are implemented (`init`, `distribution`, `load`, `ansible`,
+`apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
+`kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`): engine,
 contracts and collector code are feature-complete for them. The write-and-socket
 contract of §11 is a gate now (`make write-contract`,
-`scripts/write-contract.sh`, one CI job). Three collectors are specified here
-and **not yet written** — `processes` (§6.17), `containers` (§6.18),
+`scripts/write-contract.sh`, one CI job). Two collectors of the service graph
+are specified here and **not yet written** — `containers` (§6.18) and
 `supervisors` (§6.19) — because the question the local phase has to answer
 ("what runs on this server, supervised by what, and what runs the supervisor")
 is a tree, and the edge that makes it a tree was the one fact no collector
