@@ -150,6 +150,7 @@ func Supervisord(ctx *engine.Context) Scan {
 func (l *ladder) include(in *instance, main string, patterns []string, consulted map[string]bool) {
 	for i, pattern := range patterns {
 		if i >= l.b.MaxIncludes {
+			l.scan.Truncated = true
 			l.scan.addNote("our include budget (%d) cut %d [include] directive(s) in %s: the declarations are a lower bound",
 				l.b.MaxIncludes, len(patterns)-i, relPath(main))
 			break

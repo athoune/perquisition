@@ -105,6 +105,16 @@ type Scan struct {
 	// a budget of ours that cut a list must reach the reader named as ours,
 	// never as a property of the host (AGENTS.md rule 8).
 	Notes []string
+	// Truncated marks a scan where a budget of ours cut a list: the collector
+	// publishes partial/budget_exceeded because an `ok` over a cut list is the
+	// silently incomplete answer §1.3 forbids.
+	Truncated bool
+	// Incomplete marks a declaration list that is a lower bound for a reason
+	// that is not a budget of ours: today, an s6-rc oneshot (it carries `up`,
+	// not `run`) or a bundle (`type: bundle`, no script). The collector
+	// publishes partial/incomplete_data — the word is §6.19's own for "a
+	// declaration we could not certify", and the note names the shape.
+	Incomplete bool
 }
 
 // Merge combines ladder answers into one publishable result: instances sorted
@@ -117,6 +127,8 @@ func Merge(scans ...Scan) Scan {
 	seenNote := map[string]bool{}
 	for _, s := range scans {
 		out.Instances = append(out.Instances, s.Instances...)
+		out.Truncated = out.Truncated || s.Truncated
+		out.Incomplete = out.Incomplete || s.Incomplete
 		for _, src := range s.Sources {
 			key := src.Source + "\x00" + src.Path
 			if seenSrc[key] {
@@ -228,6 +240,7 @@ func cutPrograms(s *Scan, b budgets, programs []Program, kind string) []Program 
 	}
 	cut := len(programs) - b.MaxPrograms
 	programs = programs[:b.MaxPrograms]
+	s.Truncated = true
 	s.addNote("our declared-program budget (%d per instance) cut %d declaration(s) of kind %s: the list is a lower bound",
 		b.MaxPrograms, cut, kind)
 	return programs

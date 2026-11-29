@@ -53,6 +53,7 @@ func (l *ladder) cutNote() {
 	if l.disabled || l.read < l.b.MaxConfigFiles {
 		return
 	}
+	l.scan.Truncated = true
 	l.scan.addNote("our config file budget (%d per kind) cut kind %s: the declarations are a lower bound",
 		l.b.MaxConfigFiles, l.kind)
 }
@@ -104,6 +105,7 @@ func (l *ladder) list(dir string) ([]fs.DirEntry, Outcome, *string) {
 	if len(entries) > MaxDirEntries {
 		entries = entries[:MaxDirEntries]
 		detail = strp(fmt.Sprintf("cut at %d entries (our budget)", MaxDirEntries))
+		l.scan.Truncated = true
 		l.scan.addNote("our directory budget (%d entries per directory) cut entries under %s (kind %s): the list is a lower bound",
 			MaxDirEntries, relPath(dir), l.kind)
 	}

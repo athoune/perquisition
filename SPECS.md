@@ -2218,8 +2218,10 @@ directory that carries a `run` script. That is s6-rc's *longrun*, and it is the
 only shape this version recognises: an s6-overlay oneshot carries `up` instead
 of `run`, and a bundle carries `type: bundle` with `contents.d/` and no script
 at all. Both are real declarations on the hosts that ship them, and neither
-becomes a `declared[]` row — `internal/svc` counts them in a note that reaches
-the result, so the omission is reported rather than silent (`AGENTS.md` rule 8).
+becomes a `declared[]` row — `internal/svc` counts them, names the shape in a
+note that reaches the result, and marks the scan incomplete, so the row's
+status is `partial`/`incomplete_data` on the same reading as an unparsable
+config: a declaration we did not publish is a declaration we cannot certify.
 Reading the second shape is a §12 candidate, not an oversight: a oneshot's
 "would s6-rc start this at boot" is answered by the bundle's own `contents.d`,
 which is a different question from "is there a run script".
