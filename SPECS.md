@@ -1,25 +1,41 @@
 # SPECS — perquisition
 
-Status: draft v0.9.3 (2026-11-29) — v1 scope is decided and nineteen
+Status: draft v0.9.4 (2026-11-29) — v1 scope is decided and twenty
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `accounts`,
-`provenance`): engine, contracts and collector code are feature-complete for them. The
+`provenance`, `supervisors`): engine, contracts and collector code are
+feature-complete for them. The
 write-and-socket contract of §11 is a gate now (`make write-contract`,
-`scripts/write-contract.sh`, one CI job). Two collectors are specified here and
-**not yet written** — `containers` (§6.18), `supervisors` (§6.19) — because the
-question the local phase has to answer ("what runs on this server, supervised by
-what, and what runs the supervisor") is a tree, and the edge that makes it a
-tree was the one fact no collector published. They land as targets in the sense
-of `Meta.Stub`: registered, empty, listed by `--list-collectors` — and empty
-means `not_implemented`, never `ok` with an empty list: §6.18 is built around
-the absence-of-evidence bug, and a stub that answered `ok` would be that bug
+`scripts/write-contract.sh`, one CI job). One collector is specified here and
+**not yet written** — `containers` (§6.18) — because the question the local
+phase has to answer ("what runs on this server, supervised by what, and what
+runs the supervisor") is a tree, and the edge that makes it a tree was the one
+fact no collector published. It lands as a target in the sense of `Meta.Stub`:
+registered, empty, listed by `--list-collectors` — and empty means
+`not_implemented`, never `ok` with an empty list: §6.18 is built around the
+absence-of-evidence bug, and a stub that answered `ok` would be that bug
 shipping in the collector's own first release. `accounts` (§6.20) answers the
 other axis of the same question — a uid is not a verdict until the host's own
 account table says whose it is — and it ships, so it has left this list. What
 is missing before a release is still validation, not code — the golden
 integration runs of §11 (real containers, root and unprivileged) and the
 remaining CI gates of §8.
+Changes from v0.9.3: `supervisors` (§6.19) is implemented — the declaration
+half was already in `internal/svc` (`Supervisord`, `S6`, `Runit`, `Dinit`,
+`Cron`), so this version adds the other half: the runtime markers, the tmux and
+screen enumeration, the rows for a manager that runs without a config we can
+read, and the three-valued `observed`. Five decisions the section had left
+implicit are now written down because the code needed an answer: the marker
+vocabulary gains `rundir` (a directory is presence evidence too, and calling it
+a "pidfile" would have been a lie Phase 2 could not undo), `down` is only
+publishable when *every* configured marker answered absent, host-level markers
+of a kind with several instances are attributed to one row instead of to all of
+them, a refusal at runtime is `permission_denied` while an incomplete
+declaration stays `incomplete_data` (§6.19's original sentence), and a list our
+own budget cut is `budget_exceeded` rather than an `ok` with a note. The
+s6-overlay limitation the table had hidden — a `run` script is a longrun, and a
+oneshot (`up`) or a bundle is not that shape — is stated instead of implied.
 Changes from v0.9.2: `provenance` (§6.21) is implemented — the section and the
 collector landed together, which is the order this project prefers and the one
 this branch could not have.
@@ -2024,13 +2040,25 @@ crash-looping, and it would be right about the pidfile.
 
 | Kind | Declaration | Presence markers | Should-run evidence |
 |---|---|---|---|
-| supervisord | `/etc/supervisor/supervisord.conf` + `conf.d/*.ini`, `/etc/supervisord.conf` + `/etc/supervisord.d/*.ini` (RHEL packaging), `[include]` one level (cap 8), `[program:x]` → `command`, `autostart`, `autorestart`, `user`, `numprocs` | `/run/supervisord.pid`, `/var/run/supervisord.sock`, `supervisor.sock` | `autostart=true` |
-| s6 / s6-overlay | `/etc/service/*/` and `/etc/s6-overlay/s6-rc.d/*/` (a dir with a `run` script) | `/run/s6/`, `/run/service/` | no `down` file |
-| runit | `/etc/service/*/run`, `/etc/sv/*/run` | `/run/runit/`, `/etc/runit/runsvdir` | no `down` file |
-| dinit | `/etc/dinit.d/*` | `/run/dinit` | service enabled in `boot` |
-| tmux | — (a tmux server declares nothing on disk) | `/tmp/tmux-<uid>/<socket>` | n/a |
-| screen | — | `/run/screen/S-<user>/<pid>.<tty>`, `/var/run/screen/…` | n/a |
-| cron `@reboot` | `@reboot` lines in `/etc/crontab`, `/etc/cron.d/*`, `/var/spool/cron/*` (root) | `/run/crond.pid` | `@reboot` present |
+| supervisord | `/etc/supervisor/supervisord.conf` + `conf.d/*.ini`, `/etc/supervisord.conf` + `/etc/supervisord.d/*.ini` (RHEL packaging), `[include]` one level (cap 8), `[program:x]` → `command`, `autostart`, `autorestart`, `user`, `numprocs` | `/run/supervisord.pid` (pidfile), `/run/supervisor.sock`, `/var/run/supervisord.sock` (socket) | `autostart=true` |
+| s6 / s6-overlay | `/etc/service/*/` and `/etc/s6-overlay/s6-rc.d/*/` (a dir with a `run` script) | `/run/s6/`, `/run/service/` (rundir) | no `down` file |
+| runit | `/etc/service/*/run`, `/etc/sv/*/run` | `/run/runit/`, `/etc/runit/runsvdir` (rundir) | no `down` file |
+| dinit | `/etc/dinit.d/*` | `/run/dinit` (rundir) | service enabled in `boot` |
+| tmux | — (a tmux server declares nothing on disk) | `/tmp/tmux-<uid>/<socket>` (socket) | n/a |
+| screen | — | `/run/screen/S-<user>/<pid>.<tty>`, `/var/run/screen/…` (session) | n/a |
+| cron `@reboot` | `@reboot` lines in `/etc/crontab`, `/etc/cron.d/*`, `/var/spool/cron/*` (root) | `/run/crond.pid` (pidfile) | `@reboot` present |
+
+**Every path in the markers column is configuration, not code.** It lives in
+`keywords.supervisors.markers`: `paths[]` pairs a `supervisor`, an absolute
+`path` and the `kind` it publishes as; `tmux` and `screen` carry the `dirs`,
+the `dir_prefix` (`tmux-`, `S-`) and the `max_entries` of the two enumeration
+ladders. The marker vocabulary is closed — `pidfile`, `socket`, `rundir`,
+`session` — because Phase 2 branches on these words exactly as it branches on
+the error codes of §3, and because "rundir" is what `/run/s6` is: calling a
+directory a pidfile would be a lie no consumer could undo. A marker path that
+is absent is a `sources[]` row like any other; the absence of a marker is only
+*publishable* because the path was configured, which is why the list is
+configuration and not a constant in the binary.
 
 **Data**:
 
@@ -2078,6 +2106,22 @@ crash-looping, and it would be right about the pidfile.
   The word is deliberately weaker than "running": a pidfile outlives its daemon
   on every distribution whose `/run` is not cleaned, and `up` is read next to
   `markers[]` so nobody can quote it as a verdict.
+- **`down` is only publishable when every configured marker answered `absent`.**
+  Three values, one rule: `up` if at least one marker resolved, `down` if every
+  marker path was consulted and none resolved, `unknown` otherwise. The two
+  cases that land in `unknown` are exactly the two where a boolean would lie —
+  a marker that refused us (a refusal is not an absence, `AGENTS.md` rule 8) and
+  `--root`, where no marker is consulted at all. A kind whose `markers` block an
+  auditor emptied answers `unknown` with a note rather than `down`: "I was not
+  given a path to look at" is our fact, not the host's.
+- **A manager that runs without a declaration we can read is a row, not an
+  omission.** When markers exist for a kind and no config answered — a
+  supervisord started with `-c /opt/supervisord.conf`, a crond with its spool
+  unreadable — the row is published with `config_paths: []`,
+  `outcome: "absent"` and `observed: "up"`. That row is the collector's most
+  useful finding: *something is supervised on this host and we cannot say
+  what*. Publishing nothing instead would report the marker's own existence as
+  "no supervisor here".
 - **`sessions` is `null` for tmux, never `0`, and never a count of children.**
   Counting the process tree under a tmux server counts panes, not sessions, and
   a detached session with no pane alive is exactly the thing an operator wants
@@ -2085,6 +2129,15 @@ crash-looping, and it would be right about the pidfile.
   candidate and a root decision, not a field. Screen is the opposite case:
   `/run/screen/S-<user>/<pid>.<tty>` names one session per file, so `sessions`
   is a count of files we read, with the tty in `detail`.
+- **A refused session directory still names a supervisor, and `sessions` becomes
+  `null` there.** The `S-<user>` entry is the marker: an unprivileged run lists
+  `/run/screen` and is denied inside every directory but its own, so the row for
+  that user is published with `sessions: null`, its `sources[]` entry in
+  `denied`, and a `markers[]` row with a `null` detail — the count is unknown,
+  the supervisor is not. The same rule names a tmux server whose socket
+  directory refuses us: `instance` is `tmux-<uid>` (the only identity the entry
+  carries) instead of the socket name, because inventing `default` would be
+  naming a socket we never read.
 - **`command_exe` is argv0 from `command=`, never the full command line.** It
   exists so that Phase 2 can join declaration to process without a naming
   heuristic, and it stops there for the reason §6.17 keeps `cmdline` to argv0:
@@ -2101,6 +2154,13 @@ crash-looping, and it would be right about the pidfile.
   belongs to a uid, and that uid is the only identity its files carry. Two tmux
   servers (`default` and a `-L work` one) are two rows, which is the whole point
   of the field.
+- **A host-level marker set is attributed once.** Markers belong to a kind, not
+  to an instance: a host carrying both supervisord packagings has one
+  `/run/supervisord.pid`. The markers, and the `observed` they produce, attach
+  to the instance whose name sorts first; every other instance of that kind
+  publishes `observed: "unknown"` with a note saying why. Duplicating one socket
+  onto two rows would make the evidence unreadable, and inventing a per-instance
+  pidfile would make it false.
 - `markers[]` is evidence, not a verdict, and it is sorted so that two runs
   agree; a marker whose directory was denied is not a marker that is absent
   (AGENTS rule 8).
@@ -2109,20 +2169,40 @@ crash-looping, and it would be right about the pidfile.
   this host" is distinguishable from "I did not look at this host's `/etc`".
 
 **Status**: `ok` when every configured path answered and every declaration
-parsed; `partial`/`incomplete_data` when a config was `denied` or
-`unparsable` (a `command` built from `${ENV}` at runtime is a real case, and it
-is reported as unparsable rather than expanded); `ok` with `supervisors: []`
-when nothing was found **and** every path was consulted — the same line §6.15
-draws. `skipped` is never the code for "nothing found".
+parsed; `ok` with `supervisors: []` when nothing was found **and** every path
+was consulted — the same line §6.15 draws; `skipped` is never the code for
+"nothing found". The three ways the answer can be incomplete carry three
+codes, because Phase 2 branches on them and two of the three are routinely
+confused:
+
+- `partial`/`incomplete_data` when a declaration was `denied` or `unparsable`
+  (a `command` built from `${ENV}` at runtime is a real case, and it is
+  reported as unparsable rather than expanded). The sentence above is kept: the
+  *declaration* is what is incomplete.
+- `partial`/`permission_denied` when the only refusals are at runtime — another
+  uid's `/run/screen/S-<user>`, an unreadable `/tmp/tmux-<uid>`, an unreadable
+  `/var/spool/cron`. The declarations are complete; what could not be counted
+  is a session, and the two facts are not the same failure.
+- `partial`/`budget_exceeded` when a cap of ours fired: 16 config files per
+  kind, 256 declared programs per instance, `max_entries` of a session
+  directory, 8 `[include]` directives. A cut list is not "everything answered",
+  and an `ok` over it would be the silently incomplete answer §1.3 forbids
+  (`accounts`, §6.20, draws the same line for its row caps). Budget outranks
+  the other two: it is the one a reader can raise.
 
 **Non-root**: `/run/screen` and `/tmp/tmux-*` are per-user, `/var/spool/cron`
-needs root. `partial` with the paths named in `outcome` and in `sources[]`.
+needs root. `partial`/`permission_denied` with the paths named in `outcome` and
+in `sources[]`, and the declarations that answered published unchanged.
 
 **Offline (`--root`)**: declarations answer (a merged dir contains
 `/etc/supervisor`), `observed` becomes `unknown`, and the status stays `ok` —
 the construction of §6.15, for the same reason: a config-level answer is this
 collector's, and turning it into `skipped` would throw away the only facts an
-image can give.
+image can give. No marker is consulted and no `runtime` row is published: an
+image's `/run` is the build machine's, or nothing at all, and a `denied` there
+would say more about our mount than about the image. A note says the runtime
+half was left to the live host, and tmux/screen contribute no row — they have
+no declaration to read and no marker this mode may trust.
 
 **Meta**: `Priority` 70 (after `containers`: a container's interior is the same
 code against a different root), `RuntimeOnly: false`, `Privileged: false`, not
@@ -2133,12 +2213,24 @@ inside a container are `containers[].interior.declared` (§6.18) — same code,
 different root, and the container is the only record where the two need to sit
 together.
 
+**One s6 shape this version does not read.** The s6 ladder publishes a service
+directory that carries a `run` script. That is s6-rc's *longrun*, and it is the
+only shape this version recognises: an s6-overlay oneshot carries `up` instead
+of `run`, and a bundle carries `type: bundle` with `contents.d/` and no script
+at all. Both are real declarations on the hosts that ship them, and neither
+becomes a `declared[]` row — `internal/svc` counts them in a note that reaches
+the result, so the omission is reported rather than silent (`AGENTS.md` rule 8).
+Reading the second shape is a §12 candidate, not an oversight: a oneshot's
+"would s6-rc start this at boot" is answered by the bundle's own `contents.d`,
+which is a different question from "is there a run script".
+
 **Costs**: no dependency, no exec, one `keywords.supervisors` block, and three
 small parsers (ini with `[program:*]`, service directories, session/socket file
 names). Budgets there: 16 config files per manager, 64 KiB per file, depth 2,
-256 declared programs, 8 `[include]` — high enough that `partial` stays rare and
-therefore informative, the argument §6.15 makes for the same numbers. The shared
-`internal/svc/` extraction is paid in §6.18, not twice.
+256 declared programs, 8 `[include]`, 256 entries per session directory —
+high enough that `partial` stays rare and therefore informative, the argument
+§6.15 makes for the same numbers. The shared `internal/svc/` extraction is paid
+in §6.18, not twice.
 
 ### 6.20 Accounts (`accounts`)
 
