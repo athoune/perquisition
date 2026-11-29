@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -265,9 +264,11 @@ func (s *Scope) ReadDir(name string) ([]fs.DirEntry, error) { return s.env.Root.
 
 // RealPath returns the canonical in-root absolute path of name, through the
 // same chroot-style resolver as every other read. It is what deduplicates
-// `sites-enabled/app` against the `sites-available/app` it points to.
+// `sites-enabled/app` against the `sites-available/app` it points to, and it is
+// fsx's resolver rather than a second copy of it: a path computed here is
+// symlink-free inside the tree, and no host path is ever produced.
 func (s *Scope) RealPath(name string) (string, error) {
-	return realPath(s.env.Root, name)
+	return s.env.Root.Canonical(name)
 }
 
 // Glob expands one include pattern inside the instance's prefix. It supports
@@ -345,24 +346,6 @@ func RelativePath(name string) string {
 		return ""
 	}
 	return strings.TrimPrefix(clean, "/")
-}
-
-// realPath is the chroot-style canonical path of name, relative to the same
-// resolver every read uses. It is what deduplicates `sites-enabled/app` against
-// the `sites-available/app` it points to, without ever exposing a host path.
-func realPath(root *fsx.Root, name string) (string, error) {
-	osp, err := root.OSPath(name)
-	if err != nil {
-		return "", err
-	}
-	rel, err := filepath.Rel(root.Dir(), osp)
-	if err != nil {
-		return "", err
-	}
-	if rel == "." {
-		return "/", nil
-	}
-	return "/" + filepath.ToSlash(rel), nil
 }
 
 // SimpleDiscover is the discovery shared by engines whose ladder is "entry
