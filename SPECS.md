@@ -13,11 +13,16 @@ answer ("what runs on this server, supervised by what, and what runs the
 supervisor") is a tree, and the edge that makes it a tree was the one fact no
 collector published; `vhosts` for the opposite reason: it is five configuration
 formats behind one model, and the model is what five parser branches have to
-agree on before any of them is written. They land as targets in the sense of
-`Meta.Stub`: registered, empty, listed by `--list-collectors` — and empty means
-`not_implemented`, never `ok` with an empty list: §6.18 is built around the
-absence-of-evidence bug, and a stub that answered `ok` would be that bug
-shipping in the collector's own first release. `accounts` (§6.20) answers the
+agree on before any of them is written. `containers` and `supervisors` land as
+targets in the sense of `Meta.Stub`: registered, empty, listed by
+`--list-collectors` — and empty means `not_implemented`, never `ok` with an
+empty list: §6.18 is built around the absence-of-evidence bug, and a stub that
+answered `ok` would be that bug shipping in the collector's own first release.
+`vhosts` lands differently and §6.22 says why: its skeleton *is* the model, so
+it answers from its first commit — five engines reported `not_attempted` and a
+`partial` status, never `ok` with nothing — and it never sets `Stub`, because a
+flag that five parallel branches would each have to flip is a shared file
+edited five times. `accounts` (§6.20) answers the
 other axis of the same question — a uid is not a verdict until the host's own
 account table says whose it is — and it ships, so it has left this list. What
 is missing before a release is still validation, not code — the golden
@@ -2707,7 +2712,12 @@ status stays `ok`.
 **Meta**: `Name: "vhosts"`, `Summary: "Web servers and proxies: declared virtual
 hosts, listeners, backends, TLS"`, `RuntimeOnly: false`, `Privileged: true`
 (caddy's `autosave.json`, hardened haproxy directories), `Priority: 50`, not
-prerequisite, not exclusive, `Stub: true` until written. `Priority` 50 is the
+prerequisite, not exclusive, and **never `Stub`**. `Stub` means "`Collect` only
+returns `NotImplemented`", and that is false from the skeleton on: it publishes
+five engines as `not_attempted` rows in `sources[]` with `partial`, which is a
+gap named rather than an answer withheld. Flipping the flag per engine branch
+would be five edits to one shared line for an intermediate state nobody reads.
+`Priority` 50 is the
 default wave because there is nothing to order it against: no `Facts`
 dependency, no `exec`, no database to contend with.
 
@@ -2720,7 +2730,12 @@ needs the container inventory to name what it found.
 block, and five parsers — one package each under `internal/vhosts/`, behind a
 model and a `Parser` interface frozen before the first of them (§2). Nothing in
 `internal/collect/vhosts/` changes when an engine is added, which is what lets
-five branches land without a conflict.
+five branches land without a conflict. The skeleton therefore lands more than
+the model: one package per engine holding a parser that reports
+`not_attempted`, the five `keywords.vhosts.<engine>` sub-blocks (budgets are the
+platform's, a sub-block belongs to its engine's owner), and the blank imports in
+`internal/collect/all`. Written in that order, an engine branch edits exactly
+one Go package, one YAML sub-block and its own fixtures.
 
 ```yaml
 vhosts:
