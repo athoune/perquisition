@@ -2,17 +2,17 @@
   "schema_version": "1.0.0",
   "probe": {
     "name": "perquisition",
-    "version": "0.0.0-dev",
-    "commit": "unknown",
-    "built_at": "unknown",
-    "config_sha256": "a19eacf3fac6d40ca3f6c4f696e5e3131e2ab39be0224cb7c115d547a50fea17"
+    "version": "0.6.0+1.g788127b",
+    "commit": "788127b",
+    "built_at": "2026-11-29T20:03:28Z",
+    "config_sha256": "711e87fc887bbb70e3c5927bd3f64998628f6dfede29bcc909eb99d250b87080"
   },
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-11-26T22:44:56.515Z",
-    "finished_at": "2026-11-26T22:44:56.517Z",
-    "duration_ms": 1,
+    "started_at": "2026-11-29T20:03:29.756Z",
+    "finished_at": "2026-11-29T20:03:29.763Z",
+    "duration_ms": 6,
     "hostname": "fixture",
     "machine_id": null,
     "boot_id": null,
@@ -48,26 +48,173 @@
     },
     "sample_window_ms": 0,
     "peak_rss_bytes": null,
-    "root": "analysis/tests/fixtures/root",
+    "root": "schema/fixtures/root",
     "requested": [
+      "accounts",
       "ansible",
       "apparmor",
       "cpu",
       "distribution",
       "init",
+      "ip",
       "kernelmodules",
       "load",
+      "machine",
       "network",
       "openrc",
       "packages",
+      "processes",
+      "provenance",
       "selinux",
       "sudo",
-      "systemd"
+      "supervisors",
+      "systemd",
+      "vhosts",
+      "vpn"
     ],
     "implicit": [],
     "excluded": []
   },
   "results": {
+    "accounts": {
+      "status": "ok",
+      "error": null,
+      "notes": [
+        {
+          "message": "etc/shadow has no entry for 1 of the inventoried accounts: locked is null for them"
+        }
+      ],
+      "duration_ms": 0,
+      "data": {
+        "users": [
+          {
+            "name": "root",
+            "uid": 0,
+            "gid": 0,
+            "home": "/root",
+            "shell": "/bin/bash",
+            "locked": false
+          },
+          {
+            "name": "daemon",
+            "uid": 1,
+            "gid": 1,
+            "home": "/usr/sbin",
+            "shell": "/usr/sbin/nologin",
+            "locked": true
+          },
+          {
+            "name": "bin",
+            "uid": 2,
+            "gid": 2,
+            "home": "/bin",
+            "shell": "/usr/sbin/nologin",
+            "locked": true
+          },
+          {
+            "name": "sys",
+            "uid": 3,
+            "gid": 3,
+            "home": "/dev",
+            "shell": "/usr/sbin/nologin",
+            "locked": true
+          },
+          {
+            "name": "www-data",
+            "uid": 33,
+            "gid": 33,
+            "home": "/var/www",
+            "shell": "/usr/sbin/nologin",
+            "locked": true
+          },
+          {
+            "name": "sshd",
+            "uid": 105,
+            "gid": 65534,
+            "home": "/run/sshd",
+            "shell": "/usr/sbin/nologin",
+            "locked": true
+          },
+          {
+            "name": "ci",
+            "uid": 1000,
+            "gid": 1000,
+            "home": "/home/ci",
+            "shell": "/bin/bash",
+            "locked": false
+          },
+          {
+            "name": "nobody",
+            "uid": 65534,
+            "gid": 65534,
+            "home": "/nonexistent",
+            "shell": "/usr/sbin/nologin",
+            "locked": null
+          }
+        ],
+        "groups": [
+          {
+            "name": "root",
+            "gid": 0,
+            "members": []
+          },
+          {
+            "name": "daemon",
+            "gid": 1,
+            "members": []
+          },
+          {
+            "name": "bin",
+            "gid": 2,
+            "members": []
+          },
+          {
+            "name": "sys",
+            "gid": 3,
+            "members": []
+          },
+          {
+            "name": "www-data",
+            "gid": 33,
+            "members": []
+          },
+          {
+            "name": "docker",
+            "gid": 999,
+            "members": [
+              "ci"
+            ]
+          },
+          {
+            "name": "users",
+            "gid": 1000,
+            "members": []
+          },
+          {
+            "name": "nogroup",
+            "gid": 65534,
+            "members": []
+          }
+        ],
+        "sources": [
+          {
+            "source": "file",
+            "path": "etc/group",
+            "outcome": "read"
+          },
+          {
+            "source": "file",
+            "path": "etc/passwd",
+            "outcome": "read"
+          },
+          {
+            "source": "file",
+            "path": "etc/shadow",
+            "outcome": "read"
+          }
+        ]
+      }
+    },
     "ansible": {
       "status": "ok",
       "error": null,
@@ -76,7 +223,7 @@
         "signals": [],
         "confidence": "none",
         "scan_budget": {
-          "files_scanned": 1,
+          "files_scanned": 4,
           "files_skipped": 0,
           "entries_pruned": 0,
           "dirs_unreadable": 0,
@@ -149,6 +296,15 @@
         ]
       }
     },
+    "ip": {
+      "status": "skipped",
+      "error": {
+        "code": "offline_mode",
+        "message": "offline mode: runtime data unavailable"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
     "kernelmodules": {
       "status": "skipped",
       "error": {
@@ -159,6 +315,15 @@
       "data": null
     },
     "load": {
+      "status": "skipped",
+      "error": {
+        "code": "offline_mode",
+        "message": "offline mode: runtime data unavailable"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "machine": {
       "status": "skipped",
       "error": {
         "code": "offline_mode",
@@ -279,6 +444,40 @@
         ]
       }
     },
+    "processes": {
+      "status": "skipped",
+      "error": {
+        "code": "offline_mode",
+        "message": "offline mode: runtime data unavailable"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "provenance": {
+      "status": "ok",
+      "error": null,
+      "notes": [
+        {
+          "message": "offline mode: no process tree in an audited image, so the surface is a bounded walk of the out-of-distro roots"
+        }
+      ],
+      "duration_ms": 0,
+      "data": {
+        "paths": [],
+        "repos": [],
+        "history": [],
+        "coverage": {
+          "surface": "walk",
+          "processes_scanned": 0,
+          "processes_denied": 0,
+          "kernel_threads": 0,
+          "paths": 0,
+          "owned": 0,
+          "unowned": 0,
+          "managers": null
+        }
+      }
+    },
     "selinux": {
       "status": "skipped",
       "error": {
@@ -297,6 +496,87 @@
       "duration_ms": 0,
       "data": null
     },
+    "supervisors": {
+      "status": "ok",
+      "error": null,
+      "notes": [
+        {
+          "message": "runtime markers were not consulted in --root mode: observed is unknown on every row, and no tmux or screen row is published (our limit, not the image's)"
+        }
+      ],
+      "duration_ms": 0,
+      "data": {
+        "supervisors": [],
+        "sources": [
+          {
+            "source": "config",
+            "path": "etc/cron.d",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/crontab",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/dinit.d",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/s6-overlay/s6-rc.d",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/service",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/supervisor/conf.d",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/supervisor/supervisord.conf",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/supervisord.conf",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/supervisord.d",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/sv",
+            "outcome": "absent",
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "var/spool/cron",
+            "outcome": "absent",
+            "detail": null
+          }
+        ]
+      }
+    },
     "systemd": {
       "status": "skipped",
       "error": {
@@ -305,6 +585,202 @@
       },
       "duration_ms": 0,
       "data": null
+    },
+    "vhosts": {
+      "status": "ok",
+      "error": null,
+      "duration_ms": 1,
+      "data": {
+        "servers": [],
+        "virtual_hosts": [],
+        "providers": [],
+        "sources": [
+          {
+            "source": "config",
+            "path": "etc/apache2/apache2.conf",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/caddy/Caddyfile",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/haproxy/conf.d",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/haproxy/haproxy.cfg",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/httpd/conf/httpd.conf",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/nginx/nginx.conf",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/traefik/traefik.toml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/traefik/traefik.yaml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/traefik/traefik.yml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "root/.config/caddy/autosave.json",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "var/lib/caddy/.config/caddy/autosave.json",
+            "outcome": "absent"
+          }
+        ]
+      }
+    },
+    "vpn": {
+      "status": "ok",
+      "error": null,
+      "duration_ms": 2,
+      "data": {
+        "technologies": [],
+        "sources": [
+          {
+            "source": "config",
+            "path": "etc/default/tailscaled",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/ipsec.conf",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/ipsec.d",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/ipsec.secrets",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/openvpn",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/openvpn/client.conf",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/openvpn/server.conf",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/strongswan.conf",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/strongswan.d",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/sysconfig/tailscaled",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "etc/wireguard",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "usr/bin/tailscale",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "usr/local/bin/tailscaled",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "usr/sbin/tailscaled",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "config",
+            "path": "var/lib/tailscale/tailscaled.state",
+            "outcome": "absent",
+            "value": null,
+            "detail": null
+          },
+          {
+            "source": "proc",
+            "path": "proc/net/dev",
+            "outcome": "not_attempted",
+            "value": null,
+            "detail": "offline mode: runtime data unavailable"
+          },
+          {
+            "source": "sysfs",
+            "path": "sys/module/wireguard",
+            "outcome": "not_attempted",
+            "value": null,
+            "detail": "offline mode: runtime data unavailable"
+          }
+        ]
+      }
     }
   }
 }
