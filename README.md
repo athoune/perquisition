@@ -17,8 +17,8 @@ and how to check it from outside the process in
 Phase 1 is **feature-complete**: the engine, the contracts and all nineteen
 collectors are implemented — the thirteen of the v1 scope plus `machine`
 (`SPECS.md` §6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `accounts`
-(§6.20) and `provenance` (§6.21) — and two are specified and not yet written
-(`containers` §6.18, `supervisors` §6.19). The
+(§6.20) and `provenance` (§6.21) — and three are specified and not yet written
+(`containers` §6.18, `supervisors` §6.19, `vhosts` §6.22). The
 write-and-socket contract of §1.2/§11 is now a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What
@@ -58,6 +58,9 @@ a gate; until then, "works on that host" is one sample, not evidence.
 | `machine` | implemented | bare metal vs VM, hypervisor and platform from DMI, `/proc/cpuinfo`, sysfs and a fallback `systemd-detect-virt`; every consulted source publishes an outcome (`read\|absent\|denied\|unparsable\|not_attempted\|failed`), and a hardware-vendor DMI with virtualization evidence is published as a conflict, not averaged away |
 | `systemd` | implemented | the should-run rule with the oneshot, crash-loop, active-trigger and template exceptions; `--failed` with causes; file fallback in `--root` |
 | `vpn` | implemented | WireGuard, OpenVPN, IPsec and Tailscale from config files plus `/proc/net/dev` and `IFF_UP` — no exec in the first cut, so it answers without root and inside an image; `sources[]` carries every artefact consulted (`read\|absent\|denied\|unparsable\|not_attempted\|failed`); directives are published from an allowlist, so `secrets[]` names the material an instance carries and never its bytes; CNI overlays are out of scope by an explicit trust-boundary argument |
+| `containers` | specified | which containers run, under which runtime, with what lifecycle promise, and what they are allowed to do (`user`, `mounts`, `namespaces`, `security`); the inventory `packages` used to publish and should not have — §6.18 |
+| `supervisors` | specified | declarations and presence markers for supervisord, s6, runit, dinit, tmux, screen and `@reboot`; observation stays with `processes`, so "declared and absent" is computable — §6.19 |
+| `vhosts` | specified | declared virtual hosts for nginx, apache, haproxy, caddy and traefik: listeners, names, backends, TLS, and `enabled` as a tri-state; declarations only, no exec, so it answers complete in `--root` — §6.22 |
 
 `make stubs` lists what is left. The binary already produces a complete,
 schema-valid envelope with every collector present, which is what makes parallel
@@ -208,6 +211,7 @@ internal/facts/            cross-collector facts (init detection)
 internal/collect/<name>/   one package per collector — the unit of parallel work
 internal/collect/all/      the single list of collectors (blank imports)
 internal/pkgdb/            package-database parsers, owned by `packages`
+internal/vhosts/           the vhosts model, plus one parser package per web server (§6.22)
 docs/                      verification guide: what the binary does, how to check it
 scripts/                   CI helpers: the strace write/socket contract (host script + container wrapper)
 analysis/                  Phase 2: audit JSON → SQLite → SQL, Python + stdlib (see analysis/README.md)
@@ -217,7 +221,10 @@ analysis/                  Phase 2: audit JSON → SQLite → SQL, Python + stdl
 
 Read [`AGENTS.md`](AGENTS.md) before touching a collector. Short version: one
 agent, one collector package, one branch. Agents never edit shared files, so
-merges stay boring.
+merges stay boring. The one collector with several grammars keeps the same
+property one directory down: `vhosts` (§6.22) is a frozen model plus one parser
+package per web server, so five servers are five worktrees and five branches
+that share no file.
 
 ## License
 
