@@ -14,9 +14,11 @@ and how to check it from outside the process in
 
 ## Status
 
-Phase 1 is **feature-complete**: the engine, the contracts and all thirteen v1
-collectors are implemented, plus the `machine` (`SPECS.md` §6.13), `vpn`
-(§6.15) and `ip` (§6.16) collectors — sixteen in all, none a stub. The
+Phase 1 is **feature-complete**: the engine, the contracts and all seventeen
+collectors are implemented — the thirteen of the v1 scope plus `machine`
+(`SPECS.md` §6.13), `vpn` (§6.15), `ip` (§6.16) and `processes` (§6.17) — and
+three are specified and not yet written (`containers` §6.18,
+`supervisors` §6.19, `accounts` §6.20). The
 write-and-socket contract of §1.2/§11 is now a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What
@@ -45,6 +47,7 @@ a gate; until then, "works on that host" is one sample, not evidence.
 | `network` | implemented | listening TCP / bound UDP from `/proc/net`, socket→process mapping (`partial` without root), `ss -lntup` as fallback |
 | `ip` | implemented | interfaces, addresses and routes from `/sys/class/net`, the `/proc/net` tables, AF_NETLINK and an `ip`/`ifconfig`/`route` ladder; addresses stay flat with a nullable `dev` (no file maps IPv4 to an interface), `class` is derived while `scope` is measured, and `tables_visible` discloses policy routing without degrading the status |
 | `cpu` | implemented | `/proc/cpuinfo` identity across x86/ARM layouts, features, `/sys` topology and count cross-check |
+| `processes` | implemented | the process table from `/proc/<pid>/{stat,status,cgroup,exe,cmdline}`, with **no exec and no root**: `cgroup` (unified) and `cgroup_v1` (`name=systemd`) are the join key that places a process under a unit or inside a container, `ns_pids` (`NSpid: 4812 1`) names a container's init without `nsenter`, `start_ticks` plus `btime` dates a process, and `cmdline` is argv0 only — the rest of it is where `-p hunter2` lives. Bounded at 8192 rows, `PF_KTHREAD` separates a kernel thread from a zombie, a vanished pid is a busy host rather than a gap, and an `exe` refused by `CAP_SYS_PTRACE` degrades a field, not the join |
 | `openrc` | implemented | runlevels from `/etc/runlevels`, state from `rc-status`, `/run/openrc` file fallback for images |
 | `selinux` | implemented | selinuxfs enforce/policyvers, `/etc/selinux/config`, boot parameters, our own context; `disabled`/`not_booted`/`unknown` kept apart |
 | `sudo` | implemented | `NOPASSWD: ALL` + `!authenticate` from sudoers and includes, specific `NOPASSWD` commands in `nopasswd_commands[]`, aliases in `unresolved_aliases[]`, all anchored `file:line`; `sudo -n -l` fallback, `partial` by construction |

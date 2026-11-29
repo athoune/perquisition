@@ -218,14 +218,15 @@ are shared contracts, and everyone pays for them.
 | `machine` | implemented — the reference for a per-source fallback ladder (DMI → `/proc`/`/sys` → exec) where every consulted artifact publishes an outcome, and for publishing a conflict between sources as the finding instead of averaging it |
 | `vpn` | implemented — the reference for publishing configuration through an **allowlist** (`secrets[]` names the material an instance carries, never its bytes), for a config-level collector that still answers inside an image (states become `unknown`, not `skipped`), and for four detection ladders sharing one parser |
 | `ip` | implemented — the reference for a file tier, a kernel-API tier (`net` + `AF_NETLINK`) and an exec tier in one ladder, and for publishing the tables it could see rather than half a policy engine |
-| `processes` | **specified, not written** (§6.17, SPECS v0.8) — the process table and its cgroup: the join key of the service graph, and the reference for a `/proc` walk that is bounded, unprivileged, and honest about an `exe` it cannot read |
+| `processes` | implemented — the reference for a `/proc` walk that is bounded, unprivileged and honest about an `exe` it cannot read; publishes the cgroup that is the join key of the service graph, and `ns_pids` as the only way to name a container's init without entering its namespace |
 | `containers` | **specified, not written** (§6.18, SPECS v0.8) — takes the container inventory away from `packages`, reads a container's own root without entering it, and publishes a runtime it could not ask as a gap rather than as an empty list |
 | `supervisors` | **specified, not written** (§6.19, SPECS v0.8) — declarations and presence markers only (`supervisord`, s6, runit, dinit, tmux, screen, `@reboot`), with observation left to the process table |
 
-All sixteen v1 collectors are implemented — the thirteen of the original scope
-plus `machine` (§6.13), `vpn` (§6.15) and `ip` (§6.16) — and three more are
-specified as targets: `processes` (§6.17), `containers` (§6.18) and
-`supervisors` (§6.19), registered as `Meta.Stub` so the envelope stays complete
-while they are written. `Meta.Stub` stays in the contract for exactly that
-reason, and `make stubs` prints whichever remain. New collector work still
-follows the one-agent-one-package rule above.
+Seventeen collectors are implemented — the thirteen of the original scope plus
+`machine` (§6.13), `vpn` (§6.15), `ip` (§6.16) and `processes` (§6.17) — and three
+more are specified as targets: `containers` (§6.18), `supervisors` (§6.19)
+and `accounts` (§6.20),
+registered as `Meta.Stub` so the envelope stays complete while they are written.
+`Meta.Stub` stays in the contract for exactly that reason, and `make stubs`
+prints whichever remain. New collector work still follows the
+one-agent-one-package rule above.

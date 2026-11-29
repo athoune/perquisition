@@ -1,25 +1,28 @@
 # SPECS — perquisition
 
-Status: draft v0.9 (2026-11-29) — v1 scope is decided and the sixteen
-collectors of that scope are implemented (`init`, `distribution`, `load`,
-`ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
-`packages`, `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`): engine,
+Status: draft v0.9.1 (2026-11-29) — v1 scope is decided and seventeen
+collectors are implemented (`init`, `distribution`, `load`, `ansible`,
+`apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
+`kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`): engine,
 contracts and collector code are feature-complete for them. The write-and-socket
 contract of §11 is a gate now (`make write-contract`,
-`scripts/write-contract.sh`, one CI job). Four collectors are specified here
-and **not yet written** — `processes` (§6.17), `containers` (§6.18),
-`supervisors` (§6.19), `accounts` (§6.20) — because the question the local
-phase has to answer ("what runs on this server, supervised by what, and what
-runs the supervisor") is a tree, and the edge that makes it a tree was the one
-fact no collector published; the fourth, `accounts`, is the join the other axis
-of that question needs — a uid is not a verdict until the host's own account
-table says whose it is. They land as targets in the sense of `Meta.Stub`:
+`scripts/write-contract.sh`, one CI job). Three collectors are specified here
+and **not yet written** — `containers` (§6.18), `supervisors` (§6.19),
+`accounts` (§6.20) — because the question the local phase has to answer
+("what runs on this server, supervised by what, and what runs the supervisor")
+is a tree, and the edge that makes it a tree was the one fact no collector
+published; the third, `accounts`, is the join the other axis of that question
+needs — a uid is not a verdict until the host's own account table says whose
+it is. They land as targets in the sense of `Meta.Stub`:
 registered, empty, listed by `--list-collectors` — and empty means
 `not_implemented`, never `ok` with an empty list: §6.18 is built around the
 absence-of-evidence bug, and a stub that answered `ok` would be that bug
 shipping in the collector's own first release. What is missing before a release
 is still validation, not code — the golden integration runs of §11 (real
 containers, root and unprivileged) and the remaining CI gates of §8.
+Changes from v0.9: `processes` (§6.17) is implemented. The section is
+unchanged — same fields, same fixtures — so this is a status line, not a
+redesign: the collector now does what the draft already said it would.
 Changes from v0.8: the **posture** half of `containers`, and the accounts that
 make one of its verdicts computable. §6.18 gains four blocks read from the same
 `GET /containers/{id}/json` response the collector already parses — `user`
@@ -409,6 +412,8 @@ Sources, in order:
    forks, or for a socket-activated service between two connections. A unit
    with no process still owns a cgroup path, which is why `control_group` is
    the field the join needs and `main_pid` is the one that explains a live row.
+   Their **coverage** is the open question of §13 finding 10: this batch is the
+   units the rule judged, not every unit that runs.
 5. Cause enrichment (best effort, may be denied without root):
    `journalctl -b -n 40 --no-pager -u <unit>`, else
    `systemctl status -n 40 <unit>`. `-b`: a tail that mixes two boots is not a
@@ -2962,3 +2967,22 @@ correctness gap in a v1 collector, not a feature.
    initial-namespace PID, which survives cgroup v2) and overlay mounts — but
    the verdict and its weights still need calibration on real Kubernetes hosts
    before `is_container` is trusted.
+10. **`systemd`'s `main_pid` would cover the units the rule judged, not the
+    units that run.** §6.1's inventory half says `MainPID` and `ControlGroup`
+    arrive "in the same call", and that is true of the batch the should-run rule
+    builds — enabled candidates plus failed units, capped at 256 names. A
+    `static` or `disabled` unit that is nonetheless active is not in that batch:
+    `dbus.service` is `static` and running on the reference host, so its row
+    would publish `null` where the manager has a pid. Three ways out, and this
+    one is worth deciding rather than discovering in a report:
+    (a) widen the batch to `candidates ∪ active services` — 69 rows on the
+    reference host, one more exec round, no new property, and `main_pid` then
+    means what its name says;
+    (b) publish only what the rule judged, and document the coverage limit in
+    the field itself — cheap, honest, and useless for an inventory;
+    (c) drop `main_pid`/`control_group` from §6.1 entirely and take the edge
+    from `processes` (§6.17), where a process's cgroup is the kernel's fact
+    rather than the manager's claim. The cheapest and the most
+    spoof-resistant, but it moves the unit→process edge into the join instead
+    of publishing it, which is the one thing §3.1 asked each collector to do for
+    itself. To arbitrate before the cascade is built on it.
