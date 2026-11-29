@@ -28,6 +28,9 @@ import (
 	"github.com/athoune/perquisition/internal/config"
 	"github.com/athoune/perquisition/internal/engine"
 	"github.com/athoune/perquisition/internal/vhosts"
+	// The five engine parsers register into internal/vhosts from their own
+	// init(); the list lives with the model, not with the collector registry.
+	_ "github.com/athoune/perquisition/internal/vhosts/all"
 )
 
 type collector struct{}
