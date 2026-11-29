@@ -114,7 +114,8 @@ func TestUnwrittenEngineForcesPartial(t *testing.T) {
 		"/etc/apache2/apache2.conf": "Listen 80\n",
 		"/etc/haproxy/haproxy.cfg":  "frontend web\n    bind :80\n",
 		"/etc/caddy/Caddyfile":      "example.com {\n}\n",
-		"/etc/traefik/traefik.yml":  "entryPoints:\n  web:\n    address: \":80\"\n",
+		"/etc/traefik/traefik.yml":  "entryPoints:\n  web:\n    address: \":80\"\nproviders:\n  file:\n    directory: /etc/traefik/conf\n",
+		"/etc/traefik/conf/app.yml": "http:\n  routers:\n    app:\n      rule: 'Host(\"app.example.com\")'\n      service: app\n  services:\n    app:\n      loadBalancer:\n        servers: [{url: \"http://127.0.0.1:3000\"}]\n",
 	})
 	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
 	data := dataOf(t, res)
