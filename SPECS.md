@@ -1,18 +1,43 @@
 # SPECS — perquisition
 
-Status: draft v0.7 (2026-11-28) — v1 scope is decided and the thirteen
+Status: draft v0.8 (2026-11-29) — v1 scope is decided and the sixteen
 collectors of that scope are implemented (`init`, `distribution`, `load`,
 `ansible`, `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`,
-`packages`, `kernelmodules`, `systemd`): engine, contracts and collector code
-are feature-complete for them. A fourteenth collector, `machine` (§6.13), and a
-fifteenth, `vpn` (§6.15), were added to the spec on 2026-11-27 and are both
-implemented. A sixteenth, `ip` (§6.16), was specified and implemented on
-2026-11-28: the file, AF_NETLINK and exec tiers, with the §11 cases covered by
-in-tree tests. The write-and-socket contract of §11 is a gate now
-(`make write-contract`, `scripts/write-contract.sh`, one CI job). What is
-missing before a release is validation, not code — the golden integration runs
-of §11 (real containers, root and unprivileged) and the remaining CI gates of
-§8.
+`packages`, `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`): engine,
+contracts and collector code are feature-complete for them. The write-and-socket
+contract of §11 is a gate now (`make write-contract`,
+`scripts/write-contract.sh`, one CI job). Three collectors are specified here
+and **not yet written** — `processes` (§6.17), `containers` (§6.18),
+`supervisors` (§6.19) — because the question the local phase has to answer
+("what runs on this server, supervised by what, and what runs the supervisor")
+is a tree, and the edge that makes it a tree was the one fact no collector
+published. They land as targets in the sense of `Meta.Stub`: registered, empty,
+listed by `--list-collectors`. What is missing before a release is still
+validation, not code — the golden integration runs of §11 (real containers,
+root and unprivileged) and the remaining CI gates of §8.
+Changes from v0.7: three collectors and one ownership move, all for the same
+question — the **supervised service graph**. `processes` (§6.17) publishes the
+process table with its cgroup: that is the join key, and without it the other
+three sections below cannot be assembled into anything. `containers` (§6.18)
+becomes a collector of its own instead of a by-product of `packages` (§6.10):
+the inventory gains the fields the daemon was already sending and the identity
+of the container's own init, and `packages` stops publishing a container list
+it never owned. `supervisors` (§6.19) publishes the *declaration* side —
+supervisord programs, s6/runit services, screen sessions, tmux servers,
+`@reboot` cron — and leaves observed state to the process table rather than
+guessing it from a pidfile. `systemd` (§6.1) publishes `MainPID`,
+`ControlGroup` (two property names in a call it already makes) and the
+`.socket`/`.timer`/`.path` units it was reading without publishing: without
+them `ssh.service` is `disabled` and `active` on the same line, and nothing
+explains it. `network` (§6.9) publishes the owning process's cgroup, because
+`docker-proxy` holds nine listening sockets on the reference host and "the
+process that listens" is not the service. §3.1 states the join once, so that
+four collectors do not each invent a tree. `schema_version` does **not** move:
+the envelope's structure is unchanged and its `data` payload is deliberately
+outside the schema. What moves is `probe.version` (0.4.0 for the first batch) —
+pre-1.0, so a removal rides the minor — with six `DATA-CHANGELOG.md` rows, each
+naming the version its change first ships in: three collectors (§6.17–§6.19),
+one removal (`packages.containers[]`), two enriched shapes (§6.1, §6.9).
 Changes from v0.6: collector `ip` (§6.16) — the host's addresses and routing
 table, i.e. what `ip address list` and `ip route list` show, on a target whose
 toolset is unknown ahead of time. The section also writes down the one gap the
@@ -103,6 +128,7 @@ perquisition/
   internal/collect/<name>/       # one package per collector
   internal/collect/all/          # the single list of collectors (blank imports)
   internal/pkgdb/                # package-DB parsers: dpkg, apk, pacman, rpm, ... (§6.10)
+  internal/svc/                  # init + declared services for a root: "/" or a container's (§6.18)
   SPECS.md
   THIRD_PARTY_NOTICES            # go-rpmdb (MIT), yaml (MIT)
 
@@ -204,11 +230,59 @@ Exit codes: `0` = audit emitted (possibly partial), `1` = fatal (no JSON),
 CLI (kept minimal): `--version`, `--list-collectors`, `--only a,b`,
 `--skip x`, `--timeout DUR`, `--sample DUR`, `--root DIR`,
 `--packages=on|off` (sugar for `--skip packages`),
-`--collect-raw-pkgdb` (opt-in, §6.10), `--pretty`, `--verbose`.
+`--collect-raw-pkgdb` (opt-in, §6.10), `--collect-argv` (opt-in, §6.17),
+`--pretty`, `--verbose`.
 
 Defaults: per-collector timeout 15 s, `--sample 1m`, `--packages=on`,
 `--root` unset (= live mode, the host itself), no global timeout (`--timeout`
 optional watchdog).
+
+### 3.1 The supervised service graph
+
+The local phase has one question it cannot answer from four parallel lists:
+*what runs on this host, supervised by what, and what runs the supervisor?*
+That is a tree, and the probe publishes the **edges**, never the tree —
+assembling a tree means resolving a join, resolving a join means arbitrating
+between two sources that may disagree, and arbitrating is a judgment (§1:
+facts, not standards).
+
+The contract, in five lines:
+
+1. any process a collector names carries its `cgroup` (`processes` §6.17, and
+   the socket owner in `network` §6.9);
+2. a systemd unit carries `control_group` and `main_pid` (§6.1);
+3. a container carries `pid`, `cgroup` and a readable root (§6.18);
+4. a supervisor carries its *declaration* — the names it says it runs — and the
+   file-level markers that say it exists (§6.19);
+5. no collector publishes a parent, a child, or a `supervisor` field.
+
+The join then needs no heuristic: *process → `cgroup`* matches *unit →
+`control_group`* and *container → `cgroup`*; *container `pid` →
+`/proc/<pid>/root`* is the interior's root; inside that root the same detection
+code says which supervisor declares what. `ns_pids` (§6.17) is what makes a
+container's init identifiable without entering its namespace:
+`/proc/<pid>/status` reports `NSpid: 4812 1`.
+
+Three rules follow, and they are why this is a contract rather than advice:
+
+- **`cgroup` is never optional.** A collector that publishes a `pid` and not
+  its cgroup leaves the local phase unable to place that process, and the
+  fallback it will reach for — matching names — is the heuristic this contract
+  exists to replace. `null` with a named reason is acceptable; silence is not.
+- **cgroup v1 hosts get both spellings.** A 2016-vintage server is this tool's
+  audience. `cgroup` is the unified path (or `null` when the host has none) and
+  `cgroup_v1` is the `name=systemd` line; `cgroup_version` says which kind of
+  host it is. A v1 host that published only the v2 field would publish `null`
+  for every process and produce a perfectly flat, perfectly wrong inventory.
+- **PIDs are published, and golden tests renumber them.** A process table
+  without its identifiers cannot be joined to anything. `AGENTS.md` rule 5
+  ("never print durations, PIDs or absolute host paths that vary per run inside
+  `data`") was written for values that vary between two runs of the same input;
+  a PID paired with `start_ticks` and `audit.boot_id` does not, and that pairing
+  *is* the compensating fact. The rule is amended here rather than bent quietly
+  (§13); its intent is preserved and its exception is now stated. The
+  golden-test harness applies a stable renumbering, in one place, so no
+  collector invents its own normalisation.
 
 ## 4. Collection engine
 
@@ -262,6 +336,11 @@ Shared by everything below; runs first.
   "is_container": true|false }`.
 - Collectors whose init system is absent report `skipped` with
   `error: "init system not detected"` — they never invent data.
+- **PID 1 only.** The init system *inside* a container is
+  `containers[].interior.init_system` (§6.18), detected by the same code
+  against `/proc/<pid>/root`; `audit.init_system` stays the host's answer and
+  the two are never averaged. A cascaded host has as many init systems as it
+  has containers plus one, and this collector owns exactly the one.
 
 ## 6. Collectors (v1)
 
@@ -278,9 +357,9 @@ Sources, in order:
 4. `systemctl show <unit>` with properties: `Id`, `ActiveState`, `SubState`,
    `NRestarts`, `UnitFileState`, `Type`, `RemainAfterExit`, `Result`,
    `ExecMainStatus`, `ExecMainCode`, `StatusText`, `ConditionResult`,
-   `FragmentPath`, `NeedDaemonReload`; plus one `list-units` round over
-   `.timer`/`.socket`/`.path`, because an inactive service with an active
-   trigger is healthy (§13 finding 2).
+   `FragmentPath`, `NeedDaemonReload`, `MainPID`, `ControlGroup`; plus one
+   `list-units` round over `.timer`/`.socket`/`.path`, because an inactive
+   service with an active trigger is healthy (§13 finding 2).
 
    One exec carries the whole batch (capped at 256 names) and systemd answers
    with one flat stream, so `Id` is not decoration: it is the line that says
@@ -292,6 +371,14 @@ Sources, in order:
    their properties: non-instantiated templates are filtered out before the
    call, and a refusal drops the offending name with a note instead of
    returning nothing at all.
+
+   The same call also returns `MainPID` and `ControlGroup`: two more names in a
+   batch that is already paid for, and they are what turns a unit from a label
+   into the root of a subtree (§3.1). Both are published, and `null` is an
+   answer — `MainPID=0` for a `oneshot`, for a `Type=forking` unit between two
+   forks, or for a socket-activated service between two connections. A unit
+   with no process still owns a cgroup path, which is why `control_group` is
+   the field the join needs and `main_pid` is the one that explains a live row.
 5. Cause enrichment (best effort, may be denied without root):
    `journalctl -b -n 40 --no-pager -u <unit>`, else
    `systemctl status -n 40 <unit>`. `-b`: a tail that mixes two boots is not a
@@ -337,12 +424,65 @@ Sources, in order:
   rule 8);
 - every `failed` unit is always reported with its cause, enabled or not.
 
-Data: full service list (name, load, active, sub, unit-file state), the
-`should_run_violations[]` array with cause fields, `failed[]` with cause,
-journal tail when readable (else cause fields only + note).
+Data: full service list (name, load, active, sub, unit-file state, `main_pid`,
+`control_group`), the `should_run_violations[]` array with cause fields,
+`failed[]` with cause, `triggers[]` (below), journal tail when readable (else
+cause fields only + note).
 
-Non-root: `list-units` / `show` work unprivileged; journal access usually
-denied → `partial` with `error: "journal unreadable without root"`.
+**The inventory half (v0.8).** The rule above consumed facts the collector was
+already reading and then discarding; the local phase needs them published:
+
+- `services[].main_pid` and `services[].control_group` — see source 4. This is
+  the edge, and the only reason a container's `cgroup` has something to match.
+- `triggers[]` publishes the activation units the rule already reads: one entry
+  per `.timer`, `.socket` and `.path`, whatever its state, with `name`, `kind`,
+  `active_state`, `sub_state`, `unit_file_state`, `control_group` and — for a
+  `.socket` — `listens[]` decoded from its `Listen` property. This is not
+  cosmetic: on the reference host `ssh.service` is `disabled` and `active` on
+  the same line, the port is held by PID 1, and `ssh.socket` is the unit that
+  owns both. An inventory that cannot show that line carries a false
+  `disabled`, and the report quoting it is wrong in a way nobody notices.
+- **`ExecStart` is deliberately not published.** It is a declaration, and a
+  `Type=forking` unit's declaration is not the process that runs; `main_pid`
+  plus the process table (§6.17) gives the running truth for the price of a
+  read that collector already does. Publishing both would publish a
+  disagreement and leave the local phase to arbitrate it (§3.1).
+- **Scopes are not published either.** `docker-<id>.scope` appears in
+  `list-units --type=scope`, and the container (§6.18) already carries the same
+  cgroup path. Publishing two hundred scopes to restate it is noise, and the
+  scope name is reconstructible from the container id when anyone wants it.
+- A timer's next elapse is a clock, and a clock is not a fact about the host's
+  state: `triggers[]` carries `SubState`, never a timestamp.
+
+```jsonc
+{
+  "services": [                                  // sorted by name
+    { "name": "docker.service", "load_state": "loaded",
+      "active_state": "active", "sub_state": "running",
+      "unit_file_state": "enabled",
+      "main_pid": 1184,
+      "control_group": "/system.slice/docker.service" }
+  ],
+  "triggers": [                                  // sorted by (kind, name)
+    { "name": "ssh.socket", "kind": "socket",    // socket | timer | path
+      "active_state": "active", "sub_state": "listening",
+      "unit_file_state": "enabled",
+      "control_group": "/system.slice/ssh.socket",
+      "listens": [ { "address": "[::]:22", "proto": "stream" } ] }
+  ]
+}
+```
+
+- `listens[]` is the decoded `Listen` property, not a re-read of `/proc/net`:
+  systemd states what it will accept (`[::]:22 (Stream)`) and the decode keeps
+  `address` verbatim plus `proto` (`stream|dgram|seqpacket`), so an
+  unrecognised spelling degrades to a null `proto` and never to a dropped
+  entry. The same port also appears in `network` (§6.9) with `pid: 1`; that
+  disagreement is the point, and §6.9 says why.
+
+Non-root: `list-units` / `show` work unprivileged, and so does the `Listen`
+property; journal access is usually denied → `partial` with
+`error: "journal unreadable without root"`.
 
 ### 6.2 OpenRC (`openrc`) — Alpine
 
@@ -467,8 +607,24 @@ Non-root: complete.
   from `keywords.yaml`.
 - Output per entry: proto, local addr/port, state, pid/comm/exe when known,
   service guess, source (`proc|ss`).
+- **`cgroup` of the owning process (v0.8)**: one more read of the
+  `/proc/<pid>` the inode scan already opened, and the field that decides what
+  a listener *is*. Without it, the reference host's inventory says nine
+  listeners where there are six containers: `docker-proxy` holds one socket per
+  published port, in the container's own `docker-<id>.scope`. The Docker API's
+  `Ports` map (§6.18) answers the same question from the daemon's side;
+  publishing both is deliberate — the kernel and the daemon disagree exactly
+  when somebody has been editing iptables by hand, and that disagreement is a
+  finding, not a duplicate.
+- A socket activated by systemd belongs to a `.socket` unit, not to the process
+  holding the fd: on the reference host port 22 is open, owned by PID 1, while
+  `ssh.service` is `disabled`. Phase 2 resolves that through
+  `systemd.triggers[].listens` (§6.1), which is the reason that array exists.
 
-Non-root: `partial` — ports complete, foreign process mapping missing.
+Non-root: `partial` — ports complete, foreign process mapping missing. The
+`cgroup` inherits that limit: unprivileged, only our own sockets can be placed,
+and the note says so rather than publishing a listener with no owner and no
+reason.
 
 The addresses behind these sockets are §6.16's (`ip`); joining the two is
 Phase 2's job on two `results` entries, not a second read of `/proc/net/*`
@@ -557,31 +713,51 @@ security lie, and ours have no mileage next to syft's.
   few MB is acceptable and far below the §4 ceiling.
 - Reads only: §1.2 is untouched.
 
-**Containers**: Docker HTTP API directly over the unix socket —
+**Containers**: this collector still dials the Docker API, because it needs the
+one field no other collector can read — `GraphDriver.Data.MergedDir`, the only
+place a container's package databases live. But as of v0.8 it publishes **no
+container inventory**: the container is a fact of `containers` (§6.18), which
+publishes it with the fields the daemon was sending in the same response and
+this collector was discarding, and two
+lists of containers with different membership (this one Docker-only, that one
+every runtime) is the two-truths bug the project exists to avoid. What stays
+here is `packages[].container`, the id that attributes a package record to a
+container; what leaves is `containers[]` (§6.18, envelope consequence).
+
 `/var/run/docker.sock` (fallback `/run/docker.sock`), plain HTTP client with a
 unix `DialContext`, **no docker CLI, no jq**:
 
-1. `GET /containers/json?all=true` → container list (id, name, image, state);
+1. `GET /containers/json?all=true` → the id list, and nothing else: this
+   collector needs to know *which* merged roots to open, not what the container
+   is called;
 2. `GET /containers/{id}/json` → `GraphDriver.Data.MergedDir`;
-3. `MergedDir` readable (root or docker group) → read the container's own
-   `/etc/os-release` (then `/usr/lib/os-release`, §6.3's order) →
-   `containers[].distro = {id, version_id}`, the fact a consumer needs to
-   namespace this container's SBOM against *its* distribution instead of the
-   host's. The symlink chain is re-anchored **inside the merged root** — fsx
-   re-anchors an absolute target at the audited root, which would answer with
-   the host's identity — and a target that leaves the root is refused. No
-   readable os-release → `distro: null` (distroless, scratch): an answer, never
-   the host's distro;
-4. same condition → read the package DBs *by known path* under it, same
-   parsers, same normalized records, attributed to the container;
-5. no `MergedDir` (btrfs/zfs/containerd-only) → container metadata only,
-   `distro: null`, packages `skipped: "no readable merged dir"`.
+3. `MergedDir` readable (root or docker group) → read the package DBs *by known
+   path* under it, same parsers, same normalized records, attributed to the
+   container through `packages[].container`;
+4. no `MergedDir` (btrfs/zfs/containerd-only) → no packages for that container,
+   `skipped: "no readable merged dir"`, and the container itself is still
+   published by §6.18 with `interior.outcome` naming the same cause.
 
 This needs no directory walk at all: we open a handful of known paths inside
 the merged root instead of indexing it. That is precisely why the syft approach
 was overkill.
 
-Podman/other runtimes: future (socket path pluggable in `keywords.yaml`).
+**The container's os-release is no longer read here** (v0.8): it was published
+as `containers[].distro`, and that record is now §6.18's, which reads the same
+file through `interior` — merged dir when there is one, `/proc/<pid>/root`
+otherwise, which also covers the btrfs/zfs case this collector cannot open. One
+reader, two sources, no third path that drifts.
+
+Podman and the other runtimes are §6.18's business now: the socket list moves
+to `keywords.containers.sockets` and this collector reads that same block — a
+path list duplicated in two blocks would be two truths about one host. This
+collector keeps dialing the Docker socket only because the merged directory is a
+Docker API field.
+
+**Status note.** The container package scan can be `partial` or `skipped` — a
+denied socket, a container without a DB — and that says nothing about whether
+containers exist. `containers[]` no longer lives here precisely so that this
+status is about packages and only about packages (§6.18 says the rest).
 
 **Explicitly out of scope v1**: language ecosystems (`node_modules`,
 virtualenvs, gems, `.jar`), file-level SBOM (a digest for every file), and
@@ -1293,6 +1469,476 @@ DATA-CHANGELOG row for the version this first ships in; (2) the netlink tier
 plus its non-Linux stub and the `socket()` gate of §11; (3) the exec tiers.
 §11 lists the fixtures.
 
+### 6.17 Processes (`processes`)
+
+**Goal** (per user): list what runs on the host, grouped by what supervises it,
+cascades included. Every other collector publishes one half of that answer —
+`systemd` says a unit exists and is enabled, `containers` says a container
+exists, `supervisors` says a program is declared — and none of them published
+*which process belongs to what*. This collector publishes that edge, plus the
+identity a service inventory needs anyway: who, as whom, and since which tick.
+
+**Why `/proc` and not `ps`.** `ps` is an exec, its output format is
+version-dependent, and the audited host may not have it (§1.1). Five reads per
+process — `stat`, `status`, `cgroup`, `comm`, `cmdline` — give more than
+`ps aux` does, with no binary and no parsing dialect.
+
+**The facts, and the three that took thought.**
+
+- `cgroup` is the join key (§3.1), read from `/proc/<pid>/cgroup`, which is
+  world-readable: **the graph is buildable without root**, unlike the socket
+  attribution of §6.9. A v1 host publishes `cgroup_v1` (the `name=systemd`
+  line) because a legacy server is this tool's audience; a unified host
+  publishes `cgroup` and leaves `cgroup_v1` null. `cgroup_version` says which
+  kind of host it is, once, for the whole audit.
+- `ns_pids` is the second. `/proc/<pid>/status` reports `NSpid: 4812 1` — the
+  host PID then the PID inside each nested namespace, innermost last — and that
+  is the only way to say "this process is a container's init" without joining a
+  namespace. Without it, a container's interior (§6.18) needs either `nsenter`
+  (exec, root) or a guess from the lowest PID in a cgroup, and the guess is
+  wrong after every `docker restart`, because the old PID can still be a zombie
+  in the same cgroup.
+- `cmdline` publishes **argv0 only** by default. A command line is the one
+  place a password arrives on a legacy server (`-p hunter2`, `--token=…`,
+  `--mysql-password=…`), the audit is archived and transmitted (§3), and no
+  allowlist can be written for arbitrary argv — a denylist would be defeated by
+  the first vendor inventing a flag, which is exactly the argument §6.15 makes
+  about VPN directives. The service inventory needs the edge, not the flags:
+  `argv0` names the program, `cgroup` places it, `comm` matches it, `exe`
+  resolves it. Full argv is available under `--collect-argv`, off by default —
+  the same bargain as `--collect-raw-pkgdb`: the operator who needs to re-parse
+  takes the risk knowingly, and the default audit carries none of it.
+
+**Data**:
+
+```jsonc
+{
+  "cgroup_version": 2,                 // 1 | 2 | 0 (no cgroup filesystem)
+  "clock_ticks": 100,                  // USER_HZ, so start_ticks can be seconds
+  "boot_time_unix": 1762000000,        // /proc/stat btime; constant for the boot
+  "kernel_threads": 48,                // rows with no exe and no argv
+  "truncated": false,
+  "processes": [                       // sorted by pid
+    { "pid": 1, "ppid": 0, "pgid": 1, "sid": 1,
+      "comm": "systemd", "exe": "/usr/lib/systemd/systemd",
+      "state": "S",                    // the kernel's letter, verbatim
+      "uid": 0, "euid": 0,
+      "cgroup": "/init.scope",         // unified path; null on a v1 host
+      "cgroup_v1": null,               // name=systemd line on a v1 host
+      "ns_pids": [1],                  // host pid, then inner pids
+      "start_ticks": 1,                // /proc/<pid>/stat field 22
+      "cmdline": ["/sbin/init"] }      // argv0 only, unless --collect-argv
+  ]
+}
+```
+
+- `state` is the letter from `stat` field 3 and is not translated: `D` is
+  uninterruptible sleep and `Z` is a zombie, and calling both "running" hides
+  an NFS hang.
+- A kernel thread has no `exe` (the link does not resolve), no argv, and a
+  `comm` in brackets. It is published like any other row with `exe: null` and
+  `cmdline: []`, and counted in `kernel_threads`, because a consumer that
+  counts rows as services must be able to subtract them without guessing from
+  the name.
+- **`boot_time_unix` is a timestamp in `data`**, against the letter of §1.6 and
+  with its reason: it is constant for the life of a boot, `audit.boot_id` says
+  which boot, and `start_ticks` without it is an unintelligible number. Age is
+  `now − (boot_time_unix + start_ticks/clock_ticks)`, computed by the consumer
+  and never published as a duration (§6.15's rule about handshake age).
+- `clock_ticks` exists so nobody hardcodes `100`: `USER_HZ` is 100 on every
+  Linux the probe supports, and a field that says so costs four bytes and one
+  wrong assumption less.
+
+**Budgets**: 8192 processes, 512 bytes read from each `cmdline`, each
+`/proc/<pid>/status` capped at 64 KiB. Over budget →
+`partial`/`budget_exceeded`, the subset sorted by pid (so two runs truncate
+identically, §1.6) and the note naming *our* cap (AGENTS rule 8). `truncated`
+describes the process list; under `--collect-argv` a row whose argv was cut
+carries `argv_truncated: true` rather than a silently shortened vector — a
+half-published command line reads like the whole one.
+
+**Non-root**: the graph is complete — `stat`, `status`, `cgroup`, `comm` and
+`cmdline` are world-readable — and `exe` is not: reading
+`/proc/<foreign-uid>/exe` needs `CAP_SYS_PTRACE`. So the result is
+`partial`/`incomplete_data` with a note carrying how many `exe` values are
+missing **and stating that the join is intact**; without that second half the
+local phase reads `partial` as "no tree" and rebuilds the name-matching
+heuristic this collector exists to abolish. `hidepid=` on `/proc` degrades
+everything at once: `skipped`/`permission_denied`, named as such.
+
+**Offline (`--root`)**: `RuntimeOnly: true` → `skipped`/`offline_mode`. An image
+has no processes, and a container's interior is §6.18's business.
+
+**Meta**: `Priority` 20 (after `init` and the cheap identity collectors, before
+the ones that only declare), `RuntimeOnly: true`, `Privileged: false`, not
+prerequisite, not exclusive.
+
+**Costs**: no new error code, no dependency, no exec. The one engine change is
+a `ctx.CollectArgv` boolean beside `ctx.RawPkgDB` — a shared-contract addition
+that lands on its own `engine/<topic>` branch in its own commit (AGENTS.md),
+not inside the collector's. Otherwise ~40 lines of Go and the fixtures of §11.
+The table is a few hundred KB on a busy host.
+
+### 6.18 Containers (`containers`)
+
+**Goal** (per user): which containers run, under which runtime, with what
+lifecycle promise, and what is declared *inside* them. This is the middle of
+the cascade: `systemd` starts `docker.service`, docker starts the client's
+containers, and the ones that ship an init run services of their own inside.
+Without this node the graph has a hole exactly where the client's workload
+lives.
+
+**Why it is no longer a field of `packages`.** `packages` enumerates containers
+because it must — a container's package DB lives in its merged directory — and
+it published that enumeration as a side effect. That was wrong in four ways,
+and only the first is cosmetic: the status of a container inventory was the
+status of a package scan (`partial` because one container had no dpkg, `skipped`
+because the socket was denied — neither is a fact about containers); the
+inventory was Docker-only, so a `containerd` or rootless `podman` host published
+an empty list with `ok`, which is silent absence, the failure §1.3 exists to
+forbid; the shape carried `id`, `name`, `image` and `state` — four fields out of
+the response it had already parsed — and dropped everything that answers "under
+what, and will it come back"; and two collectors
+would have published two container lists with different membership the moment a
+second runtime was added. **One owner per fact.**
+
+**Silent absence is the bug this section is built around.** If a runtime is
+present and we could not ask it, the answer is `partial` with the reason, never
+`containers: []` with `ok`. "No containers on this host" and "I could not see
+the containers on this host" are different reports, and the second one is how a
+host gets breached by an audit that looked clean. Detecting presence is
+deliberately independent of the answer: a binary under the configured paths, a
+`docker-proxy`/`containerd-shim`/`conmon` process, or a `docker`/`containerd`
+cgroup scope proves that a runtime exists — and therefore that an empty list is
+a gap, not an answer.
+
+**Runtimes, and the honest limit of each.**
+
+| Runtime | Source | What we get | Cost |
+|---|---|---|---|
+| docker | `GET /containers/json?all=true` + `GET /containers/{id}/json`, + `GET /version` | everything below | the HTTP client of §6.10, already written |
+| podman (rootful, rootless) | the same API surface (`/v1.40/libpod` compatible) on the system or the per-user socket | the same fields, minus whatever that socket refuses | the same client; socket paths in `keywords.containers.sockets` |
+| containerd / CRI / k3s / cri-o | **no protocol in v1** | the cgroup subtree, its processes, and the shim that owns them | zero: §6.17 already read it |
+| LXC / `systemd-nspawn` | `/var/lib/lxc/*/config`, `/etc/systemd/nspawn/*.nspawn` | declared, never observed | a §12 candidate, not v1 |
+
+containerd is the one place where the *right* answer needs a decision this
+version refuses to make quietly: its API is gRPC, `net/http` speaks h2c only
+with `golang.org/x/net/http2`, `ctr` and `crictl` are execs whose output is
+version-dependent and whose binary is not installed by construction. So the
+facts we can publish without lying are the ones the kernel carries: a
+`containerd-shim-runc-v2` process, its children, and a `/kubepods/...` cgroup
+path. That row is published with `source: "cgroup"`, `name: null`,
+`image: null`, and a note saying the interior of a CRI container is invisible to
+this version. A name guessed from a cgroup path is the wrong positive that sends
+someone to a server at 3 a.m. (AGENTS rule 7).
+
+**Data**:
+
+```jsonc
+{
+  "containers": [                       // sorted by (runtime, id)
+    { "id": "7f4174e3f2fb…",            // the daemon's id; a cgroup's basename when cgroup-only
+      "name": "forgejo",                // null when the source cannot name it
+      "runtime": "docker",              // docker | podman | containerd | crio |
+                                        // lxc | systemd-nspawn | unknown
+      "source": "docker_api",           // docker_api | podman_api | cgroup | config
+      "image": "codeberg.org/forgejo/forgejo:16",   // null for cgroup-only
+      "distro": { "id": "alpine", "version_id": "3.23.6" },  // the container's own
+                                        // os-release, read inside its root; null when
+                                        // the image carries none (distroless) — never
+                                        // the host's identity (§6.10 used to read it)
+      "created_at": "2026-11-10T12:02:22Z",         // creation, not uptime
+      "state": "running",               // created | running | paused | restarting |
+                                        // exited | dead | unknown
+      "health": "healthy",              // healthy | unhealthy | starting | none | unknown
+      "exit_code": null,                // null while running, not 0
+      "oom_killed": false,
+      "restart_count": 0,
+      "restart_policy": "unless-stopped",  // the runtime's own name, null if unaskable
+      "restart_max_retries": 0,
+      "pid": 2779351,                   // the container's init, host side; null if stopped
+      "cgroup": "/system.slice/docker-7f4174e3f2fb….scope",
+      "ports": [                        // the daemon's published map, sorted
+        { "host_ip": "0.0.0.0", "host_port": 3000,
+          "container_port": 3000, "proto": "tcp" }
+      ],
+      "labels": {                       // allowlist: keywords.containers.publish_labels
+        "com.docker.compose.project": "forgejo",
+        "com.docker.compose.service": "server"
+      },
+      "interior": {                     // below
+        "source": "proc_root",          // proc_root | merged_dir | none
+        "outcome": "read",              // read | absent | denied | unparsable
+        "init_system": "openrc",
+        "pid1_exe": "/sbin/init",
+        "declared": [ { "name": "sshd", "kind": "openrc", "expected": true } ],
+        "truncated": false
+      }
+    }
+  ],
+  "runtimes": [                         // sorted by runtime; presence, not inventory
+    { "runtime": "docker", "detected": true, "answered": true,
+      "socket": "var/run/docker.sock", "version": "28.4.0", "containers_seen": 6 }
+  ],
+  "sources": [                          // sorted by (source, path) — §6.13's discipline
+    { "source": "socket", "path": "run/containerd/containerd.sock",
+      "outcome": "not_attempted",
+      "detail": "gRPC API, no client in this version (§12)" }
+  ]
+}
+```
+
+- **`restart_policy` is the container's `UnitFileState`.** Without it, "should
+  run and does not" is uncomputable for the only part of the host that holds
+  the client's actual workload. `no` means someone started it by hand and it
+  will not come back after a reboot; `always`, `unless-stopped` and
+  `on-failure` are three different promises, and collapsing them into a boolean
+  loses the one that matters (`unless-stopped` survives a daemon restart, `no`
+  does not).
+- **`labels` is an allowlist, not a dump.** `com.docker.compose.*` (project,
+  service, working_dir, version) and `org.opencontainers.image.*` (source,
+  revision, version). Container labels routinely carry secrets —
+  `traefik.http.middlewares.*.basicauth.users` is a bcrypt hash per user,
+  `com.docker.compose.project.config_files` carries paths, label-schema blobs
+  carry build metadata — and an archived audit is not the place. Adding a key
+  to `keywords.containers.publish_labels` is a reviewed change like any other
+  tunable (§2).
+- **`pid` is the container's init as the host sees it**, and what
+  `/proc/<pid>/root` resolves to; the whole interior below depends on it. `null`
+  for a stopped container is a fact, not a gap.
+- **`created_at` is published, `started_at` is not.** Creation is an image fact
+  and stable; uptime is a clock. Age comes from `processes[].start_ticks` when
+  it is wanted (§6.17), which is also the field that makes a PID's identity
+  survive reuse.
+- **`distro` is the container's own, never the host's.** Read inside the
+  container's root — merged dir when the graph driver has one,
+  `/proc/<pid>/root` otherwise — because a consumer building an SBOM must
+  namespace the packages against the distribution that *shipped* them. A
+  distroless image answers `null`, which is an answer; substituting the host's
+  os-release is the mistake §6.3 re-anchoring exists to prevent, and it is
+  invisible in the final document.
+- `exit_code` is `null` while running, never `0`: a running container has not
+  exited, and a `0` there reads as a clean run in every consumer's grouping.
+
+**The interior — reading a container's root without entering it.** `/proc/<pid>/root`
+is the container's mount-namespace root, readable by this process (root, or
+`CAP_SYS_PTRACE` for a foreign uid), and structurally identical to the directory
+`--root` accepts. Three things come out of it, all config-level, no exec, no
+write:
+
+- the container's `init_system`, by the same detection `init` (§5) applies to
+  PID 1: `proc/1/comm` inside that root is the container's init, and
+  `/etc/runlevels`, `/run/openrc`, `/etc/systemd/system`, `/etc/service`,
+  `/etc/s6-overlay` say which one;
+- `declared[]`: what that init says should run — OpenRC runlevel symlinks,
+  enabled systemd unit files, s6/runit service directories, supervisord
+  `[program:*]`. Bounded at 256 names per container, sorted by `(kind, name)`;
+- `outcome`, in §6.13's vocabulary, so that "this container is distroless and
+  declares nothing" stays distinguishable from "I could not look".
+
+The same detection runs on the host for `openrc` (§6.2), `systemd` (§6.1) and
+`supervisors` (§6.19), so it lives once, in `internal/svc/` — the `internal/pkgdb`
+precedent, and the same reason: a second implementation of "what does this root
+declare" drifts from the first, and the drifting one is the one nobody reviews.
+The cost is that the refactor lands *before* the third caller, in its own
+commit, with `openrc`'s and `systemd`'s fixtures proving the extraction changed
+nothing.
+
+**What the interior cannot say, and v1 does not pretend to.** A container's
+runtime state — unit X active, `rc-status` output, service Y stopped — lives in
+that container's `/run` and behind its init's socket. Reading
+`/proc/<pid>/root/run/openrc/*` or `/run/systemd/*` gives files, not a
+manager's verdict, and `systemctl --root=` reads unit files only. So `declared[]`
+is a declaration and `init_system` is a fact, while **"is it running" is not
+published here**. Two ways to get it, both refused in v1 and both written down
+in §12: `--root /proc/<pid>/root` plus a live-mode flag (the engine currently
+forces `RuntimeOnly` collectors to `skipped` in `--root`, and
+`/proc/<pid>/root/proc` *is* a live procfs — promising, and an engine decision,
+not a collector's), or `docker exec` (an exec with a write-shaped plumbing
+problem: the binary has to get in, and §1.2 does not bend for convenience).
+
+**Status**: `ok` when every detected runtime answered and every container got an
+id; `partial`/`permission_denied` when a socket exists and refuses (the classic
+non-root case: `/var/run/docker.sock` is 0660 `root:docker`);
+`partial`/`incomplete_data` when a merged dir or a proc root refused, with the
+container named; `partial`/`incomplete_data` **and the runtime named** when a
+runtime is detected and did not answer — the silent-absence rule; `ok` with
+`containers: []` only when no runtime is detected at all, and then `sources[]`
+names every path that was consulted and came back absent.
+
+**Non-root**: root or the runtime's group for the sockets. A rootless podman
+socket is per-user and unreadable from another account: `denied`, with the path
+and the uid named. The cgroup-only tier works unprivileged for reading, which is
+why a `containerd` host degrades to *anonymous containers* rather than to
+nothing.
+
+**Offline (`--root`)**: `RuntimeOnly: false`, and this is the odd case worth
+writing down — a mounted image has no socket, so `containers: []`, `runtimes: []`
+and `ok`, with a note that an image carries no *running* container. The interior
+of an image is audited by pointing the probe at that root directly, which is the
+config-level audit §4 describes; the container inventory is a live-host fact by
+nature.
+
+**Meta**: `Priority` 60, `RuntimeOnly: false`, `Privileged: true`, not
+prerequisite, not exclusive.
+
+**Envelope consequence.** `packages.containers[]` is removed (§6.10) and
+`packages[].container` keeps the id, so no package record loses its container
+and the audit as a whole loses nothing: one fact changes owner, gains a dozen
+fields and stops being reported under a status that was never about it. The
+container's `distro` moves with it and gains a second source (§6.10 no longer
+reads os-release), so a btrfs/zfs host keeps a distro it used to lose.
+`schema_version` stays `1.0.0` — the envelope's structure is unchanged and this
+`data` payload is outside the schema by design. `probe.version` moves with it
+(pre-1.0, so a removal rides the minor) and the six `DATA-CHANGELOG.md` rows each
+name the version their change first ships in; two of them are this section's —
+this collector new, `packages` `containers[]` removed. The other four: §6.17 and
+§6.19 new, §6.1's inventory half, §6.9's `cgroup`. A consumer that needs both
+during a transition gates on `probe.version`, which is the only thing that keeps
+that promise true.
+
+**Costs**: no dependency, no exec, one `keywords.containers` block (sockets,
+`publish_labels`, budgets: 1000 containers, 64 labels, 64 ports, 256 declared
+names, 8 MiB per API response, 10 s per request). The shared detection package
+of `internal/svc/` is the real cost, and it is paid before the third caller
+rather than after.
+
+### 6.19 Supervisors (`supervisors`)
+
+**Goal** (per user): the supervision layers that are not the init system —
+`supervisord`, `s6` (including s6-overlay), `runit`, `dinit`, `tmux`, `screen`
+and `@reboot` cron — with what each one *declares*. This collector publishes the
+declaration and the presence markers; the process table (§6.17) publishes the
+observation; §3.1 forbids the join here, and the split is the whole value of the
+section.
+
+**Why the split matters.** A supervisor has two truths: the names it says it
+will run, and the processes it actually runs. Publishing the first here and the
+second there is what makes "declared and absent" computable — which is the only
+interesting finding of this collector. A collector that reported `state: up`
+from a pidfile would report it about a supervisor whose every program is
+crash-looping, and it would be right about the pidfile.
+
+**The ladders**, in `keywords.supervisors`:
+
+| Kind | Declaration | Presence markers | Should-run evidence |
+|---|---|---|---|
+| supervisord | `/etc/supervisor/supervisord.conf` + `conf.d/*.ini`, `/etc/supervisord.conf` + `/etc/supervisord.d/*.ini` (RHEL packaging), `[include]` one level (cap 8), `[program:x]` → `command`, `autostart`, `autorestart`, `user`, `numprocs` | `/run/supervisord.pid`, `/var/run/supervisord.sock`, `supervisor.sock` | `autostart=true` |
+| s6 / s6-overlay | `/etc/service/*/` and `/etc/s6-overlay/s6-rc.d/*/` (a dir with a `run` script) | `/run/s6/`, `/run/service/` | no `down` file |
+| runit | `/etc/service/*/run`, `/etc/sv/*/run` | `/run/runit/`, `/etc/runit/runsvdir` | no `down` file |
+| dinit | `/etc/dinit.d/*` | `/run/dinit` | service enabled in `boot` |
+| tmux | — (a tmux server declares nothing on disk) | `/tmp/tmux-<uid>/<socket>` | n/a |
+| screen | — | `/run/screen/S-<user>/<pid>.<tty>`, `/var/run/screen/…` | n/a |
+| cron `@reboot` | `@reboot` lines in `/etc/crontab`, `/etc/cron.d/*`, `/var/spool/cron/*` (root) | `/run/crond.pid` | `@reboot` present |
+
+**Data**:
+
+```jsonc
+{
+  "supervisors": [                      // sorted by (kind, instance)
+    { "kind": "supervisord",
+      "instance": "default",
+      "config_paths": ["etc/supervisor/supervisord.conf",
+                       "etc/supervisor/conf.d/app.conf"],
+      "outcome": "read",                // read | absent | denied | unparsable
+      "declared": [                     // sorted by name
+        { "name": "app", "command_exe": "/usr/local/bin/app",
+          "expected": true, "evidence": "autostart=true",
+          "user": "www-data", "processes": 2 }
+      ],
+      "markers": [                      // sorted by (kind, path)
+        { "kind": "pidfile", "path": "run/supervisord.pid", "detail": null },
+        { "kind": "socket",  "path": "var/run/supervisord.sock", "detail": null }
+      ],
+      "observed": "up",                 // up | down | unknown
+      "sessions": null },               // screen only: an integer; null elsewhere
+    { "kind": "screen", "instance": "alice",
+      "config_paths": [], "outcome": "read", "declared": [],
+      "markers": [ { "kind": "session",
+                     "path": "run/screen/S-alice/1234.pts-0.host",
+                     "detail": "pts-0" } ],
+      "observed": "up", "sessions": 1 },
+    { "kind": "tmux", "instance": "default",
+      "config_paths": [], "outcome": "read", "declared": [],
+      "markers": [ { "kind": "socket", "path": "tmp/tmux-1000/default",
+                     "detail": null } ],
+      "observed": "up", "sessions": null }
+  ],
+  "sources": [                          // sorted by (source, path); §6.13's discipline
+    { "source": "config", "path": "etc/supervisor", "outcome": "absent",
+      "detail": null },                 // consulted, absent: not the same as unread
+    { "source": "runtime", "path": "run/screen", "outcome": "denied",
+      "detail": "mode 0700, the owner's uid only" }
+  ]
+}
+```
+
+- **`observed: up` means a marker of that supervisor exists, and nothing more.**
+  The word is deliberately weaker than "running": a pidfile outlives its daemon
+  on every distribution whose `/run` is not cleaned, and `up` is read next to
+  `markers[]` so nobody can quote it as a verdict.
+- **`sessions` is `null` for tmux, never `0`, and never a count of children.**
+  Counting the process tree under a tmux server counts panes, not sessions, and
+  a detached session with no pane alive is exactly the thing an operator wants
+  found. `tmux ls` is an exec against a socket owned by another uid — a §12
+  candidate and a root decision, not a field. Screen is the opposite case:
+  `/run/screen/S-<user>/<pid>.<tty>` names one session per file, so `sessions`
+  is a count of files we read, with the tty in `detail`.
+- **`command_exe` is argv0 from `command=`, never the full command line.** It
+  exists so that Phase 2 can join declaration to process without a naming
+  heuristic, and it stops there for the reason §6.17 keeps `cmdline` to argv0:
+  the rest of that line is where the database password is.
+- **`expected` is the supervisor's own "would you start this by itself"**,
+  published with the token that says so in `evidence` — `autostart=true` for
+  supervisord, the absence of a `down` file for runit and s6, the `boot`
+  runlevel for dinit. Flattening them to a boolean without the evidence would
+  hide that s6's `down` and supervisord's `autostart=false` mean different
+  things to different managers.
+- **`instance` names the manager, not the manager's kind**: the config file's
+  basename for supervisord (`default` for `/etc/supervisor/supervisord.conf`),
+  the socket name for tmux, and the owning user for screen — a screen session
+  belongs to a uid, and that uid is the only identity its files carry. Two tmux
+  servers (`default` and a `-L work` one) are two rows, which is the whole point
+  of the field.
+- `markers[]` is evidence, not a verdict, and it is sorted so that two runs
+  agree; a marker whose directory was denied is not a marker that is absent
+  (AGENTS rule 8).
+- `sources[]` is §6.13's discipline applied here: every path consulted appears,
+  including the ones that came back absent or refused, so "no supervisor on
+  this host" is distinguishable from "I did not look at this host's `/etc`".
+
+**Status**: `ok` when every configured path answered and every declaration
+parsed; `partial`/`incomplete_data` when a config was `denied` or
+`unparsable` (a `command` built from `${ENV}` at runtime is a real case, and it
+is reported as unparsable rather than expanded); `ok` with `supervisors: []`
+when nothing was found **and** every path was consulted — the same line §6.15
+draws. `skipped` is never the code for "nothing found".
+
+**Non-root**: `/run/screen` and `/tmp/tmux-*` are per-user, `/var/spool/cron`
+needs root. `partial` with the paths named in `outcome` and in `sources[]`.
+
+**Offline (`--root`)**: declarations answer (a merged dir contains
+`/etc/supervisor`), `observed` becomes `unknown`, and the status stays `ok` —
+the construction of §6.15, for the same reason: a config-level answer is this
+collector's, and turning it into `skipped` would throw away the only facts an
+image can give.
+
+**Meta**: `Priority` 70 (after `containers`: a container's interior is the same
+code against a different root), `RuntimeOnly: false`, `Privileged: false`, not
+prerequisite, not exclusive.
+
+**Scope**: this collector reads the host root only. The same declarations
+inside a container are `containers[].interior.declared` (§6.18) — same code,
+different root, and the container is the only record where the two need to sit
+together.
+
+**Costs**: no dependency, no exec, one `keywords.supervisors` block, and three
+small parsers (ini with `[program:*]`, service directories, session/socket file
+names). Budgets there: 16 config files per manager, 64 KiB per file, depth 2,
+256 declared programs, 8 `[include]` — high enough that `partial` stays rare and
+therefore informative, the argument §6.15 makes for the same numbers. The shared
+`internal/svc/` extraction is paid in §6.18, not twice.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -1306,8 +1952,12 @@ plus its non-Linux stub and the `socket()` gate of §11; (3) the exec tiers.
 | machine | no | complete (root-only DMI serials `null` + note) |
 | network | no* | ports complete, foreign pid mapping missing (`partial`) |
 | ip | no | complete (routing tables beyond `main` only with an `ip` exec — see `tables_visible`) |
+| processes | no | complete except a foreign uid's `exe` (`null` + note, `partial`; the join is intact) |
+| containers (docker, podman) | root or the runtime's group | `partial`: sockets denied, the cgroup tier still names the containers |
+| containers (containerd, CRI, k3s) | no | anonymous containers — cgroup only, `name`/`image` null, named as a gap |
+| supervisors | no | `/var/spool/cron` and per-user `/run/screen`, `/tmp/tmux-*` `denied` (`partial`) |
 | packages (host) | no | complete (package DBs world-readable) |
-| packages (containers) | root or docker group | `skipped` without socket access |
+| packages (containers) | root or docker group | that container's packages only; the inventory is `containers` (§6.18) |
 | sudo | yes (0440 sudoers) | `sudo -n -l` best-effort, else `skipped` |
 | ansible | no* | `/etc` scanned, root/home trees missing (`partial`) |
 | vpn | yes (0700 configs, tailscaled state) | world-readable configs published, interfaces complete; a refused directory is `denied` and named in `sources[]` (`partial`) |
@@ -1517,7 +2167,8 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   the tracer still fails with `EROFS`, and the container is the only environment
   where `strace` does not depend on the runner's own ptrace policy. The same run
   traces `socket` and asserts that the only address families ever created are
-  `AF_UNIX` (the Docker socket, §6.10) and `AF_NETLINK` (§6.16): no
+  `AF_UNIX` (the container runtimes' sockets, §6.10 and §6.18) and `AF_NETLINK`
+  (§6.16): no
   `AF_INET`/`AF_INET6`, ever. Without this second trace the "no network" gate
   would pass on a collector that opened a netlink socket — and a gate that
   passes by measuring nothing is the `VmHWM` defect one bullet down.
@@ -1534,7 +2185,45 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
 - **systemd in CI**: privileged container with systemd, or a VM — assert
   `should_run_violations` logic on a deliberately failed unit, plus a
   crash-looping unit (`Restart=always`, `NRestarts>0`) and a timer-triggered
-  oneshot, which must **not** be reported as violations.
+  oneshot, which must **not** be reported as violations. The inventory half
+  gets its own assertions: a socket-activated unit is `disabled` **and**
+  `active` with `main_pid: null` and its `.socket` entry in `triggers[]`;
+  `control_group` is the unit's own slice path, not the service file's.
+- **Processes** (§6.17): fixture roots for a unified host (a `system.slice`
+  unit, a `docker-<id>.scope`, a `user@1000.service` subtree), a v1 host
+  (multi-line `cgroup`, `name=systemd`), a container init carrying
+  `NSpid: 4812 1`, a kernel thread, a zombie, a process whose `exe` link does
+  not resolve, and a host over the 8192 budget (sorted truncation, `partial`,
+  *our* cap in the note). Assert that `boot_time_unix` is copied from
+  `/proc/stat` and never from the wall clock, and that two runs on the same
+  fixture agree byte for byte after the harness's PID renumbering — the
+  collector must not renumber anything itself (§3.1).
+- **Containers** (§6.18): a fake docker socket serving the three endpoints
+  (the `containers_test.go` pattern of §6.10), asserting every published field
+  against the daemon's JSON — `RestartPolicy`, `Ports`, `Labels` after the
+  allowlist, `State.Pid`, `State.Health`, `State.ExitCode` — and that a
+  running container keeps `exit_code: null`. Then the four degraded cases: a
+  socket that refuses (`partial`/`permission_denied`, socket named); a host
+  with `containerd.sock` present and no docker (**must not** be `ok` with an
+  empty list — this is the test that would have caught the silent absence);
+  a merged dir whose `proc_root` is denied (`interior.outcome: denied`); and a
+  container whose `/etc/runlevels` names three services (three `declared[]`
+  entries, `init_system: openrc`). A redaction test greps the **whole
+  marshalled envelope** for a label value outside the allowlist and for the
+  string `--password`.
+- **Supervisors** (§6.19): a supervisord ini with an `[include]`, a program
+  with `autostart=false`, one `command` built from `${ENV}` (unparsable, not
+  expanded); s6 and runit service dirs with and without the `down` file
+  (`expected` flips, `evidence` names the token); a screen socket directory
+  naming two sessions; a tmux socket with no session list (`sessions: null`,
+  never `0`); a `0600 /var/spool/cron` (`denied`). Assert that `observed` is
+  `unknown`, not `down`, when the whole directory was denied (AGENTS rule 8).
+- **The join** (§3.1): a golden fixture asserting the three edges *exist* —
+  a `processes[].cgroup` equal to a `systemd.services[].control_group`, a
+  `containers[].cgroup` equal to some process's cgroup, and a container's `pid`
+  present in `processes[]` with `ns_pids[-1] == 1`. Not a test of a tree (the
+  probe never builds one): a test that the tree can be built, which is the only
+  promise §3.1 makes.
 - **Reproducibility**: CI double-build hash comparison.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
@@ -1552,13 +2241,18 @@ From this spec's discussion:
 - TLS certificate expiry: scan PEM/DER under `/etc/ssl`, `/etc/letsencrypt`,
   web server configs with `crypto/x509`
 - time sync: chrony/ntpd/timesyncd units + drift evidence
-- cron: `/etc/cron*`, `/var/spool/cron` (root)
+- cron: `/etc/cron*`, `/var/spool/cron` (root) — the `@reboot` subset is
+  already published by `supervisors` (§6.19); what remains here is the
+  schedule itself, which is a different question and a bigger parser
 - unix sockets (`/proc/net/unix`)
 - pending package updates (needs exec `apt`/`dnf` — availability unknown,
   exec-optional by design)
-- processes snapshot (from `TODO.md`: gopsutil or plain `/proc` read)
+- ~~processes snapshot~~ **promoted to §6.17** (`/proc` reads, no gopsutil:
+  a dependency for four fields is not a trade worth making)
 - out-of-distro root services (from `TODO.md`): units/binaries outside `/usr`,
-  `/opt` services
+  `/opt` services — half-answered now by §6.1's `main_pid` + §6.17's `exe`
+  (`/opt/…` under a unit is visible); what stays open is "a root-owned binary
+  nothing supervises", which needs the process table *and* a judgment
 - osquery integration, sift-based search, external recon (TLS, favicon —
   `TODO.md` §Outside): backlog, not probe material
 - machine platform corroboration: cloud-init's own record
@@ -1590,6 +2284,47 @@ From this spec's discussion:
   --json` (the only way to name a tailnet and its peers; needs the daemon
   socket, root or operator mode). Each is a documented resumption, never a gap
   to fill with a guess
+
+### The service graph: what is deliberately still missing
+
+Each of these closes a hole §6.17–§6.19 leaves open, and each is a decision
+rather than a parser — which is why it is written here and not implemented in
+passing:
+
+- **runtime state inside a container.** `containers[].interior.declared[]`
+  (§6.18) says what a container's init would start; whether it *is* running is
+  a manager's verdict, not a file. The promising path is `--root
+  /proc/<pid>/root`: that root's `/proc` is a live procfs, so `openrc`'s
+  `rc-status` fallback and every `/run` state file would answer as they do on
+  a host. It needs one engine decision — `--root` currently forces
+  `RuntimeOnly` collectors to `skipped` — and one safety check, that the path
+  is a namespace root and not an arbitrary directory. The other path,
+  `docker exec`, is refused: the binary has to get in, and that is a write.
+- **containerd / CRI introspection.** Names, images and labels live behind
+  gRPC. Doing it without an exec means `golang.org/x/net/http2` plus a
+  protobuf codec — two dependencies for one runtime family, against an
+  allowlist of two entries (`DEPENDENCIES.md`). The cheap subset worth
+  considering first is the on-disk half: `/var/lib/containerd/…` metadata is
+  a bolt database, which is a parser, not an API. Until then, §6.18's cgroup
+  tier publishes the containers and says it cannot name them.
+- **tmux sessions.** `tmux ls` is an exec against a socket owned by another
+  uid, and its output is fine but its availability is not: the operator's tmux
+  may be a different build from the target's, or absent while the server runs
+  a static binary. A read-only protocol client is out of proportion for a
+  session list. `sessions: null` stays (§6.19), and the process table still
+  says a tmux server exists, as which uid, and since when.
+- **LXC and `systemd-nspawn`.** Their containers have config directories and
+  no HTTP API, so they are a config-level ladder (`/var/lib/lxc/*/config`,
+  `/etc/systemd/nspawn/*.nspawn`, `/run/systemd/machines/*`) with `source:
+  "config"` and `state: unknown`. Cheap, and worth doing when a host shows up
+  with one — not before, because a container inventory built on a guess about
+  whose config format is current is worse than an empty one.
+- **`ctx.Facts` for containers.** `packages` and `containers` now dial the same
+  socket twice (§6.10, §6.18), for different fields. That is transport
+  duplication, not truth duplication, and it was chosen because `ctx.Facts`
+  carries `init` only and a second entry is an engine decision with a wide
+  blast radius. If a third consumer appears, the decision is due; here it is
+  recorded so the next agent does not discover it twice.
 
 ### VPN products deferred from §6.15
 
@@ -1782,6 +2517,61 @@ Phase 2 is built on (the four former open questions 5–8):
 - **Hoster/ASN identification is out of scope** (§12): it needs DNS/whois, the
   probe opens no outbound connection (§8), and the answer belongs to the local
   phase anyway.
+
+### Decided (2026-11-29)
+
+All of the following answers one question the spec did not have a section for:
+the supervised service graph, and the one fact that makes it a graph. §3.1 is
+the contract; these are the trade-offs behind it.
+
+- **The tree is the local phase's, the edges are ours.** A probe that published
+  a parent field would publish a judgment, and it would have to arbitrate
+  between systemd's cgroup, the daemon's labels and a pidfile. It publishes
+  `cgroup`, `control_group`, `pid`, `ns_pids` and declarations; §3.1 lists them
+  once so the four collectors involved cannot each invent a shape.
+- **`cgroup` beats the systemd dependency graph.** `After=`/`Requires=`/`PartOf=`
+  is a larger, older, frequently wrong statement about intent, and it does not
+  say where a process is. `ControlGroup` plus `/proc/<pid>/cgroup` says where a
+  process *is*, which is the question. The dependency graph stays unread.
+- **PIDs are published; `AGENTS.md` rule 5 is amended.** A process table without
+  identifiers cannot be joined, and a PID paired with `start_ticks` and
+  `audit.boot_id` is a stable identity rather than a per-run value. The
+  golden-test harness renumbers, in one place. The rule's *intent* — no value
+  that changes between two runs of the same input — is preserved and is now
+  stated with its exception instead of contradicted in silence.
+- **`argv0` by default, full argv behind `--collect-argv`.** A command line is
+  where a legacy server keeps its passwords, and no allowlist can be written for
+  arbitrary argv. The inventory needs the edge, not the flags; the operator who
+  needs the flags takes that risk explicitly, the way `--collect-raw-pkgdb`
+  already asks.
+- **`containers` is a collector, `packages` loses the inventory.** The
+  enumeration was published under a status that was never about containers,
+  was Docker-only (a `containerd` host read as "no containers", silently), and
+  would have diverged from a second list the moment a second runtime arrived.
+  `packages[].container` keeps the attribution, `containers[]` gains the dozen
+  fields the daemon was already sending. `schema_version` does not
+  move — the envelope's structure is unchanged and `data` is outside the schema
+  — and the break is carried by `probe.version` `0.4.0` plus
+  `DATA-CHANGELOG.md`, which is what consumers actually gate on.
+- **containerd is read through the kernel, not through gRPC.** One dependency
+  family (`golang.org/x/net/http2` + protobuf) or one exec (`ctr`, `crictl`)
+  for names and labels is not a trade this project makes; the cgroup tier
+  publishes the containers anonymously and says so. §12 records what would
+  reopen it.
+- **Declarations here, observations there.** `supervisors` publishes what a
+  manager says it will run and the markers proving it exists; §6.17 publishes
+  the processes. `observed: up` therefore means "a marker exists", never "its
+  programs work", because the second claim needs the join and the join is not
+  the probe's.
+- **The container interior is config-level in v1.** `/proc/<pid>/root` is a
+  readable root, and the same `internal/svc/` detection answers `init_system`
+  and `declared[]` for it. Running state is refused, and the two ways to get it
+  are named in §12 rather than approximated.
+- **Extraction before the third caller.** `openrc`, `systemd` and `supervisors`
+  share one implementation of "what does this root declare", in
+  `internal/svc/`, landed in its own commit with the existing fixtures proving
+  it changed nothing. A second copy of that parser is the private-fork failure
+  mode this project is structured to prevent, one directory down.
 
 ### Still open
 
