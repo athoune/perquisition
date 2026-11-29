@@ -318,6 +318,22 @@ ConditionResult=yes
 FragmentPath=/usr/lib/systemd/system/web.service
 NeedDaemonReload=no
 NRestarts=0
+
+Id=cron.service
+ActiveState=active
+SubState=running
+UnitFileState=enabled
+Type=simple
+MainPID=640
+ControlGroup=/system.slice/cron.service
+
+Id=sshd.service
+ActiveState=active
+SubState=running
+UnitFileState=enabled
+Type=notify
+MainPID=688
+ControlGroup=/system.slice/sshd.service
 `
 
 // liveTranscripts is the happy-path fixture: everything systemctl answers.
@@ -887,7 +903,7 @@ func TestParseShow(t *testing.T) {
 		"OrphanLineWithoutEquals\n" +
 		"RemainAfterExit=maybe\n"
 
-	det, unparsed, noDelimiter := parseShow(out)
+	det, _, unparsed, noDelimiter := parseShow(out)
 	if noDelimiter {
 		t.Fatal("an identity line was present, so nothing may be reported as unattributable")
 	}
@@ -1339,7 +1355,7 @@ func TestRefusedUnitPicksTheLongestMatchingName(t *testing.T) {
 // properties" while `systemctl show` exited 0. The fixtures now spell what
 // systemd spells, and this test pins the contract.
 func TestParseShowAttributesByIdentityLine(t *testing.T) {
-	det, unparsed, noDelimiter := parseShow("" +
+	det, _, unparsed, noDelimiter := parseShow("" +
 		"Id=web.service\n" +
 		"ActiveState=inactive\n" +
 		"SubState=dead\n" +
@@ -1363,7 +1379,7 @@ func TestParseShowAttributesByIdentityLine(t *testing.T) {
 // The failure the real host produced must be reported, not absorbed: the
 // collector's note is what tells an operator the blind spot is ours.
 func TestParseShowWithoutAnIdentityLineIsReported(t *testing.T) {
-	det, unparsed, noDelimiter := parseShow("ActiveState=inactive\nSubState=dead\n")
+	det, _, unparsed, noDelimiter := parseShow("ActiveState=inactive\nSubState=dead\n")
 	if len(det) != 0 {
 		t.Fatalf("det = %v, want nothing attached", det)
 	}
@@ -1374,7 +1390,7 @@ func TestParseShowWithoutAnIdentityLineIsReported(t *testing.T) {
 		t.Errorf("unparsed = %d, want 0: the lines were readable, only unattributable", unparsed)
 	}
 	// An empty output is an answer too, but not this failure.
-	if _, _, noDelim := parseShow(""); noDelim {
+	if _, _, _, noDelim := parseShow(""); noDelim {
 		t.Error("an empty output has no identity line to miss")
 	}
 }
@@ -1382,7 +1398,7 @@ func TestParseShowWithoutAnIdentityLineIsReported(t *testing.T) {
 // `Name=` was the first implementation's own invention, kept as a tolerated
 // spelling so an old transcript still parses instead of silently emptying.
 func TestParseShowToleratesTheNameSpelling(t *testing.T) {
-	det, _, noDelimiter := parseShow("Name=web.service\nActiveState=inactive\n")
+	det, _, _, noDelimiter := parseShow("Name=web.service\nActiveState=inactive\n")
 	if noDelimiter {
 		t.Fatal("Name= must still count as an identity line")
 	}
@@ -1433,4 +1449,134 @@ func TestShowAsksForTheIdentityPropertyItCanAttribute(t *testing.T) {
 	if res.Status != engine.StatusOK {
 		t.Errorf("status = %s (%v), want ok with attributed properties", res.Status, res.Error)
 	}
+}
+
+// §13 finding 10, closed: the properties that make `services[]` an inventory
+// come from a batch that covers the units which *run*, not only the ones the
+// should-run rule has to judge.
+//
+// `dbus.service` is the case that produced the finding: `static`, active, and
+// therefore in no candidate set. Before this change its row published null for
+// both fields while the manager held a pid — a unit that runs, described as if
+// it did not.
+func TestInventoryCoversAStaticActiveUnit(t *testing.T) {
+	bins := []string{fakeSystemctl(t, scTranscripts{
+		units: `
+  dbus.service     loaded active   running D-Bus System Message Bus
+  oneshot.service  loaded inactive dead    Static oneshot
+`,
+		unitFiles: `
+dbus.service    static   static
+oneshot.service static   static
+`,
+		failed:     "",
+		activators: "",
+		show: `
+Id=dbus.service
+ActiveState=active
+SubState=running
+UnitFileState=static
+Type=notify
+MainPID=812
+ControlGroup=/system.slice/dbus.service
+
+Id=oneshot.service
+ActiveState=inactive
+SubState=dead
+UnitFileState=static
+Type=oneshot
+MainPID=0
+ControlGroup=/system.slice/oneshot.service
+`,
+	})}
+
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = bins
+	})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), notes = %v", res.Status, res.Error, res.Notes)
+	}
+	out := res.Data.(data)
+	byName := map[string]service{}
+	for _, s := range out.Services {
+		byName[s.Name] = s
+	}
+
+	dbus := byName["dbus.service"]
+	if dbus.MainPID == nil || *dbus.MainPID != 812 {
+		t.Errorf("dbus main_pid = %v, want 812: an active static unit holds a process", derefInt(dbus.MainPID))
+	}
+	if dbus.ControlGroup == nil || *dbus.ControlGroup != "/system.slice/dbus.service" {
+		t.Errorf("dbus control_group = %v", derefStr(dbus.ControlGroup))
+	}
+
+	// systemd prints MainPID=0 for "this unit holds no process", and §6.1
+	// publishes null for that. The cgroup path is still there: the unit owns
+	// one whether or not it is running right now.
+	oneshot := byName["oneshot.service"]
+	if oneshot.MainPID != nil {
+		t.Errorf("oneshot main_pid = %d, want null (systemd printed 0)", *oneshot.MainPID)
+	}
+	if oneshot.ControlGroup == nil || *oneshot.ControlGroup != "/system.slice/oneshot.service" {
+		t.Errorf("oneshot control_group = %v, want the unit's cgroup path", derefStr(oneshot.ControlGroup))
+	}
+	if len(out.Violations) != 0 {
+		t.Errorf("violations = %v: a static unit is never a should-run candidate", namesOf(out.Violations))
+	}
+}
+
+// The inventory fields stay out of the findings. `detail` is flattened into
+// every violation, so putting the pid there would have published
+// `main_pid: null` on every crashed unit as though the crash were the cause.
+func TestFindingsDoNotGrowTheInventoryFields(t *testing.T) {
+	bins := []string{fakeSystemctl(t, scTranscripts{
+		units:      unitsTranscript,
+		unitFiles:  unitFilesTranscript,
+		failed:     failedTranscript,
+		activators: activatorsTranscript,
+		show:       showTranscript,
+		status:     statusTranscript,
+	}), fakeJournalctl(t, journalTranscript, false, "")}
+
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = bins
+	})
+	out := res.Data.(data)
+	if len(out.Violations) == 0 {
+		t.Fatal("the fixture must produce violations, or this test asserts nothing")
+	}
+	raw, err := json.Marshal(out.Violations)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, key := range []string{"main_pid", "control_group"} {
+		if strings.Contains(string(raw), `"`+key+`"`) {
+			t.Errorf("findings carry %q: it belongs to services[] only (§6.1)", key)
+		}
+	}
+
+	// …while the inventory does carry them, for the units that run.
+	byName := map[string]service{}
+	for _, s := range out.Services {
+		byName[s.Name] = s
+	}
+	for _, name := range []string{"cron.service", "sshd.service"} {
+		if byName[name].MainPID == nil {
+			t.Errorf("%s main_pid = null: a running unit must be placed in the graph", name)
+		}
+	}
+}
+
+func derefInt(p *int) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func derefStr(p *string) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }
