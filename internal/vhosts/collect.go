@@ -76,8 +76,14 @@ func Run(env *Env, parsers []Parser) Outcome {
 			id := inst.Engine + ":" + inst.Name
 			orderDefaults(inst)
 			for i := range inst.Declarations {
-				inst.Declarations[i].Server = id
-				out.Data.VirtualHosts = append(out.Data.VirtualHosts, inst.Declarations[i])
+				d := &inst.Declarations[i]
+				d.Server = id
+				// One spelling of a path in this collector's data (§6.22):
+				// root-relative, applied here so no parser can publish a
+				// leading slash and invite a consumer to open the host's file.
+				d.Origin.Path = RelativePath(d.Origin.Path)
+				d.Origin.Realpath = RelativePath(d.Origin.Realpath)
+				out.Data.VirtualHosts = append(out.Data.VirtualHosts, *d)
 			}
 
 			server := Server{

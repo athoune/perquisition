@@ -2492,13 +2492,16 @@ the finding, and a collector that published `state: up` because the configuratio
 file exists would publish it about a server that has been crash-looping since
 Tuesday. `supervisors` (§6.19) draws the same line for the same reason.
 
-**The payoff, in two joins.** `virtual_hosts[].listen[]` ⋈ `network.ports[]`
-answers *which process serves this name*, hence *which unit or container it is*.
-`virtual_hosts[].origin.path` ⋈ `provenance.paths[]` answers *does a package own
-this file*: a vhost file no package installed is configuration drift, and that
-join is the only way to tell the default site `apt install nginx` shipped from one
-edited by hand at 3 a.m. Both joins are computable from the fields below and
-neither needs a second read of `/etc`.
+**The payoff, in one join — and one that is not available yet.**
+`virtual_hosts[].listen[]` ⋈ `network.ports[]` answers *which process serves this
+name*, hence *which unit or container it is*. The other question a reader asks —
+*did a package install this vhost file, or did somebody edit it at 3 a.m.?* — is
+the drift finding, and this audit cannot answer it: `provenance` (§6.21) indexes
+the paths of **running executables**, never a configuration file, and no
+collector publishes a path→package index. `origin.path` is root-relative, so it
+compares to `sources[].path` directly; the ownership join is a §12 candidate and
+is not advertised here. A collector that published a guessed package name would
+be the wrong positive rule 7 forbids.
 
 **The five ladders**, entry points in `keywords.vhosts`, the rest derived from
 the layout:
@@ -2576,8 +2579,8 @@ the enabled row wins (`origin.path` is the path we read through,
       "order": 2,                       // declaration index within its listen group
       "enabled": true,                  // true|false|null, see above
       "condition": null,                // "IfModule mod_ssl.c", "If" — published, not evaluated
-      "origin": { "path": "/etc/nginx/sites-enabled/app",
-                  "realpath": "/etc/nginx/sites-available/app",
+      "origin": { "path": "etc/nginx/sites-enabled/app",
+                  "realpath": "etc/nginx/sites-available/app",
                   "line": 4 } }
   ],
   "providers": [                        // traefik only; [] for every other engine
@@ -2637,6 +2640,17 @@ the enabled row wins (`origin.path` is the path we read through,
 - **`origin.line` is the line of the declaration's opening** (`server {`,
   `<VirtualHost`, `frontend`), because a human reviewing the audit has to open the
   file and the offset is the only stable pointer.
+- **Every path in this collector's `data` is root-relative**, without a leading
+  slash: `sources[].path`, `config_paths[]`, `origin.path` and
+  `origin.realpath`. They are paths *inside the audited tree*, and the one
+  spelling is §6.8's, which the rest of the audit already uses (`machine`'s
+  `sources[]`, `supervisors`' `config_paths[]` and `markers[]`, `containers`'
+  socket). A leading slash here would invite a consumer to treat the string as a
+  host path and open the operator's machine — the exact confusion `--root`
+  exists to avoid. `provenance.paths[]` is the other convention and stays the
+  other convention: it is an absolute *host* path, read from `/proc/<pid>/exe`,
+  in a collector about executables (§6.21). Two collectors, two spellings, each
+  named by what it describes; within this collector there is one.
 - **There is no `version` field and no `binary`.** A version readable from a
   configuration file does not exist for four of the five engines; the binary's
   version is §6.10's business and the file's owner §6.21's. Inventing the join
@@ -3305,6 +3319,15 @@ first cut for a stated reason rather than a missing afternoon:
 | Caddy v1 | `Caddyfile`-only installations | a second, differently shaped grammar for a product EOL since 2020 |
 | `nginx -T` | include resolution as nginx itself sees it | it re-parses the files, not the master's loaded configuration, and it prints the config to stdout, secrets included: it buys an include walk we implement anyway and costs a redaction pass |
 | other roots | a container's `/etc/nginx` | the same code against a different `ctx.Root`, but it needs `containers` to name the instance; `containers[].interior` is the record that already exists |
+
+**Config-file ownership** is the join §6.22 cannot offer and therefore does not
+claim. `provenance` (§6.21) answers "who installed this *executable*", over the
+paths `/proc/<pid>/exe` names; nothing publishes a path→package index for
+arbitrary files, so "this vhost file belongs to no package" is computable only in
+the local phase, where the managers' file lists and `--collect-raw-pkgdb` are
+already on the table. Shipping that index from the probe means shipping the
+content of `/usr/share/doc` on every host — a size decision, not a parser, which
+is why it is written here rather than folded into §6.22.
 
 ### `initrd` (v2) — design kept, deferred
 

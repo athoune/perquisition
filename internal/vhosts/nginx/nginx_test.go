@@ -151,15 +151,16 @@ server {
 	}
 
 	// The enabled declaration is the one read through sites-enabled, and its
-	// origin keeps both spellings.
+	// origin keeps both spellings — root-relative, like every path this
+	// collector publishes (§6.22).
 	tls := hostWith(t, out, "*.example.com")
 	if tls.Enabled == nil || !*tls.Enabled {
 		t.Fatalf("enabled = %v, want true", tls.Enabled)
 	}
-	if tls.Origin.Path != "/etc/nginx/sites-enabled/app" {
+	if tls.Origin.Path != "etc/nginx/sites-enabled/app" {
 		t.Fatalf("origin.path = %q", tls.Origin.Path)
 	}
-	if tls.Origin.Realpath != "/etc/nginx/sites-available/app" {
+	if tls.Origin.Realpath != "etc/nginx/sites-available/app" {
 		t.Fatalf("origin.realpath = %q", tls.Origin.Realpath)
 	}
 	if tls.Listen[0].Port == nil || *tls.Listen[0].Port != 443 {

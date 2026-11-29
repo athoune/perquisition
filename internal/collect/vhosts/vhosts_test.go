@@ -8,14 +8,6 @@ import (
 	"github.com/athoune/perquisition/internal/engine"
 	"github.com/athoune/perquisition/internal/engine/enginetest"
 	"github.com/athoune/perquisition/internal/vhosts"
-
-	// The engine parsers register themselves; the collector imports none of
-	// them, which is what lets five branches share no file.
-	_ "github.com/athoune/perquisition/internal/vhosts/apache"
-	_ "github.com/athoune/perquisition/internal/vhosts/caddy"
-	_ "github.com/athoune/perquisition/internal/vhosts/haproxy"
-	_ "github.com/athoune/perquisition/internal/vhosts/nginx"
-	_ "github.com/athoune/perquisition/internal/vhosts/traefik"
 )
 
 func dataOf(t *testing.T, res *engine.Result) vhosts.Data {
@@ -74,6 +66,33 @@ http {
 	}
 	if len(data.VirtualHosts) != 1 || data.VirtualHosts[0].Server != "nginx:system" {
 		t.Fatalf("vhosts = %+v", data.VirtualHosts)
+	}
+	assertRootRelative(t, data)
+}
+
+// assertRootRelative is the contract §6.22 spells once: every path this
+// collector publishes is relative to the audited root, with no leading slash.
+// It is asserted here rather than in each engine's tests so the next parser
+// cannot reintroduce the ambiguity — and a leading slash is not cosmetic: it
+// invites a consumer to open the operator's machine instead of the tree.
+func assertRootRelative(t *testing.T, data vhosts.Data) {
+	t.Helper()
+	check := func(where, p string) {
+		if p != "" && strings.HasPrefix(p, "/") {
+			t.Errorf("%s = %q: paths are root-relative, no leading slash", where, p)
+		}
+	}
+	for _, s := range data.Servers {
+		for _, p := range s.ConfigPaths {
+			check("config_paths[]", p)
+		}
+	}
+	for _, v := range data.VirtualHosts {
+		check("origin.path", v.Origin.Path)
+		check("origin.realpath", v.Origin.Realpath)
+	}
+	for _, s := range data.Sources {
+		check("sources[].path", s.Path)
 	}
 }
 

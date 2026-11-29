@@ -338,8 +338,11 @@ func (s *Scope) Glob(pattern string) ([]string, error) {
 	return out, nil
 }
 
-// RelativePath renders a path the way `config_paths[]` and `sources[].path`
-// spell it: root-relative, slash-separated (§6.22's example).
+// RelativePath renders a path the way every path of this collector's data is
+// spelled: root-relative and slash-separated, with no leading slash
+// (`sources[].path`, `config_paths[]`, `origin.path`, `origin.realpath`). They
+// are paths inside the audited tree; §6.8's convention, and the reason a
+// consumer cannot mistake one for a host path (§6.22).
 func RelativePath(name string) string {
 	clean := path.Clean(name)
 	if clean == "/" || clean == "." {
