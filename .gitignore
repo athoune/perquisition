@@ -15,6 +15,11 @@ session-*.md
 /snapshot.json
 /snapshot.sqlite
 
+# Phase 2 is Python (`analysis/`): no bytecode, ever — it is machine-specific
+# and it is not source.
+__pycache__/
+*.pyc
+
 /bin/
 /dist/
 /coverage.out

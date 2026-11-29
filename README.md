@@ -208,6 +208,7 @@ internal/collect/all/      the single list of collectors (blank imports)
 internal/pkgdb/            package-database parsers, owned by `packages`
 docs/                      verification guide: what the binary does, how to check it
 scripts/                   CI helpers: the strace write/socket contract (host script + container wrapper)
+analysis/                  Phase 2: audit JSON → SQLite → SQL, Python + stdlib (see analysis/README.md)
 ```
 
 ## Working in parallel
