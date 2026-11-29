@@ -21,3 +21,4 @@ published as `0.1.0`.
 | 0.1.0 | packages | `containers[].distro`: each container's own os-release as `{id, version_id}`, `null` when the image carries none — read inside the container's merged root, never the host's |
 | 0.2.0 | vpn | new collector: `technologies[]` per product with `installed`/`configured`, and per-instance `state`, `role`, `auth`, `listen`, plus `secrets[]` naming the material an instance carries — never its bytes (`SPECS.md` §6.15) |
 | 0.3.0 | ip | new collector: interfaces, addresses, routes and `tables_visible` (`SPECS.md` §6.16) |
+| 0.4.0 | systemd | `services[].main_pid` and `services[].control_group`: the unit's process and cgroup, read from `MainPID`/`ControlGroup` in the `systemctl show` batch — which now covers every running unit, not only the candidates the rule judges, so an active `static` unit is no longer published with a null pid (`SPECS.md` §6.1, §13 finding 10) |

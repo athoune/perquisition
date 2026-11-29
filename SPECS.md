@@ -379,8 +379,10 @@ Sources, in order:
    forks, or for a socket-activated service between two connections. A unit
    with no process still owns a cgroup path, which is why `control_group` is
    the field the join needs and `main_pid` is the one that explains a live row.
-   Their **coverage** is the open question of §13 finding 10: this batch is the
-   units the rule judged, not every unit that runs.
+   Their **coverage** is every unit that runs, not only the ones the rule has
+   to judge (§13 finding 10): an active unit has nothing to decide, but it is
+   the only place a pid and a cgroup come from, and without it `services[]` is
+   a problem list rather than an inventory.
 5. Cause enrichment (best effort, may be denied without root):
    `journalctl -b -n 40 --no-pager -u <unit>`, else
    `systemctl status -n 40 <unit>`. `-b`: a tail that mixes two boots is not a
@@ -2629,22 +2631,29 @@ correctness gap in a v1 collector, not a feature.
    initial-namespace PID, which survives cgroup v2) and overlay mounts — but
    the verdict and its weights still need calibration on real Kubernetes hosts
    before `is_container` is trusted.
-10. **`systemd`'s `main_pid` would cover the units the rule judged, not the
-    units that run.** §6.1's inventory half says `MainPID` and `ControlGroup`
-    arrive "in the same call", and that is true of the batch the should-run rule
-    builds — enabled candidates plus failed units, capped at 256 names. A
-    `static` or `disabled` unit that is nonetheless active is not in that batch:
-    `dbus.service` is `static` and running on the reference host, so its row
-    would publish `null` where the manager has a pid. Three ways out, and this
-    one is worth deciding rather than discovering in a report:
-    (a) widen the batch to `candidates ∪ active services` — 69 rows on the
-    reference host, one more exec round, no new property, and `main_pid` then
-    means what its name says;
-    (b) publish only what the rule judged, and document the coverage limit in
-    the field itself — cheap, honest, and useless for an inventory;
-    (c) drop `main_pid`/`control_group` from §6.1 entirely and take the edge
-    from `processes` (§6.17), where a process's cgroup is the kernel's fact
-    rather than the manager's claim. The cheapest and the most
-    spoof-resistant, but it moves the unit→process edge into the join instead
-    of publishing it, which is the one thing §3.1 asked each collector to do for
-    itself. To arbitrate before the cascade is built on it.
+10. ~~**`systemd`'s `main_pid` would cover the units the rule judged, not the
+    units that run.**~~ **Resolved in the collector, option (a)**: the batch is
+    `candidates ∪ running services`, and `active`/`reloading` are the two
+    states that put a unit in it. The reasoning, kept because the alternative
+    is still the obvious one:
+
+    §6.1's inventory half says `MainPID` and `ControlGroup` arrive "in the same
+    call", and that was true of the batch the should-run rule builds — enabled
+    candidates plus failed units, capped at 256 names. A `static` or `disabled`
+    unit that is nonetheless active was not in that batch: `dbus.service` is
+    `static` and running on the reference host, so its row published `null`
+    where the manager held a pid.
+
+    (a) widen the batch to `candidates ∪ running` — 69 rows on the reference
+    host, no extra exec round (the call is already made), no new property, and
+    `main_pid` then means what its name says. **Chosen.**
+    (b) publish only what the rule judged, and document the coverage limit —
+    cheap, honest, useless for an inventory;
+    (c) drop `main_pid`/`control_group` and take the edge from `processes`
+    (§6.17), where a cgroup is the kernel's fact rather than the manager's
+    claim — spoof-resistant, but it moves the unit→process edge into the join,
+    which is what §3.1 asked each collector to do for itself.
+
+    The cost of (a) is one thing worth writing down: on a host with more than
+    256 running units the batch now truncates *inventory* rather than only
+    judgement, so the note that reports the cap names both consequences.

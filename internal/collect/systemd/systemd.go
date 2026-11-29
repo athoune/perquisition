@@ -143,13 +143,22 @@ type data struct {
 }
 
 // service is one line of the full service list (§6.1): name, load, active,
-// sub and unit-file state. Null means no source answered, never a default.
+// sub, unit-file state, and — for a unit that runs — the process it holds and
+// the cgroup that places it. Null means no source answered, never a default.
 type service struct {
 	Name          string  `json:"name"`
 	LoadState     *string `json:"load_state"`
 	ActiveState   *string `json:"active_state"`
 	SubState      *string `json:"sub_state"`
 	UnitFileState *string `json:"unit_file_state"`
+	// MainPID and ControlGroup are the inventory half (§6.1): they turn a unit
+	// from a label into the root of a subtree, and `control_group` is what a
+	// process's cgroup or a container's cgroup joins against (§3.1).
+	// `main_pid` is null whenever the unit holds no process — oneshot, a
+	// Type=forking unit between two forks, a socket-activated service between
+	// two connections — and that is an answer, not a gap.
+	MainPID      *int    `json:"main_pid"`
+	ControlGroup *string `json:"control_group"`
 }
 
 // detail is §6.1.4's property set of one unit, flattened into every finding.
@@ -207,6 +216,20 @@ type unitView struct {
 	sub    string
 	ufs    string // unit-file state, "" when no source knew
 	det    *detail
+	ref    *runtimeRef
+}
+
+// runtimeRef is the inventory half of §6.1: the process a unit holds, and the
+// cgroup that says where it lives.
+//
+// It is deliberately *not* a field of `detail`. `detail` is flattened into
+// every finding, and a violation does not need the pid it does not have: adding
+// these two there would publish `main_pid: null` on every crashed unit as if it
+// were a fact about the crash. Two properties, one small struct, and the
+// findings keep their shape.
+type runtimeRef struct {
+	mainPID      *int
+	controlGroup *string
 }
 
 // gaps counts the units this collector refused to judge, one counter per
@@ -346,7 +369,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		// Source 4: the properties the should-run rule has to inspect.
 		targets, capped := showTargets(views)
 		if capped > 0 {
-			note("our own show budget (%d units) left %d unit(s) uninspected; the cut is alphabetical and reproducible",
+			note("our own show budget (%d units) left %d unit(s) without properties: they are neither judged nor placed in the graph; the cut is alphabetical and reproducible",
 				maxShowUnits, capped)
 		}
 		sr := showDetails(ctx, targets)
@@ -355,6 +378,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		for _, name := range sortedKeys(sr.det) {
 			if v, ok := views[name]; ok {
 				v.det = sr.det[name]
+				v.ref = sr.refs[name]
 			}
 		}
 		if list.truncated {
@@ -766,15 +790,25 @@ func servicesOf(views map[string]*unitView) []service {
 		if fs := u.fileState(); fs != "" {
 			s.UnitFileState = ptr(fs)
 		}
+		if u.ref != nil {
+			s.MainPID = u.ref.mainPID
+			s.ControlGroup = u.ref.controlGroup
+		}
 		out = append(out, s)
 	}
 	return out
 }
 
-// showTargets are the units whose §6.1.4 properties the rule needs: every
-// enabled unit that is not running (or whose state is unknown), every failed
-// unit, and every unit in a restart loop. Active, running units have nothing
-// to decide, so they cost no exec.
+// showTargets are the units whose §6.1.4 properties are needed: every enabled
+// unit that is not running (or whose state is unknown), every failed unit,
+// every unit in a restart loop, and **every unit that runs**.
+//
+// The last group is the inventory half. It is not there to decide anything —
+// an active unit has nothing to judge — but it is the only place a pid and a
+// cgroup come from, and without it `services[]` is a problem list rather than
+// the root of the service graph (§3.1, §13 finding 10). A static or disabled
+// unit that is nonetheless running (`dbus.service`) is in this group and in no
+// other, which is precisely the coverage the rule alone cannot give.
 func showTargets(views map[string]*unitView) ([]string, int) {
 	var targets []string
 	for _, name := range sortedKeys(views) {
@@ -790,6 +824,10 @@ func showTargets(views map[string]*unitView) ([]string, int) {
 			targets = append(targets, name)
 		case ufsEnabled(u.fileState()) && (active == "" || active == "inactive" || active == "activating"):
 			targets = append(targets, name)
+		case active == "active" || active == "reloading":
+			// Running. `reloading` is `active` with a hung exec, and it holds
+			// the same process.
+			targets = append(targets, name)
 		}
 	}
 	if len(targets) > maxShowUnits {
@@ -801,6 +839,7 @@ func showTargets(views map[string]*unitView) ([]string, int) {
 // showResult is the outcome of §6.1.4.
 type showResult struct {
 	det       map[string]*detail
+	refs      map[string]*runtimeRef
 	notes     []string
 	err       error // fatal: no properties at all
 	extErr    error // NRestarts was refused, the §6.1.4 set succeeded
@@ -852,7 +891,7 @@ const maxShowDrops = 3
 // systemd rejects a property it does not have — it retries with §6.1.4's set
 // alone rather than losing everything.
 func showDetails(ctx *engine.Context, units []string) showResult {
-	res := showResult{det: map[string]*detail{}}
+	res := showResult{det: map[string]*detail{}, refs: map[string]*runtimeRef{}}
 	if len(units) == 0 {
 		return res
 	}
@@ -921,8 +960,9 @@ func showDetails(ctx *engine.Context, units []string) showResult {
 	}
 	res.truncated = a.trunc
 	res.extErr = a.extErr
-	det, unparsed, noDelimiter := parseShow(a.out)
+	det, refs, unparsed, noDelimiter := parseShow(a.out)
 	res.det = det
+	res.refs = refs
 	if noDelimiter {
 		res.notes = append(res.notes,
 			"systemctl show returned properties but no Id= line to attribute them to: no unit properties were taken from this output")
@@ -987,6 +1027,9 @@ var coreProperties = []string{
 	"Id", "ActiveState", "SubState", "UnitFileState", "Type", "RemainAfterExit",
 	"Result", "ExecMainStatus", "ExecMainCode", "StatusText", "ConditionResult",
 	"FragmentPath", "NeedDaemonReload",
+	// The inventory half (§6.1): two more names in a call that is already
+	// paid for, and the only place a unit's process and cgroup come from.
+	"MainPID", "ControlGroup",
 }
 
 // showProperties is the core set plus NRestarts (systemd ≥ 235, §13
@@ -1005,9 +1048,11 @@ var showProperties = append(append([]string{}, coreProperties...), "NRestarts")
 // every unit looked like it had no properties at all. That used to be silent —
 // the collector has to say it instead of counting our own blind spot as 18
 // units with missing properties (AGENTS.md rule 8).
-func parseShow(out string) (map[string]*detail, int, bool) {
+func parseShow(out string) (map[string]*detail, map[string]*runtimeRef, int, bool) {
 	byName := map[string]*detail{}
+	refs := map[string]*runtimeRef{}
 	var cur *detail
+	var curRef *runtimeRef
 	unparsed := 0
 	sawProperty := false
 	for _, line := range strings.Split(out, "\n") {
@@ -1027,6 +1072,12 @@ func parseShow(out string) (map[string]*detail, int, bool) {
 				cur = &detail{}
 				byName[val] = cur
 			}
+			if existing, ok := refs[val]; ok {
+				curRef = existing
+			} else {
+				curRef = &runtimeRef{}
+				refs[val] = curRef
+			}
 			continue
 		}
 		sawProperty = true
@@ -1037,16 +1088,19 @@ func parseShow(out string) (map[string]*detail, int, bool) {
 		if val == "" {
 			continue
 		}
-		if !applyProperty(cur, key, val) {
+		if !applyProperty(cur, curRef, key, val) {
 			unparsed++
 		}
 	}
-	return byName, unparsed, sawProperty && len(byName) == 0
+	return byName, refs, unparsed, sawProperty && len(byName) == 0
 }
 
 // applyProperty stores one property, reporting whether the value was
 // understood. Unknown keys are ignored: they are not a defect of this parser.
-func applyProperty(d *detail, key, val string) bool {
+//
+// Two of them land in `ref` rather than `detail`: they are the inventory half
+// (§6.1), and `detail` is flattened into every finding.
+func applyProperty(d *detail, ref *runtimeRef, key, val string) bool {
 	switch key {
 	case "ActiveState":
 		d.ActiveState = val
@@ -1086,6 +1140,21 @@ func applyProperty(d *detail, key, val string) bool {
 		n, ok := parseInt(val)
 		d.NRestarts = n
 		return ok
+	case "MainPID":
+		// systemd prints 0 for "this unit holds no process" — a oneshot, a
+		// Type=forking unit between two forks, a socket-activated service
+		// between two connections. The spec publishes `null` for that (§6.1),
+		// so 0 is understood and stored as absent.
+		n, ok := parseInt(val)
+		if ok && n != nil && *n > 0 && ref != nil {
+			ref.mainPID = n
+		}
+		return ok
+	case "ControlGroup":
+		if ref != nil {
+			ref.controlGroup = ptr(val)
+		}
+		return true
 	}
 	return true
 }
