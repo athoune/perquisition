@@ -12,6 +12,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -226,8 +227,9 @@ func (v *Vpn) Product(name string) *VpnProduct {
 
 // Supervisors is the declaration side of the supervisor ladders (SPECS.md
 // §6.19, paid once in internal/svc and reused by a container's interior in
-// §6.18). Presence markers are absent on purpose: they are runtime evidence
-// and are configured with the collectors that publish them.
+// §6.18), plus the runtime half: the presence markers, which belong to the
+// collector that publishes them and are therefore configuration here and code
+// there.
 type Supervisors struct {
 	Budget      SupervisorsBudget `yaml:"budget"`
 	Supervisord SupervisordPaths  `yaml:"supervisord"`
@@ -235,6 +237,45 @@ type Supervisors struct {
 	Runit       ServiceDirs       `yaml:"runit"`
 	Dinit       ServiceDirs       `yaml:"dinit"`
 	Cron        CronPaths         `yaml:"cron"`
+	Markers     Markers           `yaml:"markers"`
+}
+
+// Markers is the runtime evidence half of §6.19: the paths that say a manager
+// exists on this host, and the two directory shapes that name one session per
+// entry. Every one of them is a stat or a bounded listing; none is interpreted
+// as a verdict (a pidfile outlives its daemon).
+type Markers struct {
+	// Paths are one stat each, keyed by the supervisor they are evidence for.
+	Paths []MarkerPath `yaml:"paths"`
+	// Tmux and Screen enumerate a directory whose entries name sessions.
+	Tmux   SessionLadder `yaml:"tmux"`
+	Screen SessionLadder `yaml:"screen"`
+}
+
+// MarkerPath is one presence marker: <path> existing is evidence that
+// <supervisor> is there, published as a marker of <kind>.
+type MarkerPath struct {
+	// Supervisor is the kind of §6.19 the marker belongs to. The closed list
+	// lives in config (svc carries the same words as constants) because a
+	// validator cannot import its own consumer.
+	Supervisor string `yaml:"supervisor"`
+	// Path is absolute inside the audited root.
+	Path string `yaml:"path"`
+	// Kind is what the marker is: pidfile, socket, rundir or session.
+	Kind string `yaml:"kind"`
+}
+
+// SessionLadder enumerates a directory whose children name one session each:
+// /tmp/tmux-<uid>/<socket> and /run/screen/S-<user>/<pid>.<tty>.
+type SessionLadder struct {
+	// Dirs are consulted in order and deduplicated by resolved path, because
+	// /var/run is a symlink to /run on every host that still spells it.
+	Dirs []string `yaml:"dirs"`
+	// DirPrefix selects the entries that belong to the ladder ("tmux-", "S-").
+	DirPrefix string `yaml:"dir_prefix"`
+	// MaxEntries bounds one listing, so a crafted /tmp cannot make the scan
+	// unbounded (SPECS.md §1.4).
+	MaxEntries int `yaml:"max_entries"`
 }
 
 // SupervisorsBudget bounds every read the ladders make. Like the VPN budgets,
@@ -397,6 +438,95 @@ func (s *Supervisors) validate() error {
 	for _, b := range budgets {
 		if b.val <= 0 {
 			return fmt.Errorf("config: supervisors.budget.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+	return s.Markers.validate()
+}
+
+// The two closed vocabularies of the marker block (SPECS.md §6.19). They are
+// spelled again as constants in internal/svc, which cannot be imported here
+// (svc imports this package for the ladder paths); the collector's test
+// asserts the two copies agree, so drift fails a build instead of an audit.
+var (
+	markerSupervisors = map[string]bool{
+		"supervisord": true, "s6": true, "runit": true, "dinit": true, "cron": true,
+	}
+	markerKinds = map[string]bool{
+		"pidfile": true, "socket": true, "rundir": true, "session": true,
+	}
+)
+
+// MarkerSupervisors returns the supervisor kinds a marker may name, sorted.
+// Exported so the collector's test can prove the list matches internal/svc.
+func MarkerSupervisors() []string {
+	out := make([]string, 0, len(markerSupervisors))
+	for k := range markerSupervisors {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// MarkerKinds returns the marker vocabulary, sorted, for the same reason.
+func MarkerKinds() []string {
+	out := make([]string, 0, len(markerKinds))
+	for k := range markerKinds {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// validate refuses a marker block that would publish less than it claims: a
+// kind no collector answers, a vocabulary word Phase 2 cannot branch on, a
+// relative path (which would read the operator's disk in --root mode), a
+// deduplicated ladder (which would count one session twice) or a zero
+// max_entries (a listing that publishes nothing, §1.4).
+func (m *Markers) validate() error {
+	if len(m.Paths) == 0 {
+		return fmt.Errorf("config: supervisors.markers.paths is empty; presence could never be published")
+	}
+	seen := make(map[string]bool, len(m.Paths))
+	for i, p := range m.Paths {
+		if !markerSupervisors[p.Supervisor] {
+			return fmt.Errorf("config: supervisors.markers.paths[%d].supervisor = %q; want one of %s",
+				i, p.Supervisor, strings.Join(MarkerSupervisors(), ", "))
+		}
+		if !markerKinds[p.Kind] {
+			return fmt.Errorf("config: supervisors.markers.paths[%d].kind = %q; want one of %s",
+				i, p.Kind, strings.Join(MarkerKinds(), ", "))
+		}
+		if !strings.HasPrefix(p.Path, "/") {
+			return fmt.Errorf("config: supervisors.markers.paths[%d].path = %q; want an absolute path inside the audited root",
+				i, p.Path)
+		}
+		key := p.Supervisor + "\x00" + p.Path
+		if seen[key] {
+			return fmt.Errorf("config: supervisors.markers.paths[%d] repeats %s for %s", i, p.Path, p.Supervisor)
+		}
+		seen[key] = true
+	}
+	if err := m.Tmux.validate("tmux"); err != nil {
+		return err
+	}
+	return m.Screen.validate("screen")
+}
+
+// validate refuses a session ladder that could not enumerate anything, or
+// could enumerate without a bound.
+func (l *SessionLadder) validate(name string) error {
+	if len(l.Dirs) == 0 {
+		return fmt.Errorf("config: supervisors.markers.%s.dirs is empty; that manager would never be detected", name)
+	}
+	if l.MaxEntries <= 0 {
+		return fmt.Errorf("config: supervisors.markers.%s.max_entries must be positive (a zero cap lists nothing)", name)
+	}
+	if l.DirPrefix == "" || strings.Contains(l.DirPrefix, "/") {
+		return fmt.Errorf("config: supervisors.markers.%s.dir_prefix = %q; want a non-empty file-name prefix", name, l.DirPrefix)
+	}
+	for i, d := range l.Dirs {
+		if !strings.HasPrefix(d, "/") {
+			return fmt.Errorf("config: supervisors.markers.%s.dirs[%d] = %q; want an absolute path inside the audited root", name, i, d)
 		}
 	}
 	return nil
