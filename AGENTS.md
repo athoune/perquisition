@@ -223,9 +223,9 @@ are shared contracts, and everyone pays for them.
 | `supervisors` | **specified, not written** (§6.19, SPECS v0.8) — declarations and presence markers only (`supervisord`, s6, runit, dinit, tmux, screen, `@reboot`), with observation left to the process table |
 
 Seventeen collectors are implemented — the thirteen of the original scope plus
-`machine` (§6.13), `vpn` (§6.15), `ip` (§6.16) and `processes` (§6.17) — and three
-more are specified as targets: `containers` (§6.18), `supervisors` (§6.19)
-and `accounts` (§6.20),
+`machine` (§6.13), `vpn` (§6.15), `ip` (§6.16) and `processes` (§6.17) — and two
+more are specified as targets: `containers` (§6.18) and `supervisors`
+(§6.19),
 registered as `Meta.Stub` so the envelope stays complete while they are written.
 `Meta.Stub` stays in the contract for exactly that reason, and `make stubs`
 prints whichever remain. New collector work still follows the

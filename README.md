@@ -17,8 +17,8 @@ and how to check it from outside the process in
 Phase 1 is **feature-complete**: the engine, the contracts and all seventeen
 collectors are implemented — the thirteen of the v1 scope plus `machine`
 (`SPECS.md` §6.13), `vpn` (§6.15), `ip` (§6.16) and `processes` (§6.17) — and
-three are specified and not yet written (`containers` §6.18,
-`supervisors` §6.19, `accounts` §6.20). The
+two are specified and not yet written (`containers` §6.18,
+`supervisors` §6.19). The
 write-and-socket contract of §1.2/§11 is now a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What

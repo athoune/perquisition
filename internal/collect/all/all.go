@@ -8,6 +8,7 @@
 package all
 
 import (
+	_ "github.com/athoune/perquisition/internal/collect/accounts"
 	_ "github.com/athoune/perquisition/internal/collect/ansible"
 	_ "github.com/athoune/perquisition/internal/collect/apparmor"
 	_ "github.com/athoune/perquisition/internal/collect/cpu"

@@ -1,25 +1,28 @@
 # SPECS — perquisition
 
-Status: draft v0.9.1 (2026-11-29) — v1 scope is decided and seventeen
+Status: draft v0.9.2 (2026-11-29) — v1 scope is decided and eighteen
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
-`kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`): engine,
-contracts and collector code are feature-complete for them. The write-and-socket
-contract of §11 is a gate now (`make write-contract`,
-`scripts/write-contract.sh`, one CI job). Three collectors are specified here
-and **not yet written** — `containers` (§6.18), `supervisors` (§6.19),
-`accounts` (§6.20) — because the question the local phase has to answer
-("what runs on this server, supervised by what, and what runs the supervisor")
-is a tree, and the edge that makes it a tree was the one fact no collector
-published; the third, `accounts`, is the join the other axis of that question
-needs — a uid is not a verdict until the host's own account table says whose
-it is. They land as targets in the sense of `Meta.Stub`:
-registered, empty, listed by `--list-collectors` — and empty means
-`not_implemented`, never `ok` with an empty list: §6.18 is built around the
-absence-of-evidence bug, and a stub that answered `ok` would be that bug
-shipping in the collector's own first release. What is missing before a release
-is still validation, not code — the golden integration runs of §11 (real
-containers, root and unprivileged) and the remaining CI gates of §8.
+`kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `accounts`):
+engine, contracts and collector code are feature-complete for them. The
+write-and-socket contract of §11 is a gate now (`make write-contract`,
+`scripts/write-contract.sh`, one CI job). Two collectors are specified here and
+**not yet written** — `containers` (§6.18), `supervisors` (§6.19) — because the
+question the local phase has to answer ("what runs on this server, supervised by
+what, and what runs the supervisor") is a tree, and the edge that makes it a
+tree was the one fact no collector published. They land as targets in the sense
+of `Meta.Stub`: registered, empty, listed by `--list-collectors` — and empty
+means `not_implemented`, never `ok` with an empty list: §6.18 is built around
+the absence-of-evidence bug, and a stub that answered `ok` would be that bug
+shipping in the collector's own first release. `accounts` (§6.20) answers the
+other axis of the same question — a uid is not a verdict until the host's own
+account table says whose it is — and it ships, so it has left this list. What
+is missing before a release is still validation, not code — the golden
+integration runs of §11 (real containers, root and unprivileged) and the
+remaining CI gates of §8.
+Changes from v0.9.1: `accounts` (§6.20) is implemented. The section was
+written with the posture half (v0.9) and needed no change: three file reads,
+and `sources[]` names every path that refused.
 Changes from v0.9: `processes` (§6.17) is implemented. The section is
 unchanged — same fields, same fixtures — so this is a status line, not a
 redesign: the collector now does what the draft already said it would.
