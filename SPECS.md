@@ -2740,7 +2740,7 @@ one Go package, one YAML sub-block and its own fixtures.
 ```yaml
 vhosts:
   budget:                        # every value positive: a zero cap reads nothing (vpn, supervisors)
-    max_config_files: 16         # §6.15's numbers, same argument: partial must stay informative
+    max_config_files: 32         # Debian reads nginx.conf, modules-enabled/*, conf.d/*, sites-enabled/*, mime.types
     max_config_bytes: 65536      # ReadFileLimited; a truncated read is published as such
     max_include_depth: 8         # a cycle is detected on realpath, not by running out of depth
     max_declarations: 512

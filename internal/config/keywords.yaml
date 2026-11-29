@@ -383,7 +383,7 @@ vhosts:
   # it. Each engine sub-block holds its own ladder — the file the engine loads,
   # and the tree it keeps declarations it does not.
   budget:
-    max_config_files: 16          # per instance; a default Debian nginx tree is ~12
+    max_config_files: 32          # per instance; Debian reads nginx.conf, modules-enabled/*, conf.d/*, sites-enabled/*, mime.types
     max_config_bytes: 65536       # ReadFileLimited; a truncated read is published as such
     max_include_depth: 8          # a cycle is detected on realpath, not by depth
     max_declarations: 512

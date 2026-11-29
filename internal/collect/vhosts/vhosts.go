@@ -90,7 +90,7 @@ func budgetOf(c config.VhostsBudget) vhosts.Budget {
 		MaxGlobMatches:  c.MaxGlobMatches,
 	}
 	if b.MaxConfigFiles <= 0 {
-		b.MaxConfigFiles = 16
+		b.MaxConfigFiles = 32
 	}
 	if b.MaxConfigBytes <= 0 {
 		b.MaxConfigBytes = 64 << 10
