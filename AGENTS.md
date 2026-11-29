@@ -16,16 +16,26 @@ That is not a style preference: a shared file edited by twelve branches is a
 twelve-way conflict at merge time. The skeleton was written to keep the number of
 shared files at zero for collector work.
 
+**The one collector with several grammars.** `vhosts` (§6.22) owns five web
+servers, so the platform lands the model and one parser package per engine
+*first*, then five agents take one engine each: `internal/vhosts/<engine>/`, its
+own `keywords.vhosts.<engine>` sub-block, its own fixtures. Same rule, one
+directory down — the parser registers itself from `init()`, so
+`internal/collect/vhosts/`, `internal/collect/all/all.go` and the shared
+`vhosts:` budgets are written once and never touched by an engine branch.
+
 ## Ownership
 
 | Path | Owner | You may touch it? |
 |---|---|---|
 | `internal/collect/<your-name>/` | you | yes, entirely |
 | `testdata/roots/<your-name>/` | you | yes |
+| `internal/vhosts/<your-engine>/` | you, if you took that engine (§6.22) | yes, entirely |
+| `internal/vhosts/` (the model) | platform | no — frozen before the fan-out |
 | `internal/engine/` | platform | no — see *If you need the engine changed* |
 | `internal/fsx/`, `internal/execx/` | platform | no |
 | `internal/facts/` | platform | no |
-| `internal/config/keywords.yaml` | shared | only to add a tunable your collector needs; say so in the commit message |
+| `internal/config/keywords.yaml` | shared | only to add a tunable your collector needs; say so in the commit message. Under `vhosts:`, the budgets are the platform's and one `<engine>:` sub-block is its owner's |
 | `internal/collect/all/all.go` | shared | no (your collector is already listed) |
 | `cmd/`, `Makefile`, `go.mod`, `go.sum`, `vendor/` | shared | no, except adding a dependency (see below) |
 | `SPECS.md`, `README.md`, `DEPENDENCIES.md` | shared | no; report a spec problem in your PR description |
@@ -41,7 +51,8 @@ make staticcheck                 # part of CI; fix a finding before handing over
 go test ./internal/collect/all/  # the conformance suite: every collector, empty root
 ```
 
-Branch names: `collect/<name>`, `engine/<topic>`, `docs/<topic>`.
+Branch names: `collect/<name>`, `collect/vhosts-<engine>`, `engine/<topic>`,
+`docs/<topic>`.
 
 Commit granularity: one collector is one commit unless the work is genuinely
 separable. Author line:
@@ -223,12 +234,15 @@ are shared contracts, and everyone pays for them.
 | `provenance` | implemented — the reference for a negative claim: "unowned" degrades the whole result when a package database exists and could not be read (AGENTS rule 8), and for publishing configured repositories plus install history instead of inventing the one repo a version came from |
 | `containers` | **specified, not written** (§6.18, SPECS v0.8) — takes the container inventory away from `packages`, reads a container's own root without entering it, and publishes a runtime it could not ask as a gap rather than as an empty list |
 | `supervisors` | implemented — the reference for splitting the declaration from the observation (`observed` is `up`/`down`/`unknown`, never "running"), for a marker vocabulary kept in configuration rather than in code, and for attributing a host-level marker set to one instance instead of all of them |
+| `vhosts` | implemented — the reference for **five grammars behind one frozen model** (`internal/vhosts/`, one package per engine, registered from `init()`), and for a collector that publishes declarations only: no exec, so it answers complete in `--root`; `enabled` is tri-state because haproxy's `-f` and traefik's flags live in ExecStart, which §6.1 refuses to read; and a traefik provider nobody can read is published as a row that forces `partial`, never as an empty list |
 
 Twenty collectors are implemented — the thirteen of the original scope plus
 `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `accounts`
-(§6.20), `provenance` (§6.21) and `supervisors` (§6.19) — and one more is
-specified as a target: `containers` (§6.18), not yet written and not yet
-registered, so `make stubs` prints nothing today. `Meta.Stub` stays in the
-contract for exactly that case: a collector registered before it is written
-must answer `not_implemented`, never `ok` with an empty list. New collector
-work still follows the one-agent-one-package rule above.
+Twenty-one collectors are implemented — the thirteen of the original scope
+plus `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17),
+`accounts` (§6.20), `provenance` (§6.21), `supervisors` (§6.19) and `vhosts`
+(§6.22) — and one more is specified as a target: `containers` (§6.18), not yet
+written and not yet registered, so `make stubs` prints nothing today.
+`Meta.Stub` stays in the contract for exactly that case: a collector registered
+before it is written must answer `not_implemented`, never `ok` with an empty
+list. New collector work still follows the one-agent-one-package rule above.

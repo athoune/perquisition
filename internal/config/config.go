@@ -37,6 +37,7 @@ type Keywords struct {
 	Machine     Machine     `yaml:"machine"`
 	Vpn         Vpn         `yaml:"vpn"`
 	Supervisors Supervisors `yaml:"supervisors"`
+	Vhosts      Vhosts      `yaml:"vhosts"`
 }
 
 // Exec is the policy of the exec helper.
@@ -310,6 +311,52 @@ type CronPaths struct {
 	Dirs  []string `yaml:"dirs"`
 }
 
+// Vhosts is the `vhosts` collector's configuration (SPECS.md §6.22).
+//
+// The budget is the platform's: every engine branch reads it through the
+// shared scope, so two engines cannot disagree about what "the file budget"
+// means. The per-engine sub-blocks belong to the engine that owns them: `main`
+// is the entry point the engine itself loads, `disabled` is the tree it keeps
+// declarations it does not load.
+type Vhosts struct {
+	Budget  VhostsBudget `yaml:"budget"`
+	Nginx   VhostPaths   `yaml:"nginx"`
+	Apache  VhostPaths   `yaml:"apache"`
+	Haproxy VhostPaths   `yaml:"haproxy"`
+	Caddy   CaddyPaths   `yaml:"caddy"`
+	Traefik TraefikPaths `yaml:"traefik"`
+}
+
+// VhostsBudget bounds every read the collector makes. Every value must be
+// positive: a zero is not "unlimited", it is a collector that reads nothing.
+type VhostsBudget struct {
+	MaxConfigFiles  int   `yaml:"max_config_files"`
+	MaxConfigBytes  int64 `yaml:"max_config_bytes"`
+	MaxIncludeDepth int   `yaml:"max_include_depth"`
+	MaxDeclarations int   `yaml:"max_declarations"`
+	MaxGlobMatches  int   `yaml:"max_glob_matches"`
+}
+
+// VhostPaths is one engine's ladder: entry points and the disabled tree.
+type VhostPaths struct {
+	Main     []string `yaml:"main"`
+	Disabled []string `yaml:"disabled"`
+}
+
+// CaddyPaths separates the loaded configuration (autosave.json) from the
+// declared one (Caddyfile): they are two different claims, and §6.22 publishes
+// `enabled: true` only for the first.
+type CaddyPaths struct {
+	Autosave  []string `yaml:"autosave"`
+	Caddyfile []string `yaml:"caddyfile"`
+}
+
+// TraefikPaths is the static configuration, the file that says which
+// providers exist. The dynamic one lives where the provider says.
+type TraefikPaths struct {
+	Static []string `yaml:"static"`
+}
+
 // Duration is a time.Duration that unmarshals from "15s".
 type Duration time.Duration
 
@@ -417,6 +464,9 @@ func (k *Keywords) validate() error {
 		return err
 	}
 	if err := k.Supervisors.validate(); err != nil {
+		return err
+	}
+	if err := k.Vhosts.validate(); err != nil {
 		return err
 	}
 	return nil
@@ -527,6 +577,53 @@ func (l *SessionLadder) validate(name string) error {
 	for i, d := range l.Dirs {
 		if !strings.HasPrefix(d, "/") {
 			return fmt.Errorf("config: supervisors.markers.%s.dirs[%d] = %q; want an absolute path inside the audited root", name, i, d)
+		}
+	}
+	return nil
+}
+
+// validate refuses a vhosts block that would read nothing or silently drop an
+// engine. A zero budget is not "unlimited" (§1.4), and an empty ladder makes
+// one engine invisible while every other one still answers.
+func (v *Vhosts) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_config_files", int64(v.Budget.MaxConfigFiles)},
+		{"max_config_bytes", v.Budget.MaxConfigBytes},
+		{"max_include_depth", int64(v.Budget.MaxIncludeDepth)},
+		{"max_declarations", int64(v.Budget.MaxDeclarations)},
+		{"max_glob_matches", int64(v.Budget.MaxGlobMatches)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: vhosts.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+
+	engines := map[string][]string{
+		"nginx":   append(append([]string{}, v.Nginx.Main...), v.Nginx.Disabled...),
+		"apache":  append(append([]string{}, v.Apache.Main...), v.Apache.Disabled...),
+		"haproxy": append(append([]string{}, v.Haproxy.Main...), v.Haproxy.Disabled...),
+		"caddy":   append(append([]string{}, v.Caddy.Autosave...), v.Caddy.Caddyfile...),
+		"traefik": append([]string{}, v.Traefik.Static...),
+	}
+	entries := map[string][]string{
+		"nginx":   v.Nginx.Main,
+		"apache":  v.Apache.Main,
+		"haproxy": v.Haproxy.Main,
+		"caddy":   append(append([]string{}, v.Caddy.Autosave...), v.Caddy.Caddyfile...),
+		"traefik": v.Traefik.Static,
+	}
+	for _, engine := range []string{"nginx", "apache", "haproxy", "caddy", "traefik"} {
+		if len(entries[engine]) == 0 {
+			return fmt.Errorf("config: vhosts.%s has no entry point; that engine would be silently invisible", engine)
+		}
+		for _, p := range engines[engine] {
+			if !strings.HasPrefix(p, "/") {
+				return fmt.Errorf("config: vhosts.%s path %q must be absolute inside the audited root", engine, p)
+			}
 		}
 	}
 	return nil

@@ -1,10 +1,10 @@
 # SPECS — perquisition
 
-Status: draft v0.9.4 (2026-11-29) — v1 scope is decided and twenty
+Status: draft v0.12 (2026-11-29) — v1 scope is decided and twenty-one
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `accounts`,
-`provenance`, `supervisors`): engine, contracts and collector code are
+`provenance`, `supervisors`, `vhosts`): engine, contracts and collector code are
 feature-complete for them. The
 write-and-socket contract of §11 is a gate now (`make write-contract`,
 `scripts/write-contract.sh`, one CI job). One collector is specified here and
@@ -15,13 +15,27 @@ fact no collector published. It lands as a target in the sense of `Meta.Stub`:
 registered, empty, listed by `--list-collectors` — and empty means
 `not_implemented`, never `ok` with an empty list: §6.18 is built around the
 absence-of-evidence bug, and a stub that answered `ok` would be that bug
-shipping in the collector's own first release. `accounts` (§6.20) answers the
+shipping in the collector's own first release. `vhosts` (§6.22) landed
+differently and its section says why: its skeleton *is* the model, so it
+answered from its first commit — five engines reported `not_attempted` and a
+`partial` status, never `ok` with nothing — and it never set `Stub`, because a
+flag that five parallel branches would each have to flip is a shared file
+edited five times. `accounts` (§6.20) answers the
 other axis of the same question — a uid is not a verdict until the host's own
 account table says whose it is — and it ships, so it has left this list. What
 is missing before a release is still validation, not code — the golden
 integration runs of §11 (real containers, root and unprivileged) and the
 remaining CI gates of §8.
-Changes from v0.9.3: `supervisors` (§6.19) is implemented — the declaration
+Changes in v0.12: `supervisors` (§6.19) and `vhosts` (§6.22) are implemented,
+from two branches written in parallel and merged here — each side's own changes
+are recorded below, under the version it was written against.
+Changes from v0.10: `vhosts` (§6.22) is implemented — the model, the collector
+and the five grammars (nginx, apache, haproxy, caddy, traefik). The section
+itself is unchanged: what the five ports produced is the shape it specified,
+and the two corrections they forced are recorded where they belong (the one
+path spelling, §6.22; a provider nobody can read forcing `partial`, §6.22 and
+§13).
+Changes from v0.9.4: `supervisors` (§6.19) is implemented — the declaration
 half was already in `internal/svc` (`Supervisord`, `S6`, `Runit`, `Dinit`,
 `Cron`), so this version adds the other half: the runtime markers, the tmux and
 screen enumeration, the rows for a manager that runs without a config we can
@@ -185,6 +199,7 @@ perquisition/
   internal/collect/all/          # the single list of collectors (blank imports)
   internal/pkgdb/                # package-DB parsers: dpkg, apk, pacman, rpm, ... (§6.10)
   internal/svc/                  # init + declared services for a root: "/" or a container's (§6.18)
+  internal/vhosts/               # vhosts model + one parser package per engine (§6.22)
   SPECS.md
   THIRD_PARTY_NOTICES            # go-rpmdb (MIT), yaml (MIT)
 
@@ -193,6 +208,14 @@ blank-imports the packages. That is deliberate: with one package per collector
 and a single list written once, two collectors can be developed on two branches
 without touching a shared file — the property the skeleton exists to provide
 (see `AGENTS.md`).
+
+`internal/vhosts/` applies the same rule one level down (§6.22). The model —
+`servers[]`, `virtual_hosts[]`, `providers[]`, the `Parser` interface — is one
+package, written and frozen before any parser; each engine is a package of its
+own, registers itself from its `init()`, and carries its own fixtures. Five
+engines then land as five branches that share no file, which is the only reason
+one collector can own five grammars without one branch rewriting the other
+four.
 ```
 
 - **Build-time modules** (per `TODO.md`): collectors can be excluded with build
@@ -366,7 +389,7 @@ Three rules follow, and they are why this is a contract rather than advice:
   `error: "offline mode: runtime data unavailable"`, exec-based fallbacks are
   disabled (no foreign binary is ever executed against a mounted image), and
   config-level collectors (distribution, packages, sudo, ansible, systemd
-  unit-file state) run unchanged.
+  unit-file state, vhosts) run unchanged.
   One escape hatch exists, and it is named rather than implicit:
   `Root.OSPath` returns the host path of an audited path for the one kind of
   reader that cannot go through the root at all — a third-party parser that
@@ -2550,6 +2573,340 @@ whoever calls `go-rpmdb` rather than to the root abstraction. No
 alternative directory are closed lists, and the shadow directories are
 `exec.path`, which already exists.
 
+### 6.22 Virtual hosts (`vhosts`)
+
+**Goal** (per user): every *entry point* this host declares in a web server or a
+reverse proxy — `nginx`, `apache`, `haproxy`, `caddy`, `traefik` — with the names
+it answers for, the sockets it claims, where it forwards traffic, and whether the
+declaration is actually in force. HTTP **and** L4: a haproxy `frontend` in
+`mode tcp` and an nginx `stream` server are virtual hosts with no hostname, and
+`names: []` is their normal shape, not a parse failure.
+
+**Why one collector and not five.** Five `results` keys for one question is the
+defect §6.18 paid to undo: five statuses where one verdict is wanted, and five
+vocabularies for the same three fields (`listen`, `names`, `backends`) that the
+local phase would have to reconcile before it could compare anything at all. One
+owner per fact — and the fact *this host answers for that name on that port* is
+one fact whatever parsed it. The five engines are five parser packages behind one
+model; the collector is the model.
+
+**Why declarations and not observation.** A vhost is a promise: the file says the
+host will answer for `forgejo.example.com` on `:443`; the kernel says whether a
+socket is listening on that port and which pid holds it (`network` §6.9, with the
+`cgroup` that names the unit or container, and `processes` §6.17). §3.1 forbids
+the join here. The split is the whole value: **declared and not listening** is
+the finding, and a collector that published `state: up` because the configuration
+file exists would publish it about a server that has been crash-looping since
+Tuesday. `supervisors` (§6.19) draws the same line for the same reason.
+
+**The payoff, in one join — and one that is not available yet.**
+`virtual_hosts[].listen[]` ⋈ `network.ports[]` answers *which process serves this
+name*, hence *which unit or container it is*. The other question a reader asks —
+*did a package install this vhost file, or did somebody edit it at 3 a.m.?* — is
+the drift finding, and this audit cannot answer it: `provenance` (§6.21) indexes
+the paths of **running executables**, never a configuration file, and no
+collector publishes a path→package index. `origin.path` is root-relative, so it
+compares to `sources[].path` directly; the ownership join is a §12 candidate and
+is not advertised here. A collector that published a guessed package name would
+be the wrong positive rule 7 forbids.
+
+**The five ladders**, entry points in `keywords.vhosts`, the rest derived from
+the layout:
+
+| Engine | Declaration | Disabled tree | `enabled` evidence |
+|---|---|---|---|
+| nginx | `/etc/nginx/nginx.conf`, `conf.d/*.conf`, `sites-enabled/*`; `include` is followed, with globs, depth 8 | `sites-available/` | reached through an `include` |
+| apache | `/etc/apache2/apache2.conf`, `ports.conf`, `conf.d/*.conf`, `sites-enabled/*` (Debian); `/etc/httpd/conf/httpd.conf`, `conf.d/*.conf` (RHEL); `Include`/`IncludeOptional` followed | `sites-available/` (Debian) | reached through an `include`; on Debian, a symlink |
+| haproxy | `/etc/haproxy/haproxy.cfg`, `conf.d/*.cfg` | — | `null`: the `-f` list lives in `ExecStart`, which §6.1 refuses |
+| caddy | `autosave.json` (the loaded configuration), `Caddyfile` (declared only) | — | `true` from autosave; `null` for the Caddyfile |
+| traefik | `traefik.{yml,yaml,toml}` (static: which providers), the `file` provider's `directory`/`filename` | — | `true` from the file provider; `null` when the static config was not found |
+
+**`enabled` is tri-state, and the third value is the honest one.** `true` means
+we read this declaration through the path the engine actually loads (`include`,
+symlink, autosave, provider directory); `false` means it exists in a disabled tree
+and nothing loads it; `null` means **we cannot tell**, because the engine's
+activation path is not a file this collector may read — haproxy's `-f` and
+traefik's command-line providers live in `ExecStart`, which §6.1 refuses to
+publish. A `false` inferred from a missing symlink where no include exists would
+be a wrong positive in the cheap direction; a `null` never is.
+
+**Disabled trees are read on purpose.** `a2dissite` leaves a complete
+`<VirtualHost>` in `sites-available`, and Debian's nginx packaging copied the
+layout; publishing only what is included would publish the *absence* of a
+declaration somebody wrote. So the disabled tree is walked under the same budget
+and its declarations are published with `enabled: false`, deduplicated by
+`realpath`: `sites-enabled/app` and `sites-available/app` are one declaration, and
+the enabled row wins (`origin.path` is the path we read through,
+`origin.realpath` the other one).
+
+**Data**:
+
+```jsonc
+{
+  "servers": [                          // sorted by (engine, instance)
+    { "id": "nginx:system",             // <engine>:<instance>, the FK used below
+      "engine": "nginx",                // nginx|apache|haproxy|caddy|traefik
+      "instance": "system",             // config root, unit name or container id
+      "layout": "debian",               // nginx|apache: debian|rhel|upstream|unknown;
+                                        // null for the other three
+      "config_paths": [                 // sorted; every file this instance was read from
+        "etc/nginx/nginx.conf", "etc/nginx/conf.d/upstream.conf" ],
+      "outcome": "read",                // §6.13 vocabulary for the instance as a whole
+      "declarations": 4                 // rows published for this instance
+    }
+  ],
+  "virtual_hosts": [                    // sorted by (server, order, origin.path, origin.line)
+    { "server": "nginx:system",
+      "kind": "server",                 // the engine's own word: server|virtualhost|
+                                        // frontend|listen|site|router
+      "layer": "http",                  // http|tcp|udp
+      "names": [                        // [] is normal: catch-all default, or an L4 frontend
+        { "value": "*.example.com", "kind": "wildcard_start" } ],
+      "listen": [                       // sorted by (address, port, proto, socket)
+        { "address": "*", "port": 443, "proto": "tcp", "tls": true,
+          "default": true,              // default_server, or the first vhost of the port
+          "socket": null,               // "unix:/run/x.sock", "abns@x", "fd@12"
+          "name": null,                 // haproxy bind name, traefik entryPoint
+          "raw": "*:443 ssl http2" } ],
+      "tls": { "mode": "termination",   // termination|passthrough
+               "certificate": "/etc/ssl/private/app.pem",
+               "key_present": true,     // a Stat on the path, never a read
+               "min_version": "TLSv1.2",
+               "managed_by": null },    // acme|internal|null: who renews it
+      "backends": [                     // sorted by target
+        { "target": "http://127.0.0.1:3000",
+          "target_kind": "static",      // static|hostname|upstream|dynamic|template|unknown
+          "conditions": [ "location /app" ],        // verbatim matchers in force
+          "credentials": false,         // user:pass in the target, never its value
+          "verbatim": "proxy_pass http://127.0.0.1:3000" } ],
+      "root": "/var/www/html",          // document root; null for a proxy or an L4 entry
+      "rules": [                        // sorted by (kind, verbatim); never evaluated
+        { "kind": "acl", "name": "is_app",
+          "verbatim": "acl is_app hdr(host) -i app.example.com" } ],
+      "order": 2,                       // declaration index within its listen group
+      "enabled": true,                  // true|false|null, see above
+      "condition": null,                // "IfModule mod_ssl.c", "If" — published, not evaluated
+      "origin": { "path": "etc/nginx/sites-enabled/app",
+                  "realpath": "etc/nginx/sites-available/app",
+                  "line": 4 } }
+  ],
+  "providers": [                        // traefik only; [] for every other engine
+    { "server": "traefik:system",
+      "type": "etcd",                   // file|docker|swarm|podman|etcd|consul|redis|
+                                        // zookeeper|nomad|kubernetes|ecs
+      "observable": false,
+      "endpoints": [ "http://127.0.0.1:2379" ],
+      "detail": "no client in this version; the probe opens no network connection (§12)" }
+  ],
+  "sources": [                          // sorted by (source, path); §6.13's discipline
+    { "source": "config", "path": "etc/caddy/Caddyfile", "outcome": "read",
+      "detail": "declared view only: the adapted JSON needs `caddy adapt` (§12)" },
+    { "source": "config", "path": "etc/systemd/system/traefik.service",
+      "outcome": "not_attempted",
+      "detail": "static config may live in ExecStart; §6.1 refuses to publish it" }
+  ]
+}
+```
+
+- **`names[].kind` is not decoration.** `*.example.com` (wildcard in the first
+  label), `mail.*` (in the last), `~^www\d+\.` (a regex), `_` (nginx's discard
+  name) and an empty list do not match the same requests, and every engine spells
+  the difference its own way. A consumer that had to re-parse the string would be
+  re-implementing five matchers to answer one question, so the parse happens here,
+  once, per engine.
+- **`order` is a fact, not a precedence.** It is the declaration index within a
+  listen group, in inclusion and parse order. Which vhost actually answers is a
+  rule of each engine — nginx: exact, then longest leading wildcard, then longest
+  trailing wildcard, then the first matching regex in file order, then
+  `default_server`; apache: the first `<VirtualHost>` of a port is the default;
+  haproxy: `use_backend` conditions in file order; caddy: the first matching route
+  of a group; traefik: `priority`, else the rule's length. Publishing `order`
+  gives Phase 2 the input; publishing a winner would be publishing a judgment
+  (§1, §3.1).
+- **`layer` and `tls.mode` keep L4 honest.** A haproxy `mode tcp` frontend with
+  `ssl` and an nginx `ssl_preread` block route on SNI **without terminating**:
+  `tls.mode: "passthrough"` says the certificate is not on this host, and a reader
+  looking for a key file would otherwise conclude the audit missed one. `names[]`
+  carries the SNI name when the engine declares a one-to-one matcher; anything
+  richer (`map $ssl_preread_server_name`, `req_ssl_sni` inside a compound
+  condition) stays in `rules[]` verbatim.
+- **`backends[]` is where traffic goes, `rules[]` is what decides.** A
+  `use_backend app if is_app` produces one backend entry
+  (`{target: "app", target_kind: "upstream", conditions: ["is_app"]}`) and the ACL
+  **definition** appears once in `rules[]`, under its name. One line, one home:
+  publishing it in both arrays would give Phase 2 two rows for one rule and no way
+  to tell which is authoritative.
+- **No hostname is ever resolved.** `server app:8080` and `proxy_pass http://app`
+  stay as written, with `target_kind: "hostname"`. There is no DNS in the probe
+  (§8), and a resolver would make the output depend on when it ran.
+- **`condition` is published, never folded.** An apache `<VirtualHost>` inside
+  `<IfModule mod_ssl.c>` is active only if the module is; that state is a file
+  fact (`mods-enabled/*.load` symlinks on Debian, `LoadModule` lines under
+  `conf.modules.d` on RHEL), so the condition and the module's state are both
+  published and neither is collapsed into `enabled`.
+- **`origin.line` is the line of the declaration's opening** (`server {`,
+  `<VirtualHost`, `frontend`), because a human reviewing the audit has to open the
+  file and the offset is the only stable pointer.
+- **Every path in this collector's `data` is root-relative**, without a leading
+  slash: `sources[].path`, `config_paths[]`, `origin.path` and
+  `origin.realpath`. They are paths *inside the audited tree*, and the one
+  spelling is §6.8's, which the rest of the audit already uses (`machine`'s
+  `sources[]`, `supervisors`' `config_paths[]` and `markers[]`, `containers`'
+  socket). A leading slash here would invite a consumer to treat the string as a
+  host path and open the operator's machine — the exact confusion `--root`
+  exists to avoid. `provenance.paths[]` is the other convention and stays the
+  other convention: it is an absolute *host* path, read from `/proc/<pid>/exe`,
+  in a collector about executables (§6.21). Two collectors, two spellings, each
+  named by what it describes; within this collector there is one.
+- **There is no `version` field and no `binary`.** A version readable from a
+  configuration file does not exist for four of the five engines; the binary's
+  version is §6.10's business and the file's owner §6.21's. Inventing the join
+  here would mean guessing a package name — the local phase has both sides.
+- **`sources[]`** is §6.13's discipline: every path consulted appears, every one
+  that refused keeps its outcome, so "no web server on this host" is
+  distinguishable from "I did not look at this host's `/etc`". An engine whose
+  parser does not exist yet contributes two different answers, and the
+  difference is the point: its ladder records every entry point it looked for,
+  `absent` when the path does not exist; and when one does exist, it publishes
+  one `not_attempted` row per entry point, with `source: "config"`. A host with
+  no web server therefore stays `ok`; a host whose apache configuration this
+  build cannot read is `partial`, and the reason travels in `sources[]` as well
+  as in the status message.
+
+**Traefik: the provider is the subject, not an afterthought.** It is the one
+engine whose declaration usually is not a file, and the section is built so the
+fact cannot be faked:
+
+| Provider | Observable | What is published |
+|---|---|---|
+| `file` | yes | routers, services, entry points and TLS — the same fields as every other engine |
+| `docker`, `swarm`, `podman` | partly | the container labels, verbatim, with the container they belong to, through the same socket client as §6.18 — **not** normalized rows |
+| `etcd`, `consul`, `redis`, `zookeeper`, `nomad`, `kubernetes`, `ecs` | **no** | one `providers[]` row: `observable: false`, the configured endpoints, and the reason |
+
+Three refusals, spelled out because each one is a temptation:
+
+- **The API is out.** `GET 127.0.0.1:8080/api/rawdata` would be the effective
+  dynamic configuration — the best answer available — and it is forbidden:
+  `scripts/write-contract.sh` allows `AF_UNIX` and `AF_NETLINK` and never
+  `AF_INET`, so a loopback HTTP client fails the gate on every host. Traefik
+  exposes its API on an entry point (TCP), not on a unix socket, so the obstacle
+  is the project's contract; §12 carries the condition for reopening it.
+- **The etcd store is out.** `/var/lib/etcd/member/snap/db` is a bbolt file inside
+  a Raft cluster's journal, version-encoded, holding a few traefik keys among
+  thousands. A parser for it would be a wrong-positive machine, and rule 7
+  (`AGENTS.md`) is about not sending someone to a server at 3 a.m.
+- **The labels are not normalized.** Turning
+  ``Host(`app.example.com`) && PathPrefix(`/api`)`` plus middlewares plus priority
+  into `names[]`/`listen[]` is re-implementing traefik's router, and a partial
+  reimplementation fails silently on the cases it does not recognise. The labels
+  are published as labels; the local phase owns the semantics.
+
+**A declared provider that cannot be read forces `partial`**, even when the
+`file` provider answered completely: a host whose virtual hosts live in etcd must
+not present as a host without virtual hosts. That is §6.18's absence-of-evidence
+rule, applied to a configuration source instead of a runtime.
+
+**Secrets.** The audit file is archived and transmitted (§3), so the rule is the
+one §6.15 wrote for VPN material: a *path* is a fact, a *byte* is not.
+
+- never the content of `ssl_certificate_key`, haproxy `crt`, `SSLCertificateKeyFile`,
+  `acme.json`, `auth_basic_user_file`, `AuthUserFile`, `htpasswd`;
+- `key_present` is a `Stat` on the path, not a read;
+- a credential embedded in a target (`http://user:pass@host`, which `ProxyPass`
+  accepts) is redacted and its presence published as `credentials: true` — its
+  absence, not its value, is the fact;
+- a target that is a `unix:` socket publishes the socket path, never a query
+  string that may accompany it.
+
+**Status**: `ok` when every configured path answered and every declaration
+parsed; `partial`/`incomplete_data` when a file was `denied` or `unparsable` (an
+`Include` built from a `Define`d variable, or a template expansion, is
+`unparsable` and is never expanded); `ok` with `virtual_hosts: []` when no engine
+was found **and** every path in the ladder was consulted — the line §6.15 and
+§6.19 draw. `skipped` is never the code for "nothing found".
+
+**Non-root**: the configuration files are world-readable on a default
+installation, so the answer is complete; `autosave.json` is `0600` under
+`/var/lib/caddy`, haproxy's directory is sometimes `0750 root:haproxy`, and a
+config referencing a certificate in `/etc/ssl/private` only publishes the path.
+`partial`, with the refused path named in `sources[]` and in the instance's
+`outcome`.
+
+**Offline (`--root`)**: complete. This is the rare collector whose whole answer is
+a file read — the reason it carries no `exec` — so a mounted image answers
+everything, `enabled` included wherever activation is a file in the tree, and the
+status stays `ok`.
+
+**Meta**: `Name: "vhosts"`, `Summary: "Web servers and proxies: declared virtual
+hosts, listeners, backends, TLS"`, `RuntimeOnly: false`, `Privileged: true`
+(caddy's `autosave.json`, hardened haproxy directories), `Priority: 50`, not
+prerequisite, not exclusive, and **never `Stub`**. `Stub` means "`Collect` only
+returns `NotImplemented`", and that is false from the skeleton on: it publishes
+five engines as `not_attempted` rows in `sources[]` with `partial`, which is a
+gap named rather than an answer withheld. Flipping the flag per engine branch
+would be five edits to one shared line for an intermediate state nobody reads.
+`Priority` 50 is the
+default wave because there is nothing to order it against: no `Facts`
+dependency, no `exec`, no database to contend with.
+
+**Scope**: the host root only. The same declarations inside a container are the
+container's business — §6.18 publishes its `interior`, and reading another root is
+the same code against a different `ctx.Root`. That is a §12 candidate, because it
+needs the container inventory to name what it found.
+
+**Costs**: no dependency, no `exec`, no new error code, one `keywords.vhosts`
+block, and five parsers — one package each under `internal/vhosts/`, behind a
+model and a `Parser` interface frozen before the first of them (§2). Nothing in
+`internal/collect/vhosts/` changes when an engine is added, which is what lets
+five branches land without a conflict. The skeleton therefore lands more than
+the model: one package per engine holding a parser that reports
+`not_attempted`, the five `keywords.vhosts.<engine>` sub-blocks (budgets are the
+platform's, a sub-block belongs to its engine's owner), and the blank imports in
+`internal/collect/all`. Written in that order, an engine branch edits exactly
+one Go package, one YAML sub-block and its own fixtures.
+
+```yaml
+vhosts:
+  budget:                        # every value positive: a zero cap reads nothing (vpn, supervisors)
+    max_config_files: 32         # Debian reads nginx.conf, modules-enabled/*, conf.d/*, sites-enabled/*, mime.types
+    max_config_bytes: 65536      # ReadFileLimited; a truncated read is published as such
+    max_include_depth: 8         # a cycle is detected on realpath, not by running out of depth
+    max_declarations: 512
+    max_glob_matches: 64         # one include pattern never expands past this
+  nginx:
+    main: [ /etc/nginx/nginx.conf ]
+    disabled: [ /etc/nginx/sites-available ]
+  apache:
+    main: [ /etc/apache2/apache2.conf, /etc/httpd/conf/httpd.conf ]
+    disabled: [ /etc/apache2/sites-available ]
+  haproxy:
+    main: [ /etc/haproxy/haproxy.cfg ]
+  caddy:
+    autosave: [ /var/lib/caddy/.config/caddy/autosave.json, /root/.config/caddy/autosave.json ]
+    caddyfile: [ /etc/caddy/Caddyfile ]
+  traefik:
+    static: [ /etc/traefik/traefik.yml, /etc/traefik/traefik.yaml, /etc/traefik/traefik.toml ]
+```
+
+The parsers, in the order they are worth writing: **nginx** (a real tokenizer —
+`;`, `{}`, `#`, quoted strings with escapes, `$variables`; `stream{}` is L4),
+**apache** (no terminator, `<VirtualHost *:80 [::]:80>`, `Include`/
+`IncludeOptional` globs, `Define`/`${VAR}`, `Listen` in `ports.conf`, where a
+vhost declared on a port nothing listens on is a published gap and not a verdict),
+**haproxy** (a line grammar plus `defaults` inheritance: an absent directive is
+not `false`, it is whatever the section inherits, so an inherited value is
+published with the section it came from), **caddy** (the autosave JSON's
+`apps.http.servers.*.routes[]`, `match[].host[]`, `handle[].routes[]` upstreams;
+the Caddyfile is a declaration view and `adapted` is not claimed), **traefik** (the
+static file, the `file` provider, and the provider table above).
+
+**What this collector deliberately does not claim**: a vhost whose configuration
+is generated at runtime and never written to disk; the effective route for a
+request after regex, rewrite and middleware evaluation; which certificate is
+*served* (only which one is configured); the content of any secret; and the
+running state of any of it — which is `network`'s, `processes`'s and `systemd`'s,
+joined in Phase 2.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -2574,6 +2931,7 @@ alternative directory are closed lists, and the shadow directories are
 | sudo | yes (0440 sudoers) | `sudo -n -l` best-effort, else `skipped` |
 | ansible | no* | `/etc` scanned, root/home trees missing (`partial`) |
 | vpn | yes (0700 configs, tailscaled state) | world-readable configs published, interfaces complete; a refused directory is `denied` and named in `sources[]` (`partial`) |
+| vhosts | no* | configs complete (world-readable on a default install); caddy's `autosave.json` (0600) and a hardened haproxy directory refused → `partial`, named in `sources[]` |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
 `skipped` + explicit reason on hardening. **Every degradation must carry a
@@ -2904,6 +3262,37 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   walk, never published as consulted crontabs); a supervisord program list over
   `max_programs` (`partial`/`budget_exceeded`, our cap named); and `--root`
   (declarations answer, `observed: unknown`, no `runtime` row, status `ok`).
+- **Virtual hosts** (§6.22): the deck is one fixture root per engine, each with
+  the declaration that produces a wrong answer rather than a missing one. nginx:
+  a `sites-enabled/app` symlink into `sites-available/app` (one row,
+  `enabled: true`, both paths published, no duplicate), a sibling
+  `sites-available/old` nobody includes (`enabled: false`, still published), an
+  `include conf.d/*.conf` matching three files and one that does not parse
+  (`partial`), a `include` cycle (detected on realpath, not by exhausting the
+  depth), a `stream { server { listen 5432; proxy_pass db:5432; } }` (`layer:
+  tcp`, `names: []`), and a `server_name ~^www\d+\.` next to `*.example.com`
+  (two `names[].kind` values, neither re-spelled). apache: `<VirtualHost *:80
+  [::]:80>` with `ServerAlias`, a vhost inside `<IfModule mod_ssl.c>` with the
+  module enabled and with it absent (`condition` published both times, `enabled`
+  unchanged), a `Define`d `Include` (unparsable, never expanded), and
+  `ports.conf` missing the port a vhost declares (a published mismatch, not a
+  verdict). haproxy: two `bind` lines with a comma list, a `mode tcp` frontend
+  (`tls.mode: passthrough`), a `use_backend` whose ACL is also published once in
+  `rules[]`, a `server-template`, and a `defaults` section supplying the `mode`
+  a `listen` block does not repeat (inherited, with its origin). caddy: an
+  `autosave.json` with two servers and a `reverse_proxy` upstream, and a
+  Caddyfile-only root (`adapted` never claimed, the source detail naming
+  `caddy adapt`). traefik: a static file declaring `providers.file` plus
+  `providers.etcd` (**must** be `partial` with the provider named, never `ok`
+  with the file provider's rows alone); a docker-provider label set published
+  verbatim. Then the degradations: a refused `autosave.json` (`0600`,
+  `partial`/`permission_denied`, path in `sources[]`), a truncated file
+  (`budget_exceeded`, *our* cap in the note), and a `--root` fixture where every
+  engine answers and the status stays `ok`. A redaction test greps the **whole
+  marshalled envelope** for an invented password in a `proxy_pass` target and
+  for the body of a `.pem` fixture — field by field would let the next upstream
+  leak. Two runs on the same fixture must agree byte for byte: no map iteration,
+  no DNS, no absolute host path in `data`.
 - **The join** (§3.1): a golden fixture asserting the three edges *exist* —
   a `processes[].cgroup` equal to a `systemd.services[].control_group`, a
   `containers[].cgroup` equal to some process's cgroup, and a container's `pid`
@@ -3090,6 +3479,30 @@ Three things that look like VPNs and are not, for the same reason as the CNIs:
 `sshuttle`, `socat` port forwards and `stunnel` own no peers and no membership,
 and their exposure is an ordinary listening socket — which `network` (§6.9)
 already reports.
+
+### Web server declaration tiers deferred from §6.22
+
+Each is a tier of `vhosts`, not a new collector, and each is refused in the
+first cut for a stated reason rather than a missing afternoon:
+
+| Tier | What it adds | Why not v1 |
+|---|---|---|
+| `caddy adapt` (exec) | the Caddyfile's *effective* JSON | the output is the whole config with secret material in it, unavailable in `--root`, and it re-parses the file rather than the loaded config; the autosave JSON already gives the loaded configuration when Caddy runs |
+| haproxy admin socket (`show stat`, `show servers state`) | the running configuration — the only observation haproxy offers | `AF_UNIX`, so the write-contract allows it (the docker precedent), but the reply is a version-dependent text table, the socket is often `root:root 0600`, and §6.22's whole posture is that declarations are this collector's job |
+| traefik `api@internal` | the effective dynamic configuration, whatever provider produced it | `AF_INET` only: upstream exposes the API on an entry point, never on a unix socket. Reopening it means the write-contract gate learns a loopback exception — a project decision, not a parser |
+| `mod_macro` (apache) | `<Macro>`/`Use` expansions from `/etc/apache2/macro*` | a template language on top of the grammar; today the macro file and its uses are published as `unparsable` rather than expanded |
+| Caddy v1 | `Caddyfile`-only installations | a second, differently shaped grammar for a product EOL since 2020 |
+| `nginx -T` | include resolution as nginx itself sees it | it re-parses the files, not the master's loaded configuration, and it prints the config to stdout, secrets included: it buys an include walk we implement anyway and costs a redaction pass |
+| other roots | a container's `/etc/nginx` | the same code against a different `ctx.Root`, but it needs `containers` to name the instance; `containers[].interior` is the record that already exists |
+
+**Config-file ownership** is the join §6.22 cannot offer and therefore does not
+claim. `provenance` (§6.21) answers "who installed this *executable*", over the
+paths `/proc/<pid>/exe` names; nothing publishes a path→package index for
+arbitrary files, so "this vhost file belongs to no package" is computable only in
+the local phase, where the managers' file lists and `--collect-raw-pkgdb` are
+already on the table. Shipping that index from the probe means shipping the
+content of `/usr/share/doc` on every host — a size decision, not a parser, which
+is why it is written here rather than folded into §6.22.
 
 ### `initrd` (v2) — design kept, deferred
 
@@ -3316,6 +3729,24 @@ the contract; these are the trade-offs behind it.
   `internal/svc/`, landed in its own commit with the existing fixtures proving
   it changed nothing. A second copy of that parser is the private-fork failure
   mode this project is structured to prevent, one directory down.
+- **`vhosts` is one collector with five parsers** (§6.22). Five `results` keys
+  for "which virtual hosts does this host serve" would give five statuses and
+  five spellings of `listen`, `names` and `backends`; the local phase would
+  reconcile them before it could compare anything. The engines live in five
+  packages behind one model, and the model is written before the parsers so the
+  five branches cannot invent five shapes.
+- **`vhosts` carries no `exec`, so `--root` answers.** `nginx -T`,
+  `apachectl -S` and `caddy adapt` all re-parse files rather than report the
+  loaded configuration, and the first two print the config — secrets included —
+  to stdout. Refusing them keeps the collector complete on a mounted image and
+  keeps the redaction rule in one place. §12 carries the condition that would
+  reopen the tier.
+- **A declaration is not a serving state, and a remote provider is not an empty
+  list.** `vhosts` publishes what the files say; the socket, the pid and the
+  cgroup stay with `network`, `processes` and `systemd`, and Phase 2 joins them.
+  A traefik host whose virtual hosts live in etcd or Consul reports `partial`
+  with the provider named, never `ok` with an empty array — the absence-of-
+  evidence rule of §6.18 applied to a configuration source.
 
 ### Still open
 
