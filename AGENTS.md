@@ -236,8 +236,6 @@ are shared contracts, and everyone pays for them.
 | `supervisors` | implemented — the reference for splitting the declaration from the observation (`observed` is `up`/`down`/`unknown`, never "running"), for a marker vocabulary kept in configuration rather than in code, and for attributing a host-level marker set to one instance instead of all of them |
 | `vhosts` | implemented — the reference for **five grammars behind one frozen model** (`internal/vhosts/`, one package per engine, registered from `init()`), and for a collector that publishes declarations only: no exec, so it answers complete in `--root`; `enabled` is tri-state because haproxy's `-f` and traefik's flags live in ExecStart, which §6.1 refuses to read; and a traefik provider nobody can read is published as a row that forces `partial`, never as an empty list |
 
-Twenty collectors are implemented — the thirteen of the original scope plus
-`machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `accounts`
 Twenty-one collectors are implemented — the thirteen of the original scope
 plus `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17),
 `accounts` (§6.20), `provenance` (§6.21), `supervisors` (§6.19) and `vhosts`
