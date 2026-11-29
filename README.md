@@ -110,11 +110,13 @@ make staticcheck    # staticcheck, pinned version, run through `go run`
 make govulncheck    # vulnerability scan (needs network: the vulnerability DB)
 make repro-check    # two builds must produce identical bytes
 make write-contract # strace in a pinned container: no write, only AF_UNIX/AF_NETLINK, no shell
+make analysis-test  # Phase 2 loader tests (Python 3, standard library only)
 make ci             # all of the above; needs Docker for write-contract
 ```
 
-`.github/workflows/ci.yml` is the same gates, four jobs: static analysis,
-supply chain (`go mod verify`, vendor sync), build and test, and the
+`.github/workflows/ci.yml` is the same gates, five jobs: static analysis,
+supply chain (`go mod verify`, vendor sync), build and test, the Phase 2
+loader (`analysis/`, Python with the standard library only), and the
 write-and-socket contract (a full live audit under `strace` in a pinned
 `debian:bookworm-slim` container with `SYS_PTRACE`, the tree mounted
 read-only: no write, only `AF_UNIX`/`AF_NETLINK`, no shell). The published
