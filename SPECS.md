@@ -563,11 +563,19 @@ unix `DialContext`, **no docker CLI, no jq**:
 
 1. `GET /containers/json?all=true` → container list (id, name, image, state);
 2. `GET /containers/{id}/json` → `GraphDriver.Data.MergedDir`;
-3. `MergedDir` readable (root or docker group) → read the package DBs *by known
-   path* under it, same parsers, same normalized records, attributed to the
-   container;
-4. no `MergedDir` (btrfs/zfs/containerd-only) → container metadata only,
-   packages `skipped: "no readable merged dir"`.
+3. `MergedDir` readable (root or docker group) → read the container's own
+   `/etc/os-release` (then `/usr/lib/os-release`, §6.3's order) →
+   `containers[].distro = {id, version_id}`, the fact a consumer needs to
+   namespace this container's SBOM against *its* distribution instead of the
+   host's. The symlink chain is re-anchored **inside the merged root** — fsx
+   re-anchors an absolute target at the audited root, which would answer with
+   the host's identity — and a target that leaves the root is refused. No
+   readable os-release → `distro: null` (distroless, scratch): an answer, never
+   the host's distro;
+4. same condition → read the package DBs *by known path* under it, same
+   parsers, same normalized records, attributed to the container;
+5. no `MergedDir` (btrfs/zfs/containerd-only) → container metadata only,
+   `distro: null`, packages `skipped: "no readable merged dir"`.
 
 This needs no directory walk at all: we open a handful of known paths inside
 the merged root instead of indexing it. That is precisely why the syft approach
