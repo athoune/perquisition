@@ -484,6 +484,43 @@ func TestSysfsMasterSymlink(t *testing.T) {
 	}
 }
 
+// TestSysfsControlFileIsNotAnInterface is the container case: /sys/class/net
+// also holds driver control files, and bonding_masters is a regular file that
+// appears as soon as the bonding module is loaded (every container host and
+// many servers). Treating it as an interface publishes a phantom entry and
+// turns ten ENOTDIR reads into a failure, so a complete audit becomes partial
+// for an artifact that was never an interface (§1.3).
+func TestSysfsControlFileIsNotAnInterface(t *testing.T) {
+	files := fixtureMap()
+	files["/sys/class/net/bonding_masters"] = "bond0\n"
+	dir := enginetest.Tree(t, files)
+	enginetest.Symlink(t, dir, "../../../pci0000:00/0000:00:03.0", "sys/class/net/eth0/device")
+
+	res := collect(t, dir, enginetest.Options{}, nil)
+	d := dataOf(t, res)
+
+	if _, ok := ifaceNamed(d, "bonding_masters"); ok {
+		t.Fatal("bonding_masters is a control file, not an interface")
+	}
+	if len(d.Interfaces) != 3 {
+		t.Fatalf("interfaces = %d, want 3: the control file must not join the set", len(d.Interfaces))
+	}
+	s, ok := sourceOf(d, srcSysfs, "class/net/bonding_masters")
+	if !ok {
+		t.Fatal("the control file must publish an outcome, not vanish silently")
+	}
+	if s.Outcome != outcomeNotAttempted {
+		t.Fatalf("bonding_masters outcome = %s, want not_attempted", s.Outcome)
+	}
+	verdict := noteText(res)
+	if res.Error != nil {
+		verdict += res.Error.Message
+	}
+	if strings.Contains(verdict, "bonding_masters") {
+		t.Errorf("bonding_masters must not drive the verdict: %q", verdict)
+	}
+}
+
 // TestNetlinkIsNeverAttemptedInAFixture is the §11 determinism guard: netlink
 // describes the running kernel, so a fixture root must never consult it — on
 // any host, including the developer's Mac. Both queries are still published

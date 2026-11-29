@@ -85,7 +85,24 @@ func (r *run) readSysfs() {
 	}
 
 	for _, e := range entries {
-		r.readSysfsIface(e.Name())
+		name := e.Name()
+		// /sys/class/net is not a pure list of interfaces: the bonding driver
+		// publishes control files there (bonding_masters, and bonding_slaves on
+		// older kernels) as regular files. Reading <name>/address on one
+		// returns ENOTDIR, which would publish a phantom interface and turn ten
+		// failed reads into a partial result for an artifact that was never an
+		// interface (§1.3). Stat follows the symlink a real interface uses, so
+		// it answers what the directory entry's own type cannot.
+		info, statErr := r.ctx.Root.Stat("/sys/class/net/" + name)
+		switch {
+		case statErr != nil:
+			r.addErrSource(srcSysfs, "class/net/"+name, statErr)
+		case !info.IsDir():
+			r.addSource(srcSysfs, "class/net/"+name, outcomeNotAttempted, nil,
+				strptr("not an interface directory: /sys/class/net also holds driver control files"))
+		default:
+			r.readSysfsIface(name)
+		}
 	}
 
 	if len(r.carrierUnknown) > 0 {
