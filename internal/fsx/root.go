@@ -255,6 +255,27 @@ func (r *Root) IsDir(name string) bool {
 	return err == nil && info.IsDir()
 }
 
+// Canonical returns the in-root path of name with every symlink resolved — the
+// same resolution ReadFile performs, so it names the file that will actually be
+// read rather than the path it is reached by. Two spellings of one file
+// (/etc/nginx/sites-enabled/app and its target in sites-available) get the same
+// answer, which is what makes a declaration countable once (SPECS.md §6.22).
+//
+// It stays inside the tree for the same reason resolve does: an absolute
+// symlink target is re-anchored at the root, and a loop is an error rather than
+// a best guess. The answer is a collector path ("/etc/…"), never a host path:
+// a caller that only needs identity cannot learn where the tree is mounted.
+func (r *Root) Canonical(name string) (string, error) {
+	rel, err := r.resolve(name, true)
+	if err != nil {
+		return "", err
+	}
+	if rel == "." {
+		return "/", nil
+	}
+	return "/" + rel, nil
+}
+
 // OSPath returns the host path of an audited path, for the one kind of reader
 // that cannot go through the root at all: a third-party parser that takes a
 // path and opens the file itself (go-rpmdb does, and builds a sqlite DSN by

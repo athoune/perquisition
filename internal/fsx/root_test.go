@@ -252,3 +252,55 @@ func TestOSPathOnTheLiveRoot(t *testing.T) {
 		t.Fatalf("OSPath(/etc/hosts) = %q, which is another file", host)
 	}
 }
+
+// Canonical is the identity of a declaration file: two spellings of one file
+// must answer the same, or a collector counts a vhost twice (SPECS.md §6.22).
+func TestCanonicalResolvesTheOneFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "etc/nginx/sites-available/app", "server {}\n")
+	symlink(t, dir, "/etc/nginx/sites-available/app", "etc/nginx/sites-enabled/app")
+
+	root := openRoot(t, dir)
+	enabled, err := root.Canonical("/etc/nginx/sites-enabled/app")
+	if err != nil {
+		t.Fatalf("Canonical(enabled): %v", err)
+	}
+	available, err := root.Canonical("/etc/nginx/sites-available/app")
+	if err != nil {
+		t.Fatalf("Canonical(available): %v", err)
+	}
+	if enabled != available {
+		t.Fatalf("two spellings of one file: %q != %q", enabled, available)
+	}
+	if enabled != "/etc/nginx/sites-available/app" {
+		t.Fatalf("Canonical = %q, want the target path", enabled)
+	}
+}
+
+// An absolute symlink is re-anchored inside the root, so a canonical path can
+// never name something outside the audited tree.
+func TestCanonicalStaysInsideTheRoot(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "etc/real.conf", "x")
+	symlink(t, dir, "/../../../../etc/real.conf", "etc/evil.conf")
+
+	root := openRoot(t, dir)
+	got, err := root.Canonical("/etc/evil.conf")
+	if err != nil {
+		t.Fatalf("Canonical: %v", err)
+	}
+	if got != "/etc/real.conf" {
+		t.Fatalf("Canonical = %q, want /etc/real.conf", got)
+	}
+}
+
+func TestCanonicalLoopIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	symlink(t, dir, "/loop/b", "loop/a")
+	symlink(t, dir, "/loop/a", "loop/b")
+
+	root := openRoot(t, dir)
+	if _, err := root.Canonical("/loop/a"); !errors.Is(err, ErrSymlinkLoop) {
+		t.Fatalf("want ErrSymlinkLoop, got %v", err)
+	}
+}
