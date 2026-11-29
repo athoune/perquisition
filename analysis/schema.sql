@@ -13,9 +13,9 @@
 --      projects: a projection added later is a new table plus a backfill from
 --      JSON, never a re-run of the audit on someone else's server.
 --   2. A typed table exists only where SQL needs to join on it. `package` is
---      the first projection, not the shape of the database: `note`, `vuln_*`
---      and the process/path tables the service graph will need are the same
---      idea, one collector at a time.
+--      the first projection, not the shape of the database: `note`,
+--      `grype_run`/`vulnerability` and the process/path tables the service
+--      graph will need are the same idea, one collector at a time.
 --
 -- NULL means "the probe said nothing", never "empty": a dpkg stanza with no
 -- Version:, an audit whose privilege block `/proc` was unreadable, a container

@@ -62,7 +62,17 @@ The loader never substitutes `''`, `0` or `'unknown'` for a missing value:
   real state, `install ok not-installed`, not a damaged file);
 - `container = 0` means "not a container"; `NULL` means the probe did not say;
 - `data = NULL` means the probe sent `null`; the string `'null'` would be a
-  value, and it would be a lie.
+  value, and it would be a lie;
+- a package record with no `manager` or no `name` is **not a row**: it is
+  dropped and counted, and `load` prints the count next to the totals
+  (`2 package record(s) not projected: no manager or name`). An empty string
+  would be a package called `""`, and the next query would report it as fact.
+  The row is not renumbered either — the hole in `package.position` says which
+  `data.packages[position]` did not become a row.
+
+The same rule governs the envelope: a malformed one is refused as one sentence
+and exit code 2, never coerced. A missing `duration_ms` is not "instant", an
+unknown `status` is not "ok", and a note with no message is not a note.
 
 `--max-width` cuts long cells, visibly (`...`): a silently shortened fact reads
 like the whole fact.

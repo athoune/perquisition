@@ -42,6 +42,12 @@ SCHEMA_VERSION = 1
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 QUERIES_DIR = Path(__file__).with_name("queries")
 
+#: The four statuses of `engine.Status` (SPECS.md §3), mirrored here and in
+#: `schema.sql`'s CHECK. A probe that invents a fifth one is a major envelope
+#: change, so the loader refuses it by name instead of letting the database
+#: constraint fail mid-transaction.
+RESULT_STATUSES = ("ok", "partial", "error", "skipped")
+
 EXIT_REFUSED = 2
 
 
@@ -73,7 +79,15 @@ def read_envelope(path: str) -> dict[str, Any]:
 
 
 def check_envelope(where: str, envelope: dict[str, Any]) -> None:
-    """Refuse what cannot be stored, before any row is written."""
+    """Refuse what cannot be stored, before any row is written.
+
+    The type checks live here rather than at the insert: an envelope that the
+    JSON parser accepts but this function does not must fail as an `AuditError`
+    the operator can read, not as an `AttributeError` traceback halfway through
+    the load, after `audit` has already been written. `schema/envelope.schema.json`
+    says the same thing, but it is not installed on the machine that runs this
+    loader — this is the copy that is.
+    """
     missing = [key for key in ("schema_version", "probe", "audit", "results") if key not in envelope]
     if missing:
         raise AuditError(f"{where}: not an audit envelope, missing {', '.join(missing)}")
@@ -89,6 +103,12 @@ def check_envelope(where: str, envelope: dict[str, Any]) -> None:
             f"not the database"
         )
 
+    probe = envelope["probe"]
+    if not isinstance(probe, dict):
+        raise AuditError(f"{where}: probe is not an object")
+    if not isinstance(probe.get("name"), str) or not probe["name"]:
+        raise AuditError(f"{where}: probe.name is missing or is not a non-empty string")
+
     audit = envelope["audit"]
     if not isinstance(audit, dict):
         raise AuditError(f"{where}: audit is not an object")
@@ -97,8 +117,53 @@ def check_envelope(where: str, envelope: dict[str, Any]) -> None:
         raise AuditError(f"{where}: audit.id is missing or empty")
     if audit.get("mode") not in ("live", "offline"):
         raise AuditError(f"{where}: audit.mode {audit.get('mode')!r} is neither live nor offline")
-    if not isinstance(envelope["results"], dict):
+    privileges = audit.get("privileges")
+    if privileges is not None and not isinstance(privileges, dict):
+        raise AuditError(f"{where}: audit.privileges is not an object")
+
+    results = envelope["results"]
+    if not isinstance(results, dict):
         raise AuditError(f"{where}: results is not an object")
+    for collector in sorted(results):
+        check_result(where, collector, results[collector])
+
+
+def check_result(where: str, collector: str, result: Any) -> None:
+    """One collector's entry, as `engine.Result` declares it (SPECS.md §3)."""
+    if not isinstance(result, dict):
+        raise AuditError(f"{where}: results.{collector} is not an object")
+
+    status = result.get("status")
+    if status not in RESULT_STATUSES:
+        raise AuditError(
+            f"{where}: results.{collector}.status {status!r} is not one of "
+            f"{', '.join(RESULT_STATUSES)}"
+        )
+
+    # A missing duration is not "instant". Storing 0 for it is the same
+    # invention as reading a null `peak_rss_bytes` as "within budget"
+    # (SPECS.md §11), so the envelope is refused instead — `bool` is an `int`
+    # in Python and `True` would otherwise land as one whole millisecond.
+    duration = result.get("duration_ms")
+    if isinstance(duration, bool) or not isinstance(duration, int) or duration < 0:
+        raise AuditError(
+            f"{where}: results.{collector}.duration_ms {duration!r} is not a non-negative integer"
+        )
+
+    error = result.get("error")
+    if error is not None and not isinstance(error, dict):
+        raise AuditError(f"{where}: results.{collector}.error is not an object")
+
+    notes = result.get("notes")
+    if notes is None:
+        return
+    if not isinstance(notes, list):
+        raise AuditError(f"{where}: results.{collector}.notes is not a list")
+    for position, note in enumerate(notes):
+        # `note.message` is NOT NULL and `""` is a message-shaped lie: a note
+        # with no message is a probe defect, and it is refused here.
+        if not isinstance(note, dict) or not isinstance(note.get("message"), str) or not note["message"]:
+            raise AuditError(f"{where}: results.{collector}.notes[{position}] has no message")
 
 
 # --------------------------------------------------------------------------
@@ -223,6 +288,7 @@ def load(conn: sqlite3.Connection, where: str, envelope: dict[str, Any], replace
         results = 0
         notes = 0
         packages = 0
+        unprojected = 0
         for collector, result in sorted(envelope["results"].items()):
             error = result.get("error") or {}
             data = result.get("data")
@@ -236,11 +302,13 @@ def load(conn: sqlite3.Connection, where: str, envelope: dict[str, Any], replace
                 (
                     audit_id,
                     collector,
-                    result.get("status"),
+                    result["status"],
                     error.get("code"),
                     error.get("message"),
                     json_text(error["detail"]) if error.get("detail") is not None else None,
-                    result.get("duration_ms") or 0,
+                    # Validated as a non-negative integer by check_result: a
+                    # missing duration is refused, never stored as 0.
+                    result["duration_ms"],
                     # NULL means the probe sent null; "null" would be a string
                     # that reads like a value.
                     None if data is None else json_text(data),
@@ -251,33 +319,55 @@ def load(conn: sqlite3.Connection, where: str, envelope: dict[str, Any], replace
             for position, note in enumerate(result.get("notes") or []):
                 conn.execute(
                     "INSERT INTO note (audit_id, collector, position, message, path) VALUES (?,?,?,?,?)",
-                    (audit_id, collector, position, note.get("message", ""), note.get("path")),
+                    (audit_id, collector, position, note["message"], note.get("path")),
                 )
                 notes += 1
 
-            packages += insert_packages(conn, audit_id, collector, data)
+            written, skipped = insert_packages(conn, audit_id, collector, data)
+            packages += written
+            unprojected += skipped
 
-    return {"collectors": results, "notes": notes, "packages": packages}
+    return {
+        "collectors": results,
+        "notes": notes,
+        "packages": packages,
+        "unprojected_packages": unprojected,
+    }
 
 
-def insert_packages(conn: sqlite3.Connection, audit_id: str, collector: str, data: Any) -> int:
+def insert_packages(conn: sqlite3.Connection, audit_id: str, collector: str, data: Any) -> tuple[int, int]:
     """Project `packages` into its typed table.
 
     The one projection of this cut. It reads the normalized record of SPECS.md
     §6.10 and nothing else: the per-manager `sources[]` and the container
     metadata stay in `collector_result.data` until something needs to join on
     them.
+
+    Returns `(written, skipped)`. A record with no `manager` or no `name` cannot
+    become a row — both columns are `NOT NULL`, and an empty string is a
+    package-shaped lie that `no-version.sql` would then present as fact — so it
+    is dropped *and counted*, and the count reaches the operator. The position
+    is not renumbered: the hole in `package.position` is the evidence that
+    `data.packages[position]` was not projected.
     """
     if collector != "packages" or not isinstance(data, dict):
-        return 0
+        return 0, 0
     rows = data.get("packages")
     if not isinstance(rows, list):
-        return 0
+        return 0, 0
 
     written = 0
+    skipped = 0
     for position, record in enumerate(rows):
         if not isinstance(record, dict):
+            skipped += 1
             continue
+        manager = record.get("manager")
+        name = record.get("name")
+        if not (isinstance(manager, str) and manager and isinstance(name, str) and name):
+            skipped += 1
+            continue
+
         conn.execute(
             """
             INSERT INTO package (
@@ -288,8 +378,8 @@ def insert_packages(conn: sqlite3.Connection, audit_id: str, collector: str, dat
             (
                 audit_id,
                 position,
-                record.get("manager") or "",
-                record.get("name") or "",
+                manager,
+                name,
                 # NULL is a fact: dpkg keeps stanzas it never unpacked and
                 # writes no Version: for them (schema.sql, `package.version`).
                 record.get("version"),
@@ -304,7 +394,7 @@ def insert_packages(conn: sqlite3.Connection, audit_id: str, collector: str, dat
             ),
         )
         written += 1
-    return written
+    return written, skipped
 
 
 # --------------------------------------------------------------------------
@@ -447,9 +537,18 @@ def main(argv: list[str] | None = None) -> int:
             for path in args.files:
                 where = "stdin" if path == "-" else path
                 counts = load(conn, where, read_envelope(path), args.replace)
+                skipped = counts["unprojected_packages"]
                 print(
                     f"{where}: loaded {counts['collectors']} collectors, "
                     f"{counts['packages']} packages, {counts['notes']} notes"
+                    # A dropped record is a fact about the envelope, so it is
+                    # printed next to the counts it is missing from — silence
+                    # here is the silent-absence bug §1.3 forbids.
+                    + (
+                        f" ({skipped} package record(s) not projected: no manager or name)"
+                        if skipped
+                        else ""
+                    )
                 )
             conn.close()
             return 0

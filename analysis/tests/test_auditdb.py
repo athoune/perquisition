@@ -116,6 +116,94 @@ class TestLoad(DatabaseCase):
         self.assertIn("missing", str(caught.exception))
 
 
+class TestEnvelopeValidation(DatabaseCase):
+    """A malformed envelope is a refusal, not a traceback.
+
+    Each of these used to reach a `.get` on a string deep inside the load, which
+    is an `AttributeError`: exit 1, a Python stack on the operator's terminal,
+    and — worse — an `audit` row already written when it happened later than the
+    first insert. The loader's contract is the other one: `AuditError`, exit 2,
+    one sentence, nothing stored.
+    """
+
+    def refused(self, mutate) -> str:
+        envelope = envelope_with([])
+        mutate(envelope)
+        with self.assertRaises(auditdb.AuditError) as caught:
+            self.load(envelope)
+        # Refused before the first INSERT: a half-loaded audit is worse than
+        # none, because the next attempt says "already loaded".
+        self.assertEqual(self.rows("SELECT count(*) FROM audit")[0][0], 0)
+        return str(caught.exception)
+
+    def test_refuses_a_probe_that_is_not_an_object(self):
+        def mutate(envelope):
+            envelope["probe"] = "perquisition"
+
+        self.assertIn("probe", self.refused(mutate))
+
+    def test_refuses_a_probe_with_no_name(self):
+        def mutate(envelope):
+            envelope["probe"] = {"version": "0.4.0"}
+
+        self.assertIn("probe.name", self.refused(mutate))
+
+    def test_refuses_a_result_that_is_not_an_object(self):
+        def mutate(envelope):
+            envelope["results"]["packages"] = "boom"
+
+        self.assertIn("results.packages", self.refused(mutate))
+
+    def test_refuses_privileges_that_are_not_an_object(self):
+        def mutate(envelope):
+            envelope["audit"]["privileges"] = "root"
+
+        self.assertIn("privileges", self.refused(mutate))
+
+    def test_refuses_a_status_outside_the_closed_list(self):
+        def mutate(envelope):
+            envelope["results"]["packages"]["status"] = "fine"
+
+        self.assertIn("not one of", self.refused(mutate))
+
+    def test_refuses_a_missing_duration(self):
+        def mutate(envelope):
+            envelope["results"]["packages"]["duration_ms"] = None
+
+        self.assertIn("duration_ms", self.refused(mutate))
+
+    def test_refuses_a_boolean_duration(self):
+        # `True` is an `int` in Python and would load as one millisecond.
+        def mutate(envelope):
+            envelope["results"]["packages"]["duration_ms"] = True
+
+        self.assertIn("duration_ms", self.refused(mutate))
+
+    def test_refuses_a_negative_duration(self):
+        def mutate(envelope):
+            envelope["results"]["packages"]["duration_ms"] = -1
+
+        self.assertIn("duration_ms", self.refused(mutate))
+
+    def test_refuses_an_error_that_is_not_an_object(self):
+        def mutate(envelope):
+            envelope["results"]["packages"]["error"] = "offline"
+
+        self.assertIn("error", self.refused(mutate))
+
+    def test_refuses_a_note_without_a_message(self):
+        def mutate(envelope):
+            envelope["results"]["packages"]["notes"] = [{"path": "var/lib/dpkg/status"}]
+
+        self.assertIn("notes[0]", self.refused(mutate))
+
+    def test_refuses_an_empty_note_message(self):
+        def mutate(envelope):
+            envelope["results"]["packages"]["notes"] = [{"message": ""}]
+
+        self.assertIn("notes[0]", self.refused(mutate))
+
+
 class TestPackageProjection(DatabaseCase):
     def test_a_null_version_stays_null(self):
         self.load(
@@ -145,6 +233,40 @@ class TestPackageProjection(DatabaseCase):
         }
         counts = self.load(envelope)
         self.assertEqual(counts["packages"], 0)
+
+    def test_a_record_without_a_name_is_skipped_and_counted(self):
+        # `package.manager`/`name` are NOT NULL, so an unidentifiable record
+        # cannot be a row — and `{"manager": "dpkg", "name": ""}` would be a
+        # package called "", which `no-version.sql` would then show as fact.
+        counts = self.load(
+            envelope_with(
+                [
+                    {"manager": "dpkg", "name": "coreutils", "version": "9.1-1"},
+                    {"manager": "dpkg"},
+                    "not a record",
+                    {"name": "orphan"},
+                ]
+            )
+        )
+        self.assertEqual(counts["packages"], 1)
+        self.assertEqual(counts["unprojected_packages"], 3)
+        self.assertEqual(len(self.rows("SELECT 1 FROM package")), 1)
+        self.assertEqual(self.rows("SELECT name FROM package"), [("coreutils",)])
+
+    def test_a_skipped_record_leaves_its_position_empty(self):
+        # Positions are not renumbered: the hole in `package.position` is the
+        # evidence that `data.packages[position]` did not become a row.
+        self.load(
+            envelope_with(
+                [
+                    {"manager": "dpkg", "name": "coreutils", "version": "9.1-1"},
+                    {"manager": "dpkg"},
+                    {"manager": "dpkg", "name": "bash", "version": "5.2"},
+                ]
+            )
+        )
+        positions = [row[0] for row in self.rows("SELECT position FROM package ORDER BY position")]
+        self.assertEqual(positions, [0, 2])
 
 
 class TestQueries(DatabaseCase):
