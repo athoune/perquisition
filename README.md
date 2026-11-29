@@ -140,23 +140,32 @@ is not where `go-rpmdb` costs:
 ## Verify
 
 Every tag is published as a GitHub Release carrying both targets and a
-`SHA256SUMS` file. Two checks, in this order:
+`SHA256SUMS` file. Verify **the file you downloaded from that Release**, never
+a binary you rebuilt yourself:
 
 ```sh
-sha256sum -c perquisition-<version>-SHA256SUMS            # integrity
+gh release download <version>                               # the release assets
+
+sha256sum -c perquisition-<version>-SHA256SUMS              # integrity
 gh attestation verify \
   ./perquisition-<version>-linux-amd64 \
-  --repo athoune/perquisition                             # provenance
+  --repo athoune/perquisition                               # provenance
 ```
 
 (`shasum -a 256 -c` instead of `sha256sum` on macOS.)
 
-The first is the weak one and worth knowing why: the sums live on the same
-release page as the binary, so an attacker who replaces one replaces both. It
-catches corruption, not substitution.
+A locally built `make release` output is a **different artifact** by design: it
+embeds its own build timestamp, so its digest never matches the one on the
+release page, and it was never signed. Verifying it returns
+`HTTP 404: Not Found` — the correct answer to "who signed this file?", not a
+broken command.
 
-The second is the one that matters. It answers *where this binary came from*
-without trusting the download channel or this page: Fulcio issues a
+The `sha256sum` check is the weak one and worth knowing why: the sums live on
+the same release page as the binary, so an attacker who replaces one replaces
+both. It catches corruption, not substitution.
+
+The attestation check is the one that matters. It answers *where this binary
+came from* without trusting the download channel or this page: Fulcio issues a
 certificate binding a short-lived key to the identity of
 `.github/workflows/release.yml` in `athoune/perquisition`, `gh` fetches the
 attestation from GitHub and checks the binary's digest against it. Requires
