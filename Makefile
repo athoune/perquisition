@@ -36,7 +36,8 @@ export CONTAINER_IMAGE
 
 .PHONY: all build build-norpm run test test-race cover vet lint staticcheck \
         govulncheck mod-verify vendor-sync fmt check ci repro-check \
-        check-schema write-contract print-version release stubs vendor tidy clean
+        check-schema fixture write-contract print-version release stubs vendor \
+        tidy clean
 
 all: build
 
@@ -121,6 +122,32 @@ check: lint test
 # the schema belongs to the consumers.
 check-schema:
 	go test ./internal/engine/ -run 'TestFixturesMatchPublishedSchema' -count=1
+
+# The fixture consumers vendor (schema/fixtures/audit-offline.json), rebuilt
+# from the miniature tree committed beside it. Two rules, both learned from a
+# fixture that shipped as `0.0.0-dev` / `unknown`:
+#
+#  1. It comes from a STAMPED build — $(BIN) carries VERSION, COMMIT and
+#     BUILT_AT through ldflags. `go run` stamps internal/buildinfo's
+#     placeholders, and 0.0.0-dev sorts below every release by design (the
+#     envelope schema says so), which means every `probe.version >= …` rule a
+#     consumer writes rejects the project's own reference audit. Off a tag,
+#     `git describe` yields v0.6-N-gX and the probe normalises it to
+#     0.6.0+N.gX — build metadata that still names the build, and that
+#     consumers' semver compares as 0.6.0.
+#  2. The identity (hostname, machine_id, boot_id, resolved root) is sanitised
+#     by scripts/sanitize-fixture.py while the `probe` block is copied
+#     verbatim: provenance is the fixture's whole job. The test beside
+#     check-schema refuses a fixture that lost it.
+fixture: build
+	@set -eu; \
+	raw=$$(mktemp); \
+	trap 'rm -f "$$raw"' EXIT; \
+	$(BIN) --root schema/fixtures/root --sample 0 --pretty > "$$raw"; \
+	python3 scripts/sanitize-fixture.py < "$$raw" \
+	  > schema/fixtures/audit-offline.json.tmp; \
+	mv schema/fixtures/audit-offline.json.tmp schema/fixtures/audit-offline.json
+	@python3 -c "import json; p = json.load(open('schema/fixtures/audit-offline.json'))['probe']; print('fixture: probe %s (%s)' % (p['version'], p['commit']))"
 
 # The write and socket contract of SPECS.md §1.2/§11 runs inside a pinned
 # container: strace needs SYS_PTRACE, and the audit must not inherit the CI

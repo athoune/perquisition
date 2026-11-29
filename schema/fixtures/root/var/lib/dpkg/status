@@ -1,0 +1,30 @@
+Package: base-files
+Status: install ok installed
+Priority: required
+Architecture: amd64
+Version: 12.4+deb12u4
+Description: Debian base system miscellaneous files
+ Base system files shared between all Debian systems.
+
+Package: bash
+Status: install ok installed
+Priority: required
+Architecture: amd64
+Version: 5.2.15-2+b7
+Description: GNU Bourne Again SHell
+ POSIX shell, compatible with the Bourne shell.
+
+Package: openssl
+Status: install ok installed
+Priority: optional
+Architecture: amd64
+Version: 3.0.11-1~deb12u2
+Description: Secure Sockets Layer toolkit - cryptographic utility
+ This package is part of the OpenSSL project.
+
+
+Package: docker-buildx
+Status: install ok not-installed
+Priority: optional
+Section: admin
+Architecture: arm64

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,73 @@ func TestFixturesMatchPublishedSchema(t *testing.T) {
 		// Without a fixture this test passes vacuously, which is worse than
 		// failing: the schema would then be enforced nowhere.
 		t.Fatal("no fixture under schema/fixtures: the schema is unchecked")
+	}
+}
+
+// TestFixturesCarryAReleaseIdentity guards the one part of a committed fixture
+// that the schema validates but nothing could object to: `go run` stamps
+// internal/buildinfo's placeholders (Version "0.0.0-dev", Commit "unknown"),
+// and a fixture carrying them claims facts from no release — 0.0.0-dev sorts
+// below every release by design (the envelope schema says so), so every
+// `probe.version >= …` rule a consumer writes rejects the project's own
+// reference audit. The reference library's semver module refuses no less:
+// "no >= gate must ever accept it".
+//
+// `audit.root` is checked for the same reason in kind: a fixture naming a tree
+// nobody committed cannot be regenerated, which is how the previous one came
+// to say `analysis/tests/fixtures/root` years-worth of builds after analysis/
+// left this repository.
+//
+// The identity block is the one part scripts/sanitize-fixture.py must not
+// rewrite; this test is why it cannot drift. Semantics (statuses, errors) stay
+// with check-schema above and with the real validator the Python library runs.
+func TestFixturesCarryAReleaseIdentity(t *testing.T) {
+	entries, err := os.ReadDir(filepath.Join("..", "..", "schema", "fixtures"))
+	if err != nil {
+		t.Fatalf("reading schema/fixtures: %v", err)
+	}
+	identified := regexp.MustCompile(`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+	found := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		found++
+		name := entry.Name()
+		t.Run(name, func(t *testing.T) {
+			env := readJSON(t, filepath.Join("..", "..", "schema", "fixtures", name))
+
+			probe, _ := env["probe"].(map[string]any)
+			if probe == nil {
+				t.Fatal("fixture carries no probe block: no source can be named")
+			}
+			version, _ := probe["version"].(string)
+			if version == "0.0.0-dev" || !identified.MatchString(version) {
+				t.Errorf("probe.version %q is not an identified build: "+
+					"a fixture must come from a stamped `make build`, never `go run` "+
+					"(0.0.0-dev is the placeholder, and consumers' >= gates all reject it)",
+					version)
+			}
+			commit, _ := probe["commit"].(string)
+			if commit == "" || commit == "unknown" {
+				t.Errorf("probe.commit %q does not name a source: the fixture must say "+
+					"which commit produced these facts", commit)
+			}
+
+			audit, _ := env["audit"].(map[string]any)
+			root, _ := audit["root"].(string)
+			if root == "" {
+				t.Error("audit.root is missing: the fixture cannot say which tree it read")
+				return
+			}
+			if _, err := os.Stat(filepath.Join("..", "..", root)); err != nil {
+				t.Errorf("audit.root %q is not committed beside the fixture (%v): "+
+					"an artifact nobody can regenerate drifts in silence", root, err)
+			}
+		})
+	}
+	if found == 0 {
+		t.Fatal("no fixture under schema/fixtures: there is no identity to check")
 	}
 }
 

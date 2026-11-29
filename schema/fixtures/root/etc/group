@@ -1,0 +1,8 @@
+root:x:0:
+daemon:x:1:
+bin:x:2:
+sys:x:3:
+www-data:x:33:
+docker:x:999:ci
+users:x:1000:
+nogroup:x:65534:
