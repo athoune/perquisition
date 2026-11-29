@@ -123,8 +123,10 @@ func (l *ladder) list(dir string) ([]fs.DirEntry, Outcome, *string) {
 // read must not be published as one we read (SPECS.md §1.3).
 //
 // match sees file names only; directories are either descended (depth > 1) or
-// skipped as outside this ladder's shape.
-func (l *ladder) walkFiles(dir string, depth int, match func(name string) bool, files *[]string) (Outcome, bool) {
+// skipped as outside this ladder's shape. skipDir, when non-nil, prunes a
+// directory by name before it is consulted: a directory that is not a
+// declaration is not recorded as one.
+func (l *ladder) walkFiles(dir string, depth int, match func(name string) bool, skipDir func(name string) bool, files *[]string) (Outcome, bool) {
 	entries, outcome, _ := l.list(dir)
 	if outcome != OutcomeRead {
 		return outcome, outcome != OutcomeAbsent
@@ -139,7 +141,10 @@ func (l *ladder) walkFiles(dir string, depth int, match func(name string) bool, 
 			if depth <= 1 {
 				continue // beyond this ladder's shape, not beyond a budget
 			}
-			if _, sub := l.walkFiles(p, depth-1, match, files); sub {
+			if skipDir != nil && skipDir(e.Name()) {
+				continue // not a declaration: at's spools are not crontabs
+			}
+			if _, sub := l.walkFiles(p, depth-1, match, skipDir, files); sub {
 				degraded = true
 			}
 			continue

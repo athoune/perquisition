@@ -2046,7 +2046,7 @@ crash-looping, and it would be right about the pidfile.
 | dinit | `/etc/dinit.d/*` | `/run/dinit` (rundir) | service enabled in `boot` |
 | tmux | — (a tmux server declares nothing on disk) | `/tmp/tmux-<uid>/<socket>` (socket) | n/a |
 | screen | — | `/run/screen/S-<user>/<pid>.<tty>`, `/var/run/screen/…` (session) | n/a |
-| cron `@reboot` | `@reboot` lines in `/etc/crontab`, `/etc/cron.d/*`, `/var/spool/cron/*` (root) | `/run/crond.pid` (pidfile) | `@reboot` present |
+| cron `@reboot` | `@reboot` lines in `/etc/crontab`, `/etc/cron.d/*`, `/var/spool/cron/crontabs/*` and `…/tabs/*` (root) — `atjobs/` and `atspool/` sit beside them on any host with `at` installed and are not crontabs: they are pruned before the walk looks, not read and then discarded | `/run/crond.pid` (pidfile) | `@reboot` present |
 
 **Every path in the markers column is configuration, not code.** It lives in
 `keywords.supervisors.markers`: `paths[]` pairs a `supervisor`, an absolute

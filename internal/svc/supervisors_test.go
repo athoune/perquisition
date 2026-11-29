@@ -505,6 +505,35 @@ func TestConfigFileBudgetStopsTheLadder(t *testing.T) {
 	}
 }
 
+// at's own spools sit beside crontabs/ in /var/spool/cron on every Debian host
+// that has `at` installed. They are not crontabs: a job file parsed as one is a
+// declaration that does not exist, and listing them as consulted sources
+// mislabels what the audit read. They are pruned before the walk looks.
+func TestCronDoesNotReadAtSpools(t *testing.T) {
+	scan := svc.Cron(ctxFor(t, map[string]string{
+		"/var/spool/cron/crontabs/bob":   "@reboot /usr/local/bin/bob-job\n",
+		"/var/spool/cron/atjobs/0000a1b": "@reboot root /usr/bin/at-job\n",
+		"/var/spool/cron/atspool/0a1b2c": "binary-ish",
+		"/var/spool/cron/atjobs/.keep":   "",
+	}))
+
+	in := instance(t, scan, svc.KindCron, "default")
+	if got := names(in); got != "/usr/local/bin/bob-job" {
+		t.Fatalf("declared = %q, want only the user crontab's @reboot", got)
+	}
+	for _, s := range scan.Sources {
+		switch s.Path {
+		case "var/spool/cron/atjobs", "var/spool/cron/atspool":
+			t.Errorf("%s was consulted: at's spools are not crontabs", s.Path)
+		}
+	}
+	// The spool itself is still consulted, and its crontabs/ subdirectory with
+	// it: pruning two names must not prune the ladder.
+	if o := source(t, scan, "var/spool/cron/crontabs"); o != svc.OutcomeRead {
+		t.Errorf("var/spool/cron/crontabs = %q, want read", o)
+	}
+}
+
 // ---- context without a configuration -------------------------------------
 
 // A context with no keywords.yaml consults nothing and says so: an empty

@@ -74,7 +74,7 @@ func Supervisord(ctx *engine.Context) Scan {
 	var dirFiles []string
 	dirDegraded := false
 	for _, dir := range cfg.ConfigDirs {
-		outcome, degraded := l.walkFiles(dir, 1, isINIFile, &dirFiles)
+		outcome, degraded := l.walkFiles(dir, 1, isINIFile, nil, &dirFiles)
 		if outcome == OutcomeAbsent {
 			continue
 		}
