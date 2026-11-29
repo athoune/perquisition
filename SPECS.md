@@ -311,6 +311,15 @@ Three rules follow, and they are why this is a contract rather than advice:
   disabled (no foreign binary is ever executed against a mounted image), and
   config-level collectors (distribution, packages, sudo, ansible, systemd
   unit-file state) run unchanged.
+  One escape hatch exists, and it is named rather than implicit:
+  `Root.OSPath` returns the host path of an audited path for the one kind of
+  reader that cannot go through the root at all — a third-party parser that
+  opens the file itself (`go-rpmdb`, §6.10). The path comes from the same
+  resolver every other read uses, so it is symlink-free *inside* the root and
+  has the same chroot semantics: an absolute symlink in a mounted image points
+  at its in-root target, never at the operator's disk. The caller keeps the
+  obligations that are its own: refusing characters that change how its parser
+  opens the file, and accepting the path-to-descriptor window (§6.10, §13).
 - **Memory budget**: peak RSS ceiling at 200 MB, enforced with
   `debug.SetMemoryLimit` so the Go GC trades CPU for heap instead of letting the
   OOM killer take the process — a killed probe emits no JSON, which would

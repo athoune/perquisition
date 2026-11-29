@@ -188,3 +188,67 @@ func TestRelativeCollectorPathIsRejected(t *testing.T) {
 		t.Fatal("a relative path must be rejected: collectors always use absolute paths")
 	}
 }
+
+// OSPath exists for parsers that open a file themselves. It must hand out the
+// path the *resolver* sees, not the one the OS would follow: an absolute
+// symlink is re-anchored inside the tree, so a mounted image cannot point a
+// third-party parser at the operator's disk (SPECS.md §1.2).
+func TestOSPathResolvesThroughTheRoot(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "usr/lib/os-release", "ID=debian\n")
+	symlink(t, dir, "/usr/lib/os-release", "etc/os-release")
+
+	root := openRoot(t, dir)
+	host, err := root.OSPath("/etc/os-release")
+	if err != nil {
+		t.Fatalf("OSPath: %v", err)
+	}
+	want := filepath.Join(dir, "usr", "lib", "os-release")
+	if host != want {
+		t.Fatalf("OSPath = %q; want the in-root target %q", host, want)
+	}
+	body, err := os.ReadFile(host)
+	if err != nil {
+		t.Fatalf("read %q: %v", host, err)
+	}
+	if string(body) != "ID=debian\n" {
+		t.Fatalf("content = %q", body)
+	}
+}
+
+// A path that does not resolve is an error: a caller that opened the wrong
+// file read-only would report facts about the wrong host.
+func TestOSPathOfAMissingPathIsAnError(t *testing.T) {
+	root := openRoot(t, t.TempDir())
+	if host, err := root.OSPath("/var/lib/rpm/rpmdb.sqlite"); err == nil {
+		t.Fatalf("OSPath = %q, want an error", host)
+	}
+}
+
+// On the live root the mapping is the same file, whatever "/" is spelled as.
+func TestOSPathOnTheLiveRoot(t *testing.T) {
+	if _, err := os.Stat("/etc/hosts"); err != nil {
+		t.Skip("/etc/hosts is not present on this host")
+	}
+	root, err := Open("/")
+	if err != nil {
+		t.Fatalf("open /: %v", err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+
+	host, err := root.OSPath("/etc/hosts")
+	if err != nil {
+		t.Fatalf("OSPath: %v", err)
+	}
+	got, err := os.Stat(host)
+	if err != nil {
+		t.Fatalf("stat %q: %v", host, err)
+	}
+	want, err := os.Stat("/etc/hosts")
+	if err != nil {
+		t.Fatalf("stat /etc/hosts: %v", err)
+	}
+	if !os.SameFile(got, want) {
+		t.Fatalf("OSPath(/etc/hosts) = %q, which is another file", host)
+	}
+}
