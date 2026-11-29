@@ -321,3 +321,57 @@ vpn:
       # Presence and mode only: this file holds the node's private key.
       state_file: /var/lib/tailscale/tailscaled.state
       interface: tailscale0
+
+supervisors:
+  # Declaration ladders of the supervisor side (SPECS.md 6.19): what a root
+  # says it will run, read from files only. Presence markers (pidfiles,
+  # sockets, tmux/screen sessions) are runtime evidence and are configured
+  # with the collectors that publish them.
+  #
+  # Every budget is positive by contract: a zero cap is not "unlimited", it
+  # is a collector that reads nothing, and validation refuses it.
+  budget:
+    max_config_files: 16          # per kind: ini and crontab files
+    max_config_bytes: 65536       # per file
+    max_walk_depth: 2             # below a cron directory (crontabs/ is depth 2)
+    max_programs: 256             # declared names per instance, sorted, then cut
+    max_includes: 8               # supervisord [include], one level
+
+  # Two packagings, one ladder: Debian ships
+  # /etc/supervisor/supervisord.conf including conf.d/*.conf, RHEL ships
+  # /etc/supervisord.conf including supervisord.d/*.ini. config_paths[i] and
+  # config_dirs[i] are the two halves of one packaging.
+  supervisord:
+    config_paths:
+      - /etc/supervisor/supervisord.conf
+      - /etc/supervisord.conf
+    config_dirs:
+      - /etc/supervisor/conf.d
+      - /etc/supervisord.d
+
+  # s6 and runit both use /etc/service: a service is a directory with a `run`
+  # script, so both kinds legitimately declare the same name — and §6.19 keeps
+  # them separate rows, because the two managers' `down` semantics differ.
+  s6:
+    dirs:
+      - /etc/service
+      - /etc/s6-overlay/s6-rc.d
+  runit:
+    dirs:
+      - /etc/service
+      - /etc/sv
+
+  dinit:
+    dirs:
+      - /etc/dinit.d
+
+  # @reboot lines only: 6.19's ladder is about what starts at boot, not about
+  # the schedules this probe cannot evaluate from files alone. User crontabs
+  # live one level below /var/spool/cron (crontabs/ or tabs/), which the walk
+  # depth reaches without listing both spellings here.
+  cron:
+    paths:
+      - /etc/crontab
+    dirs:
+      - /etc/cron.d
+      - /var/spool/cron

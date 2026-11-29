@@ -24,17 +24,18 @@ var raw []byte
 
 // Keywords is the typed view of keywords.yaml.
 type Keywords struct {
-	Version   int       `yaml:"version"`
-	Exec      Exec      `yaml:"exec"`
-	Collector Collector `yaml:"collector"`
-	Walk      Walk      `yaml:"walk"`
-	Systemd   Systemd   `yaml:"systemd"`
-	Network   Network   `yaml:"network"`
-	Sudo      Sudo      `yaml:"sudo"`
-	Ansible   Ansible   `yaml:"ansible"`
-	Packages  Packages  `yaml:"packages"`
-	Machine   Machine   `yaml:"machine"`
-	Vpn       Vpn       `yaml:"vpn"`
+	Version     int         `yaml:"version"`
+	Exec        Exec        `yaml:"exec"`
+	Collector   Collector   `yaml:"collector"`
+	Walk        Walk        `yaml:"walk"`
+	Systemd     Systemd     `yaml:"systemd"`
+	Network     Network     `yaml:"network"`
+	Sudo        Sudo        `yaml:"sudo"`
+	Ansible     Ansible     `yaml:"ansible"`
+	Packages    Packages    `yaml:"packages"`
+	Machine     Machine     `yaml:"machine"`
+	Vpn         Vpn         `yaml:"vpn"`
+	Supervisors Supervisors `yaml:"supervisors"`
 }
 
 // Exec is the policy of the exec helper.
@@ -223,6 +224,51 @@ func (v *Vpn) Product(name string) *VpnProduct {
 	return nil
 }
 
+// Supervisors is the declaration side of the supervisor ladders (SPECS.md
+// §6.19, paid once in internal/svc and reused by a container's interior in
+// §6.18). Presence markers are absent on purpose: they are runtime evidence
+// and are configured with the collectors that publish them.
+type Supervisors struct {
+	Budget      SupervisorsBudget `yaml:"budget"`
+	Supervisord SupervisordPaths  `yaml:"supervisord"`
+	S6          ServiceDirs       `yaml:"s6"`
+	Runit       ServiceDirs       `yaml:"runit"`
+	Dinit       ServiceDirs       `yaml:"dinit"`
+	Cron        CronPaths         `yaml:"cron"`
+}
+
+// SupervisorsBudget bounds every read the ladders make. Like the VPN budgets,
+// each field must be positive: a zero is not "unlimited", it is a collector
+// that reads nothing, and validation refuses it.
+type SupervisorsBudget struct {
+	MaxConfigFiles int   `yaml:"max_config_files"`
+	MaxConfigBytes int64 `yaml:"max_config_bytes"`
+	MaxWalkDepth   int   `yaml:"max_walk_depth"`
+	MaxPrograms    int   `yaml:"max_programs"`
+	MaxIncludes    int   `yaml:"max_includes"`
+}
+
+// SupervisordPaths is one packaging: config_paths[i] is the main config,
+// config_dirs[i] its include directory (Debian and RHEL spell them
+// differently, and a host carries one of the two).
+type SupervisordPaths struct {
+	ConfigPaths []string `yaml:"config_paths"`
+	ConfigDirs  []string `yaml:"config_dirs"`
+}
+
+// ServiceDirs is a service-directory manager (s6, runit, dinit): a directory
+// whose children are the declared services.
+type ServiceDirs struct {
+	Dirs []string `yaml:"dirs"`
+}
+
+// CronPaths separates the files from the directories: /etc/crontab is one
+// file, /etc/cron.d and the spool are walked for user crontabs.
+type CronPaths struct {
+	Paths []string `yaml:"paths"`
+	Dirs  []string `yaml:"dirs"`
+}
+
 // Duration is a time.Duration that unmarshals from "15s".
 type Duration time.Duration
 
@@ -328,6 +374,30 @@ func (k *Keywords) validate() error {
 	}
 	if err := k.Vpn.validate(); err != nil {
 		return err
+	}
+	if err := k.Supervisors.validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validate refuses a supervisor ladder whose budgets would silently read
+// nothing, for the reason vpn.budget does (a zero cap is not "unlimited").
+func (s *Supervisors) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_config_files", int64(s.Budget.MaxConfigFiles)},
+		{"max_config_bytes", s.Budget.MaxConfigBytes},
+		{"max_walk_depth", int64(s.Budget.MaxWalkDepth)},
+		{"max_programs", int64(s.Budget.MaxPrograms)},
+		{"max_includes", int64(s.Budget.MaxIncludes)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: supervisors.budget.%s must be positive (a zero budget reads nothing)", b.name)
+		}
 	}
 	return nil
 }
