@@ -17,6 +17,7 @@ published as `0.1.0`.
 | probe version | collector | change |
 |---|---|---|
 | 0.1.0 | all v1 collectors | initial published data shapes (`SPECS.md` §6) |
+| 0.1.0 | machine | new collector: `type`, `hypervisor`, `platform`, `confidence`, `sources[]`, `dmi` (`SPECS.md` §6.13) |
 | 0.1.0 | packages | `containers[].distro`: each container's own os-release as `{id, version_id}`, `null` when the image carries none — read inside the container's merged root, never the host's |
 | 0.2.0 | vpn | new collector: `technologies[]` per product with `installed`/`configured`, and per-instance `state`, `role`, `auth`, `listen`, plus `secrets[]` naming the material an instance carries — never its bytes (`SPECS.md` §6.15) |
 | 0.3.0 | ip | new collector: interfaces, addresses, routes and `tables_visible` (`SPECS.md` §6.16) |
