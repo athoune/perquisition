@@ -375,3 +375,51 @@ supervisors:
     dirs:
       - /etc/cron.d
       - /var/spool/cron
+
+vhosts:
+  # Declared virtual hosts of five web servers (SPECS.md 6.22). The budgets
+  # below are the platform's: every engine reads through them, so two engines
+  # can never publish two meanings of "the file budget". One `<engine>` block
+  # below is its parser package's: it names the files the engine loads and the
+  # disabled tree its packaging keeps declarations in.
+  max_files_per_instance: 16      # per engine and host: a ladder, not a walk
+  max_bytes_per_file: 65536       # ReadFileLimited; a truncated read is ours
+  max_include_depth: 8            # a cycle is detected on realpath, not here
+  max_declarations: 512           # virtual hosts per engine
+  max_glob_matches: 64            # one include pattern never expands past this
+
+  # Debian ships sites-available/sites-enabled; RHEL has no disabled tree, and
+  # an empty list is the honest spelling of that.
+  nginx:
+    main: [/etc/nginx/nginx.conf]
+    disabled: [/etc/nginx/sites-available]
+
+  # Two packagings, one ladder: apache2.conf on Debian, httpd.conf on RHEL. The
+  # whole /etc/apache2 tree is Debian's; /etc/httpd is RHEL's, and the layout
+  # published with the server row is derived from which of the two answered.
+  apache:
+    main:
+      - /etc/apache2/apache2.conf
+      - /etc/httpd/conf/httpd.conf
+    disabled:
+      - /etc/apache2/sites-available
+
+  haproxy:
+    main: [/etc/haproxy/haproxy.cfg]
+
+  # autosave.json is the configuration caddy actually loaded; the Caddyfile is
+  # the declaration a human wrote, and the two disagree whenever `caddy adapt`
+  # is not in the loop. They are separate paths for that reason.
+  caddy:
+    autosave:
+      - /var/lib/caddy/.config/caddy/autosave.json
+      - /root/.config/caddy/autosave.json
+    caddyfile: [/etc/caddy/Caddyfile]
+
+  # Static configuration only: which providers traefik watches. The dynamic
+  # configuration of a remote provider has no file to read (SPECS.md 6.22).
+  traefik:
+    static:
+      - /etc/traefik/traefik.yml
+      - /etc/traefik/traefik.yaml
+      - /etc/traefik/traefik.toml

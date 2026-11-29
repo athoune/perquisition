@@ -36,6 +36,7 @@ type Keywords struct {
 	Machine     Machine     `yaml:"machine"`
 	Vpn         Vpn         `yaml:"vpn"`
 	Supervisors Supervisors `yaml:"supervisors"`
+	Vhosts      Vhosts      `yaml:"vhosts"`
 }
 
 // Exec is the policy of the exec helper.
@@ -269,6 +270,62 @@ type CronPaths struct {
 	Dirs  []string `yaml:"dirs"`
 }
 
+// Vhosts holds the ladders of the vhosts collector (SPECS.md §6.22).
+//
+// The budgets sit directly under `vhosts:` and belong to the platform: every
+// engine reads through them, so two engines can never publish two different
+// meanings of "the file budget". The five engine blocks are one shape each,
+// because the spec writes one YAML block per engine and a parser package owns
+// exactly one of them (AGENTS.md).
+type Vhosts struct {
+	// MaxFilesPerInstance bounds the files one engine may read for this host.
+	MaxFilesPerInstance int `yaml:"max_files_per_instance"`
+	// MaxBytesPerFile bounds one configuration file. A truncated read is
+	// published as ours, never handed to a parser.
+	MaxBytesPerFile int64 `yaml:"max_bytes_per_file"`
+	// MaxIncludeDepth bounds an Include chain, on top of the realpath cycle
+	// check: a cycle is detected by name, not by running out of depth.
+	MaxIncludeDepth int `yaml:"max_include_depth"`
+	// MaxDeclarations bounds the virtual hosts published per engine.
+	MaxDeclarations int `yaml:"max_declarations"`
+	// MaxGlobMatches bounds one include pattern's expansion.
+	MaxGlobMatches int `yaml:"max_glob_matches"`
+
+	Nginx   VhostPaths `yaml:"nginx"`
+	Apache  VhostPaths `yaml:"apache"`
+	Haproxy VhostPaths `yaml:"haproxy"`
+	Caddy   VhostPaths `yaml:"caddy"`
+	Traefik VhostPaths `yaml:"traefik"`
+}
+
+// VhostPaths is one engine's ladder: the files (or directories) the engine
+// loads, plus the disabled tree its packaging keeps declarations in.
+//
+// One type for five engines on purpose. The fields are the four shapes the
+// spec names — `main`, `disabled`, `autosave`, `caddyfile`, `static` — and a
+// parser that needs none of them simply does not read one. A per-engine type
+// would put five agents on one shared file, which is the conflict the layout
+// exists to avoid.
+type VhostPaths struct {
+	Main      []string `yaml:"main"`
+	Disabled  []string `yaml:"disabled"`
+	Autosave  []string `yaml:"autosave"`
+	Caddyfile []string `yaml:"caddyfile"`
+	Static    []string `yaml:"static"`
+}
+
+// Loaded is every path this engine's ladder names, in a stable order: the
+// loaded files first, the disabled tree last, because the two answer different
+// questions and a caller must not mix them (SPECS.md §6.22).
+func (v VhostPaths) Loaded() []string {
+	out := make([]string, 0, len(v.Main)+len(v.Autosave)+len(v.Caddyfile)+len(v.Static))
+	out = append(out, v.Main...)
+	out = append(out, v.Autosave...)
+	out = append(out, v.Caddyfile...)
+	out = append(out, v.Static...)
+	return out
+}
+
 // Duration is a time.Duration that unmarshals from "15s".
 type Duration time.Duration
 
@@ -377,6 +434,47 @@ func (k *Keywords) validate() error {
 	}
 	if err := k.Supervisors.validate(); err != nil {
 		return err
+	}
+	if err := k.Vhosts.validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validate refuses a vhosts block that would silently read nothing (§1.4), and
+// an engine with no ladder at all: an engine that names no path can never be
+// found, and "not found" would then be a claim about the host rather than about
+// the configuration.
+func (v *Vhosts) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_files_per_instance", int64(v.MaxFilesPerInstance)},
+		{"max_bytes_per_file", v.MaxBytesPerFile},
+		{"max_include_depth", int64(v.MaxIncludeDepth)},
+		{"max_declarations", int64(v.MaxDeclarations)},
+		{"max_glob_matches", int64(v.MaxGlobMatches)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: vhosts.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+	engines := []struct {
+		name string
+		val  VhostPaths
+	}{
+		{"nginx", v.Nginx},
+		{"apache", v.Apache},
+		{"haproxy", v.Haproxy},
+		{"caddy", v.Caddy},
+		{"traefik", v.Traefik},
+	}
+	for _, e := range engines {
+		if len(e.val.Loaded()) == 0 {
+			return fmt.Errorf("config: vhosts.%s names no loaded path; that engine could never be found", e.name)
+		}
 	}
 	return nil
 }
