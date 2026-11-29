@@ -116,6 +116,13 @@ and `schema/envelope.schema.json` stop agreeing. Actions are
 pinned by commit SHA and the linters by version, so a new release of either
 cannot turn a green tree red overnight.
 
+`.github/workflows/release.yml` is the release: on a `v*` tag it re-runs
+`make check`, builds the two targets, **attests** them (SLSA provenance through
+GitHub Artifact Attestations) and only then creates the GitHub Release with
+`dist/*` as assets — a failed attestation publishes nothing, never an unsigned
+binary. Publishing uses `gh`, already on the runner, so no third-party action
+is trusted for it. See **Verify** below for what a user does with that.
+
 Requirements: Go ≥ 1.25 (`os.Root`), no cgo, no network at build time
 (`vendor/` is committed, builds use `-mod=vendor`).
 
@@ -129,6 +136,37 @@ bytes), for its file, AF_NETLINK and exec tiers with no dependency. The binary
 is not where `go-rpmdb` costs:
 `vendor/` is 137 MB of source, 70 MB of it `modernc.org/libc` shims, and
 `-tags norpm` does not shrink that. See `DEPENDENCIES.md` §2.1.
+
+## Verify
+
+Every tag is published as a GitHub Release carrying both targets and a
+`SHA256SUMS` file. Two checks, in this order:
+
+```sh
+sha256sum -c perquisition-<version>-SHA256SUMS            # integrity
+gh attestation verify \
+  ./perquisition-<version>-linux-amd64 \
+  --repo athoune/perquisition                             # provenance
+```
+
+(`shasum -a 256 -c` instead of `sha256sum` on macOS.)
+
+The first is the weak one and worth knowing why: the sums live on the same
+release page as the binary, so an attacker who replaces one replaces both. It
+catches corruption, not substitution.
+
+The second is the one that matters. It answers *where this binary came from*
+without trusting the download channel or this page: Fulcio issues a
+certificate binding a short-lived key to the identity of
+`.github/workflows/release.yml` in `athoune/perquisition`, `gh` fetches the
+attestation from GitHub and checks the binary's digest against it. Requires
+`gh` ≥ 2.49 and network access to the GitHub API.
+
+What it does **not** prove: that the binary is safe. A compromised repository
+produces perfectly valid attestations — provenance narrows the trust decision
+to *this repository and this workflow*, it does not replace it. And like every
+signature, it only exists if someone runs the command: a check nobody performs
+blocks nothing.
 
 ## Layout
 

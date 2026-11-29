@@ -1,0 +1,69 @@
+# Release: build the shipped targets on a tag, attest them, then publish.
+# Local equivalent: `make release`. Verification is documented in README
+# ("Verify" section).
+#
+# Actions are pinned by commit SHA, not by a floating tag — the same rule as
+# ci.yml. The version sits in the trailing comment for Dependabot to bump.
+#
+# Artifact attestations require a PUBLIC repository: they are not available on
+# private user-owned repositories (GitHub Enterprise Cloud only). If the
+# repository goes private again, the attest step fails before anything is
+# published — the failure mode is "no release", never "an unsigned release".
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+# contents: write       create the Release and upload its assets.
+# id-token: write       the OIDC token Fulcio signs: keyless Sigstore, so this
+#                       repository stores no signing key to rotate or revoke.
+# attestations: write   store the attestation where `gh attestation verify`
+#                       looks for it.
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    name: build, attest, publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      # ci.yml also runs on this tag, but the two workflows are independent and
+      # nothing orders them. A tag must not publish a tree that fails the gate,
+      # so the release job repeats the fast one itself.
+      - name: gate
+        run: make check
+      # VERSION is passed explicitly, never left to `git describe`: a shallow
+      # checkout must not be able to name the artifacts differently from the
+      # tag it was pushed with.
+      - name: build dist
+        run: make release "VERSION=${GITHUB_REF_NAME}"
+      # Attest before publish: an attestation failure stops the release instead
+      # of shipping binaries nobody can verify.
+      - name: attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/perquisition-${{ github.ref_name }}-linux-amd64
+            dist/perquisition-${{ github.ref_name }}-linux-arm64
+            dist/perquisition-${{ github.ref_name }}-SHA256SUMS
+      # `gh` ships on the runner: publishing needs no third-party action, and a
+      # repository that pins everything by SHA gains nothing from trusting one
+      # more supplier for the simplest step of the job.
+      - name: publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A hyphenated tag (v0.4-rc1) is a semver prerelease: mark it so it
+          # does not steal the "latest" release pointer.
+          pre=
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/perquisition-* \
+            --verify-tag --generate-notes $pre
