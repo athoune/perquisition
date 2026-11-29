@@ -2,17 +2,17 @@
   "schema_version": "1.0.0",
   "probe": {
     "name": "perquisition",
-    "version": "0.6.0+1.g788127b",
-    "commit": "788127b",
-    "built_at": "2026-11-29T20:03:28Z",
+    "version": "0.6.0+2.ge2e64e3",
+    "commit": "e2e64e3",
+    "built_at": "2026-11-29T20:07:49Z",
     "config_sha256": "711e87fc887bbb70e3c5927bd3f64998628f6dfede29bcc909eb99d250b87080"
   },
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-11-29T20:03:29.756Z",
-    "finished_at": "2026-11-29T20:03:29.763Z",
-    "duration_ms": 6,
+    "started_at": "2026-11-29T20:07:51.334Z",
+    "finished_at": "2026-11-29T20:07:51.338Z",
+    "duration_ms": 3,
     "hostname": "fixture",
     "machine_id": null,
     "boot_id": null,
@@ -589,7 +589,7 @@
     "vhosts": {
       "status": "ok",
       "error": null,
-      "duration_ms": 1,
+      "duration_ms": 0,
       "data": {
         "servers": [],
         "virtual_hosts": [],
@@ -656,7 +656,7 @@
     "vpn": {
       "status": "ok",
       "error": null,
-      "duration_ms": 2,
+      "duration_ms": 0,
       "data": {
         "technologies": [],
         "sources": [
