@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Write and socket contract (SPECS.md §1.2, §6.16, §8, §11).
 #
-# Runs a full, live audit of the host under strace and proves two properties
+# Runs a full, live audit of the host under strace and proves three properties
 # the probe promises and no unit test can see:
 #
 #   1. no write on the host filesystem: no creat/unlink/rename/mkdir/…, and no
@@ -11,6 +11,18 @@
 #   2. the only socket address families ever created are AF_UNIX (the Docker
 #      socket, §6.10) and AF_NETLINK (the `ip` tier, §6.16). No AF_INET or
 #      AF_INET6, ever.
+#   3. no shell is ever executed: every execve/execveat names its target
+#      directly, argv only, so nothing in the run is re-parsed (the execx
+#      contract). The match is on the execve path — the path the kernel
+#      actually executes, not argv[0], which is a caller-chosen string.
+#      A helper that is itself a shell script does not trip it, because the
+#      kernel loads its interpreter inside the same execve and strace never
+#      sees a second one — but a helper that spawns `sh -c` does, and should:
+#      the re-parsing happens either way.
+#
+# The script also prints every distinct binary the run executed (sorted):
+# that is the list a reader of the contract asks for first, and it keeps the
+# "no shell" claim readable — here is what *was* executed instead.
 #
 # The second trace is not redundant with the DialContext test of §8: a netlink
 # socket never goes through DialContext, so the no-network gate would pass
@@ -26,6 +38,8 @@
 # provides the pinned container CI uses (SYS_PTRACE, tree mounted read-only).
 # Set TRACE=/path/to/trace to skip the run and parse an existing trace instead —
 # that is how the parser is tested on a developer's machine without a Linux host.
+# The trace set includes execve/execveat, so a trace recorded before those
+# syscalls were added predates check 3: regenerate it rather than parse it.
 set -euo pipefail
 export LC_ALL=C
 
@@ -66,7 +80,7 @@ else
 
 	echo "write-contract: tracing a full live audit under strace…" >&2
 	"${trace_runner[@]}" strace -f -qq -s 512 -o "$trace" \
-		-e trace=openat,openat2,creat,unlink,unlinkat,rmdir,mkdirat,rename,renameat,renameat2,symlinkat,linkat,truncate,ftruncate,socket \
+		-e trace=openat,openat2,creat,unlink,unlinkat,rmdir,mkdirat,rename,renameat,renameat2,symlinkat,linkat,truncate,ftruncate,socket,execve,execveat \
 		"$BIN" --sample 0 >/dev/null
 fi
 
@@ -118,7 +132,37 @@ if [ "${netlink:-0}" -eq 0 ]; then
 	status=1
 fi
 
+# 5. At least one execve was seen. The probe binary's own execve is in the
+#    trace, so zero means the trace set predates this check (see header) or
+#    the filter silently dropped execve — a gate measuring nothing.
+exec_count=$(grep -cE 'execve(at)?\(' "$trace" || true)
+if [ "${exec_count:-0}" -eq 0 ]; then
+	echo "write-contract: no execve in the trace: this gate measured nothing (regenerate the trace: the set now includes execve/execveat)" >&2
+	status=1
+fi
+
+# 6. No shell, anywhere in the traced tree (hard gate — see header). The
+#    comparison is on the execve path only: argv is not matched, because argv[0]
+#    is a caller-chosen string and judging it would be guessing (rule 7). The
+#    path is what the kernel executes, and it is a fact.
+exec_list=$(grep -oE 'execve(at)?\(([A-Za-z_0-9]+, )?"[^"]+"' "$trace" \
+	| sed -E 's/^execve(at)?\(([A-Za-z_0-9]+, )?"//; s/"$//' \
+	| sort -u || true)
+shell_execs=$(printf '%s\n' "$exec_list" | grep -E '(^|/)(sh|bash|dash|ash|zsh|ksh|csh|tcsh|fish)$' || true)
+if [ -n "$shell_execs" ]; then
+	echo "write-contract: shell execution (the probe passes argv, never a string for a shell to re-parse):" >&2
+	printf '%s\n' "$shell_execs" | sed 's/^/  /' >&2
+	status=1
+fi
+
 if [ "$status" -eq 0 ]; then
-	echo "write-contract: ok — no write-capable syscall; only AF_UNIX/AF_NETLINK sockets ($netlink netlink)" >&2
+	echo "write-contract: ok — no write-capable syscall; only AF_UNIX/AF_NETLINK sockets ($netlink netlink); no shell ($exec_count execs)" >&2
+fi
+
+# 7. Evidence, printed whatever the verdict: every distinct path the run
+#    executed, sorted. This is the list the reader of the contract asks for
+#    first, and it is what makes "no shell" checkable rather than asserted.
+if [ -n "$exec_list" ]; then
+	printf '%s\n' "$exec_list" | sed 's/^/  exec: /'
 fi
 exit "$status"
