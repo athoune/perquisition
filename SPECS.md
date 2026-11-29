@@ -2433,12 +2433,13 @@ lookup opens the database `packages` also opens, so they must not share a wave),
 not exclusive, not prerequisite, no `Stub`.
 
 **Costs**: no new dependency and no new error code; the one dependency touched
-is `go-rpmdb`, already linked for §6.10. The rpm candidate list and the
-containment guard for its OS path are duplicated from `packages`, where both are
-unexported. That duplication is temporary and has a named owner: the
-`engine/ospath` branch adds `Root.OSPath` to `fsx` (§4), after which this
-collector drops its copy — the same change removes `packages`' false refusal of
-an image whose database is reached through an absolute symlink. No
+is `go-rpmdb`, already linked for §6.10. The rpm database is opened through
+`Root.OSPath` (`fsx`, §4) — the same call `packages` makes, so an image whose
+database is reached through an absolute symlink is read instead of refused, and
+nothing outside the audited tree is ever handed to a parser. What stays local to
+the collector is the four-line DSN guard ('?' or '#' would turn a read-only
+sqlite open into something else) and the candidate list, both of which belong to
+whoever calls `go-rpmdb` rather than to the root abstraction. No
 `keywords.yaml` block either: the walk roots, the location classes and the
 alternative directory are closed lists, and the shadow directories are
 `exec.path`, which already exists.

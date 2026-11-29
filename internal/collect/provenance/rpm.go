@@ -4,7 +4,6 @@ package provenance
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,7 +14,6 @@ import (
 	_ "github.com/glebarez/go-sqlite"
 
 	"github.com/athoune/perquisition/internal/engine"
-	"github.com/athoune/perquisition/internal/fsx"
 	"github.com/athoune/perquisition/internal/pkgdb"
 )
 
@@ -60,9 +58,19 @@ func lookupRPM(ctx *engine.Context, wanted map[string]bool) managerOutcome {
 		dbPath := candidate
 		res.cov.DB = &dbPath
 
-		host, err := rpmOSPath(ctx.Root, candidate)
+		host, err := ctx.Root.OSPath(candidate)
 		if err != nil {
-			attempts = append(attempts, problem{engine.CodeIncomplete, err.Error()})
+			attempts = append(attempts, problem{engine.CodeIncomplete, errText(err)})
+			continue
+		}
+		// go-rpmdb builds a sqlite DSN with fmt.Sprintf("file:%s?mode=ro…"),
+		// so a '?' or '#' in the path would truncate the query and the database
+		// would be opened read-write — a write on an audited tree, which §1.2
+		// forbids outright. Refuse rather than guess at sqlite's parsing.
+		if strings.ContainsAny(host, "?#") {
+			attempts = append(attempts, problem{engine.CodeIncomplete, fmt.Sprintf(
+				"%s: path contains a character that would change how the database is opened",
+				candidate)})
 			continue
 		}
 		handle, err := rpmdb.Open(host)
@@ -137,33 +145,4 @@ func lookupRPM(ctx *engine.Context, wanted map[string]bool) managerOutcome {
 	}
 	res.cov.Note = &note
 	return res
-}
-
-// rpmOSPath maps an audited path onto a real OS path for go-rpmdb.
-//
-// This is a deliberate duplicate of the helper in `packages` (unexported
-// there): the collector contract forbids sharing code through a private import,
-// and moving it to fsx is an engine change with its own branch. The reasoning
-// is the same and worth restating: the path is refused unless it resolves
-// inside the audited tree, because go-rpmdb builds its sqlite DSN by
-// concatenation and an absolute symlink in a mounted image must not point the
-// probe at the operator's own disk (§1.2).
-func rpmOSPath(root *fsx.Root, name string) (string, error) {
-	joined := filepath.Join(root.Dir(), filepath.FromSlash(name))
-	if strings.ContainsAny(joined, "?#") {
-		return "", fmt.Errorf("%s: path contains a character that would change how the database is opened", name)
-	}
-	resolved, err := filepath.EvalSymlinks(joined)
-	if err != nil {
-		return "", fmt.Errorf("%s: cannot be resolved inside the audited root: %s", name, errText(err))
-	}
-	base := filepath.Clean(root.Dir())
-	if canonical, err := filepath.EvalSymlinks(base); err == nil {
-		base = canonical
-	}
-	rel, err := filepath.Rel(base, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("%s resolves outside the audited root", name)
-	}
-	return resolved, nil
 }
