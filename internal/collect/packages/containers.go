@@ -1,33 +1,23 @@
 package packages
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"net"
-	"net/http"
 	"net/url"
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
+	"github.com/athoune/perquisition/internal/dockerapi"
 	"github.com/athoune/perquisition/internal/engine"
 )
 
-// Container inventory bounds. The Docker API is local IPC (SPECS.md §1.2
-// explicitly allows the unix socket), but it is still an unbounded source: a
-// host with thousands of stopped containers and a daemon that answers slowly
-// must not eat the collector's deadline.
-const (
-	maxContainers     = 1000
-	maxDockerResponse = 8 << 20
-	dockerDialTimeout = 3 * time.Second
-	dockerTimeout     = 10 * time.Second
-)
+// Container inventory bound. The API itself is bounded by internal/dockerapi:
+// one response, one dial, one timeout, shared with the containers collector
+// (§6.18) so the two cannot disagree about what "the API budget" means.
+const maxContainers = 1000
 
 // dockerListEntry is the subset of GET /containers/json this collector reads.
 type dockerListEntry struct {
@@ -82,10 +72,10 @@ func scanContainers(ctx *engine.Context, out *data, probs *[]problem, notes *[]s
 	// The socket path is rooted like everything else: on the live host
 	// Root.Dir() is "/", so this is the configured absolute path.
 	addr := filepath.Join(ctx.Root.Dir(), filepath.FromSlash(sock))
-	client, closeIdle := dockerClient(addr, requestTimeout(ctx))
-	defer closeIdle()
+	client := dockerapi.Dial(addr, dockerapi.TimeoutFor(ctx, 0))
+	defer client.Close()
 
-	body, err := dockerGet(ctx, client, "/containers/json?all=true")
+	body, err := client.Get(ctx, "/containers/json?all=true")
 	if err != nil {
 		*probs = append(*probs, dockerProblem(sock, err))
 		return
@@ -130,7 +120,7 @@ func scanContainers(ctx *engine.Context, out *data, probs *[]problem, notes *[]s
 
 // scanContainer inspects one container and, when it has a readable merged
 // root, runs the same five managers inside it.
-func scanContainer(ctx *engine.Context, client *http.Client, entry dockerListEntry,
+func scanContainer(ctx *engine.Context, client *dockerapi.Client, entry dockerListEntry,
 	out *data, probs *[]problem) container {
 	id := entry.ID
 	if len(id) > 12 {
@@ -143,7 +133,7 @@ func scanContainer(ctx *engine.Context, client *http.Client, entry dockerListEnt
 		State: entry.State,
 	}
 
-	body, err := dockerGet(ctx, client, "/containers/"+url.PathEscape(entry.ID)+"/json")
+	body, err := client.Get(ctx, "/containers/"+url.PathEscape(entry.ID)+"/json")
 	if err != nil {
 		c.Reason = "inspect failed"
 		*probs = append(*probs, problem{
@@ -224,9 +214,8 @@ func scanContainer(ctx *engine.Context, client *http.Client, entry dockerListEnt
 func reachableSocket(ctx *engine.Context, probs *[]problem, notes *[]string) string {
 	for _, sock := range ctx.Config.Packages.DockerSockets {
 		addr := filepath.Join(ctx.Root.Dir(), filepath.FromSlash(sock))
-		conn, err := net.DialTimeout("unix", addr, dockerDialTimeout)
+		err := dockerapi.Probe(addr)
 		if err == nil {
-			_ = conn.Close()
 			return sock
 		}
 		switch {
@@ -246,75 +235,14 @@ func reachableSocket(ctx *engine.Context, probs *[]problem, notes *[]string) str
 	return ""
 }
 
-// dockerClient talks to one unix socket. The URL host never reaches the
-// network: DialContext ignores it and opens the socket instead, so no DNS
-// lookup and no TCP dial happens (SPECS.md §8 asserts this in a test).
-func dockerClient(addr string, timeout time.Duration) (*http.Client, func()) {
-	transport := &http.Transport{
-		DialContext: func(dialCtx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(dialCtx, "unix", addr)
-		},
-	}
-	return &http.Client{Transport: transport, Timeout: timeout}, transport.CloseIdleConnections
-}
-
-// requestTimeout caps the HTTP budget at whatever is left of the collector's
-// deadline, so a slow daemon cannot be the reason the whole result is late.
-func requestTimeout(ctx *engine.Context) time.Duration {
-	timeout := dockerTimeout
-	if deadline, ok := ctx.Deadline(); ok {
-		if left := time.Until(deadline); left > 0 && left < timeout {
-			timeout = left
-		}
-	}
-	return timeout
-}
-
-// dockerError is a response that is not 200, with the status kept so the
-// problem keeps its own code instead of collapsing into "incomplete".
-type dockerError struct {
-	status int
-}
-
-func (e *dockerError) Error() string {
-	return fmt.Sprintf("docker API answered %d", e.status)
-}
-
-func dockerGet(ctx context.Context, client *http.Client, path string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker"+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDockerResponse+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > maxDockerResponse {
-		return nil, fmt.Errorf("response larger than %d bytes", maxDockerResponse)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, &dockerError{status: resp.StatusCode}
-	}
-	return body, nil
-}
-
 // dockerProblem maps an API failure onto the closed code list: a refusal is a
 // permission problem (the coverage matrix's "without socket access", SPECS.md
 // §7), everything else is incomplete data.
 func dockerProblem(sock string, err error) problem {
-	var de *dockerError
-	if errors.As(err, &de) &&
-		(de.status == http.StatusUnauthorized || de.status == http.StatusForbidden) {
+	if dockerapi.IsRefusal(err) {
 		return problem{
 			code:    engine.CodePermission,
-			message: fmt.Sprintf("docker socket %s: daemon refused the request (%d)", sock, de.status),
+			message: fmt.Sprintf("docker socket %s: daemon refused the request", sock),
 		}
 	}
 	return problem{
