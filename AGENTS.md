@@ -236,14 +236,10 @@ are shared contracts, and everyone pays for them.
 | `supervisors` | **specified, not written** (§6.19, SPECS v0.8) — declarations and presence markers only (`supervisord`, s6, runit, dinit, tmux, screen, `@reboot`), with observation left to the process table |
 | `vhosts` | implemented — the reference for **five grammars behind one frozen model** (`internal/vhosts/`, one package per engine, registered from `init()`), and for a collector that publishes declarations only: no exec, so it answers complete in `--root`; `enabled` is tri-state because haproxy's `-f` and traefik's flags live in ExecStart, which §6.1 refuses to read; and a traefik provider nobody can read is published as a row that forces `partial`, never as an empty list |
 
-Nineteen collectors are implemented — the thirteen of the original scope plus
+Twenty collectors are implemented — the thirteen of the original scope plus
 `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `accounts`
-(§6.20) and `provenance` (§6.21) — and two more are specified as targets:
-`containers` (§6.18) and `supervisors` (§6.19), registered as `Meta.Stub` so the
-envelope stays complete while they are written. `vhosts` (§6.22) is landing
-engine by engine: the model, the collector and nginx are in, and a host that
-carries an engine whose parser is not written is `partial` with
-`not_attempted` in `sources[]`, never `ok` with nothing — which is why it never
-sets `Meta.Stub`. `Meta.Stub` stays in the contract for exactly that reason,
-and `make stubs` prints whichever remain. New collector work still follows the
-one-agent-one-package rule above.
+(§6.20), `provenance` (§6.21) and `vhosts` (§6.22) — and two are specified as
+targets: `containers` (§6.18) and `supervisors` (§6.19), registered as
+`Meta.Stub` so the envelope stays complete while they are written. `Meta.Stub`
+stays in the contract for exactly that reason, and `make stubs` prints whichever
+remain. New collector work still follows the one-agent-one-package rule above.
