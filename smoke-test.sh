@@ -7,6 +7,15 @@
 #
 #   ./smoke-test.sh kitten > audit.json            # JSON only
 #   ./smoke-test.sh kitten > audit.json 2>run.log  # progress kept aside
+#
+# Write beside the file and rename on success:
+#
+#   ./smoke-test.sh kitten > audit.json.new 2>run.log && mv audit.json.new audit.json
+#
+# The shell truncates `> audit.json` before this script starts, so a run that
+# dies here — no dist build for the current version, wrong arch, ssh refused —
+# leaves an empty file where the previous audit was. That has already cost one
+# audit in this repository.
 set -euo pipefail
 
 if [ $# -lt 1 ]; then
