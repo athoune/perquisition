@@ -13,19 +13,23 @@ lives in [`SPECS.md`](SPECS.md); dependency policy in
 ## Status
 
 Phase 1 is **feature-complete**: the engine, the contracts and all thirteen v1
-collectors are implemented, plus the `machine` (`SPECS.md` §6.13) and `vpn`
-(§6.15) collectors — fifteen in all, none a stub. What is missing before a
-release is validation rather than code — the golden
+collectors are implemented, plus the `machine` (`SPECS.md` §6.13), `vpn`
+(§6.15) and `ip` (§6.16) collectors — sixteen in all, none a stub. What is
+missing before a release is validation rather than code — the golden
 integration runs of `SPECS.md` §11 (real containers, root and unprivileged),
-the strace write-contract check, and the CI gates of §8.
+the strace write-contract check (with the `socket()` trace that admits only
+`AF_UNIX` and `AF_NETLINK`), and the CI gates of §8.
 
 A first live pass has been run by hand (2026-11-27: one arm64 host, systemd
 259, root and unprivileged, envelope read against the host's own answers). It
 caught three defects no fixture could have — a `systemctl show` batch poisoned
 by one refused unit name, blocks delimited by a `Name=` line systemd never
 prints, and dpkg entries dropped for lacking a version — all three since
-fixed. §11's golden runs are what would turn a hand-checked pass into a gate;
-until then, "works on that host" is one sample, not evidence.
+fixed. A second pass (2026-11-28, macOS — runnable via `kernel_darwin.go`)
+exercised `ip` and caught three defects the Linux fixtures could not: zoned
+IPv6 literals, hex netmasks, and a bare `scopeid` read as an RT_SCOPE byte —
+all three fixed. §11's golden runs are what would turn a hand-checked pass into
+a gate; until then, "works on that host" is one sample, not evidence.
 
 | Collector | State | Notes |
 |---|---|---|
@@ -35,6 +39,7 @@ until then, "works on that host" is one sample, not evidence.
 | `ansible` | implemented | multi-signal managed-host heuristic, `confidence: high\|medium\|low\|none` and a scan budget |
 | `apparmor` | implemented | kernel flag, loaded profiles, our own LSM context, installed-profile count; `systemctl`/`aa-status` as gated fallbacks |
 | `network` | implemented | listening TCP / bound UDP from `/proc/net`, socket→process mapping (`partial` without root), `ss -lntup` as fallback |
+| `ip` | implemented | interfaces, addresses and routes from `/sys/class/net`, the `/proc/net` tables, AF_NETLINK and an `ip`/`ifconfig`/`route` ladder; addresses stay flat with a nullable `dev` (no file maps IPv4 to an interface), `class` is derived while `scope` is measured, and `tables_visible` discloses policy routing without degrading the status |
 | `cpu` | implemented | `/proc/cpuinfo` identity across x86/ARM layouts, features, `/sys` topology and count cross-check |
 | `openrc` | implemented | runlevels from `/etc/runlevels`, state from `rc-status`, `/run/openrc` file fallback for images |
 | `selinux` | implemented | selinuxfs enforce/policyvers, `/etc/selinux/config`, boot parameters, our own context; `disabled`/`not_booted`/`unknown` kept apart |
@@ -108,12 +113,14 @@ cannot turn a green tree red overnight.
 Requirements: Go ≥ 1.25 (`os.Root`), no cgo, no network at build time
 (`vendor/` is committed, builds use `-mod=vendor`).
 
-Measured stripped size with every collector linked: **12.0 MB**
-(`linux/amd64`), 11.4 MB on `linux/arm64`, **8.2 MB** with `-tags norpm`,
-9.8 MB on `linux/riscv64` (builds, untested). The `vpn` collector added
+Measured stripped size with every collector linked: **12.3 MB**
+(`linux/amd64`), 11.7 MB on `linux/arm64`, **8.5 MB** with `-tags norpm`,
+10.7 MB on `linux/riscv64` (builds, untested). The `vpn` collector added
 **136 KiB** to `linux/amd64` (11,948,192 → 12,087,456 bytes against `c33384c`),
 which is what four ladders and one shared parser cost when nothing is
-exec'd. The binary is not where `go-rpmdb` costs:
+exec'd; the `ip` collector then added **212 KiB** (12,087,456 → 12,304,544
+bytes), for its file, AF_NETLINK and exec tiers with no dependency. The binary
+is not where `go-rpmdb` costs:
 `vendor/` is 137 MB of source, 70 MB of it `modernc.org/libc` shims, and
 `-tags norpm` does not shrink that. See `DEPENDENCIES.md` §2.1.
 

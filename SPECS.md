@@ -6,10 +6,12 @@ collectors of that scope are implemented (`init`, `distribution`, `load`,
 `packages`, `kernelmodules`, `systemd`): engine, contracts and collector code
 are feature-complete for them. A fourteenth collector, `machine` (§6.13), and a
 fifteenth, `vpn` (§6.15), were added to the spec on 2026-11-27 and are both
-implemented. A sixteenth, `ip` (§6.16), was specified on 2026-11-28 and is
-**not implemented yet**: that section is a work order, not a report. What is
-missing before a release is validation, not code — the golden integration runs
-of §11, the strace write-contract check and the CI gates of §8.
+implemented. A sixteenth, `ip` (§6.16), was specified and implemented on
+2026-11-28: the file, AF_NETLINK and exec tiers, with the §11 cases covered by
+in-tree tests. What is missing before a release is validation, not code — the
+golden integration runs of §11, the strace write-contract check (including the
+`socket()` trace that admits only `AF_UNIX` and `AF_NETLINK`) and the CI gates
+of §8.
 Changes from v0.6: collector `ip` (§6.16) — the host's addresses and routing
 table, i.e. what `ip address list` and `ip route list` show, on a target whose
 toolset is unknown ahead of time. The section also writes down the one gap the
