@@ -36,14 +36,14 @@ func socketTree(t *testing.T, files map[string]string) string {
 			t.Fatalf("mkdir %s: %v", path, err)
 		}
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatalf("write %s: %v", path, err)
+			t.Fatalf("write %s: %v", name, err)
 		}
 	}
 	return dir
 }
 
-// fakeDocker serves the two Docker API endpoints the collector uses, over a
-// unix socket inside the fixture root. Local IPC only: nothing here dials TCP,
+// fakeDocker serves the Docker API endpoints the collector uses, over a unix
+// socket inside the fixture root. Local IPC only: nothing here dials TCP,
 // which is what SPECS.md §8 asserts for the whole audit.
 func fakeDocker(t *testing.T, dir string, handler http.Handler) {
 	t.Helper()
@@ -61,21 +61,16 @@ func fakeDocker(t *testing.T, dir string, handler http.Handler) {
 }
 
 // dockerHandler answers /containers/json and /containers/{id}/json with the
-// fields the collector reads. mergedDir is what the inspect call reports.
+// fields this collector reads: the id, and the merged directory.
 func dockerHandler(mergedDir string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/containers/json", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([]map[string]any{{
-			"Id":     testContainerID,
-			"Names":  []string{"/web"},
-			"Image":  "alpine:3.19",
-			"State":  "running",
-			"Status": "Up 3 days",
+			"Id": testContainerID,
 		}})
 	})
 	mux.HandleFunc("/containers/"+testContainerID+"/json", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"Name": "/web",
 			"GraphDriver": map[string]any{
 				"Data": map[string]string{"MergedDir": mergedDir},
 			},
@@ -84,7 +79,11 @@ func dockerHandler(mergedDir string) http.Handler {
 	return mux
 }
 
-func TestContainerInventory(t *testing.T) {
+// The container's package databases are read inside its merged root and
+// attributed to it through `packages[].container`. The inventory itself —
+// names, images, posture — is §6.18's, and this collector publishes no second
+// list (§6.10).
+func TestContainerPackagesAreAttributedToTheContainer(t *testing.T) {
 	dir := socketTree(t, map[string]string{
 		testMergedDir + "/var/lib/dpkg/status": dpkgFixture,
 	})
@@ -93,26 +92,6 @@ func TestContainerInventory(t *testing.T) {
 	res, out := collect(t, dir, enginetest.Options{})
 	if res.Status != engine.StatusOK {
 		t.Fatalf("status = %s (%v)", res.Status, res.Error)
-	}
-	if len(out.Containers) != 1 {
-		t.Fatalf("containers = %+v, want one", out.Containers)
-	}
-
-	c := out.Containers[0]
-	if c.ID != testContainerID[:12] {
-		t.Errorf("id = %q, want the 12-character short id", c.ID)
-	}
-	if c.Name != "web" {
-		t.Errorf("name = %q, want web (the API prefixes names with /)", c.Name)
-	}
-	if c.Image != "alpine:3.19" || c.State != "running" {
-		t.Errorf("image/state = %q/%q", c.Image, c.State)
-	}
-	if c.MergedDir != testMergedDir {
-		t.Errorf("merged_dir = %q", c.MergedDir)
-	}
-	if c.Packages != 3 || c.Reason != "" {
-		t.Errorf("packages = %d, reason = %q; want 3 and no reason", c.Packages, c.Reason)
 	}
 
 	// The host has no package database at all: the containers are the answer,
@@ -136,8 +115,31 @@ func TestContainerInventory(t *testing.T) {
 	}
 }
 
+// The inventory is not published here any more: one fact, one owner
+// (SPECS.md §6.10, §6.18). A consumer that wants the containers reads them
+// from the `containers` collector's result.
+func TestNoContainerInventoryIsPublished(t *testing.T) {
+	dir := socketTree(t, map[string]string{
+		testMergedDir + "/var/lib/dpkg/status": dpkgFixture,
+	})
+	fakeDocker(t, dir, dockerHandler(testMergedDir))
+
+	res, out := collect(t, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"containers"`) {
+		t.Errorf("packages still publishes a container inventory: %s", raw)
+	}
+}
+
 // A container whose runtime exposes no merged root (btrfs, zfs, containerd
-// only) is metadata plus a reason — never a silent gap.
+// only) contributes no packages, and that is incomplete package data — never a
+// silent gap.
 func TestContainerWithoutMergedDirIsPartial(t *testing.T) {
 	dir := socketTree(t, map[string]string{})
 	fakeDocker(t, dir, dockerHandler(""))
@@ -145,9 +147,6 @@ func TestContainerWithoutMergedDirIsPartial(t *testing.T) {
 	res, out := collect(t, dir, enginetest.Options{})
 	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeIncomplete {
 		t.Fatalf("got %s/%v, want partial/incomplete_data", res.Status, res.Error)
-	}
-	if len(out.Containers) != 1 || out.Containers[0].Reason != "no readable merged dir" {
-		t.Fatalf("containers = %+v", out.Containers)
 	}
 	if len(out.Packages) != 0 {
 		t.Errorf("packages = %d, want none", len(out.Packages))
@@ -158,41 +157,26 @@ func TestContainerWithoutMergedDirIsPartial(t *testing.T) {
 	}
 }
 
-// A merged root with no package database (distroless) is not a failure: the
-// container is inventoried, the inventory is empty, and the reason says why.
-func TestDistrolessContainerIsReportedNotFailed(t *testing.T) {
+// A merged root with no package database (distroless) is not a failure: there
+// is nothing to inventory, so the answer is `skipped` with the reason — not an
+// `ok` over an empty list, and not an error either.
+func TestDistrolessContainerIsNotAFailure(t *testing.T) {
 	dir := socketTree(t, map[string]string{})
 	fakeDocker(t, dir, dockerHandler(testMergedDir))
 
-	res, out := collect(t, dir, enginetest.Options{})
-	if res.Status != engine.StatusOK {
-		t.Fatalf("status = %s (%v); the container metadata is a complete answer", res.Status, res.Error)
+	res, _ := collect(t, dir, enginetest.Options{})
+	if res.Status != engine.StatusSkipped {
+		t.Fatalf("status = %s (%v); want skipped/not_found", res.Status, res.Error)
 	}
-	if len(out.Packages) != 0 {
-		t.Errorf("packages = %d, want none", len(out.Packages))
-	}
-	if len(out.Containers) != 1 || out.Containers[0].Reason != "no package database" {
-		t.Fatalf("containers = %+v, want the distroless reason", out.Containers)
-	}
-	// No os-release in the image: distro is null, and the JSON says so — a
-	// consumer must refuse to scan it instead of borrowing the host's distro.
-	c := out.Containers[0]
-	if c.Distro != nil {
-		t.Errorf("distro = %+v, want null: a distroless image has no identity to report", c.Distro)
-	}
-	raw, err := json.Marshal(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"distro":null`) {
-		t.Errorf("JSON must carry the null explicitly, got %s", raw)
+	if res.Error == nil || res.Error.Code != engine.CodeNotFound {
+		t.Errorf("error = %+v, want not_found", res.Error)
 	}
 }
 
-// A docker socket the probe may not dial is the coverage matrix's "without
-// socket access" case (SPECS.md §7). On a host with no package database at
-// all the result would otherwise be `skipped`, and the only thing this run
-// learned — that Docker is there and was out of reach — would be gone.
+// A container socket the probe may not dial is the coverage matrix's "without
+// socket access" case (SPECS.md §7). On a host with no package database at all
+// the result would otherwise be `skipped`, and the only thing this run
+// learned — that a runtime is there and was out of reach — would be gone.
 func TestSocketDenialIsNotSwallowedByTheSkipPath(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root connects through permission bits; the case needs a normal user")
@@ -222,48 +206,6 @@ func TestSocketDenialIsNotSwallowedByTheSkipPath(t *testing.T) {
 	}
 }
 
-// The daemon's list order is not an output order: two runs must agree
-// (SPECS.md §1.6), and so must the budget, which keeps a prefix of the list.
-func TestContainersAreSortedByID(t *testing.T) {
-	const (
-		high = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
-		low  = "0000000000000000000000000000000000000000000000000000000000000000"
-	)
-	dir := socketTree(t, map[string]string{
-		testMergedDir + "/var/lib/dpkg/status": dpkgFixture,
-	})
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/containers/json", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode([]map[string]any{
-			{"Id": high, "Names": []string{"/zeta"}, "Image": "a:1", "State": "running"},
-			{"Id": low, "Names": []string{"/alpha"}, "Image": "b:1", "State": "exited"},
-		})
-	})
-	for _, id := range []string{high, low} {
-		id := id
-		mux.HandleFunc("/containers/"+id+"/json", func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"Name":        "/" + id[:4],
-				"GraphDriver": map[string]any{"Data": map[string]string{"MergedDir": testMergedDir}},
-			})
-		})
-	}
-	fakeDocker(t, dir, mux)
-
-	res, out := collect(t, dir, enginetest.Options{})
-	if res.Status != engine.StatusOK {
-		t.Fatalf("status = %s (%v)", res.Status, res.Error)
-	}
-	if len(out.Containers) != 2 {
-		t.Fatalf("containers = %+v", out.Containers)
-	}
-	if out.Containers[0].ID != low[:12] || out.Containers[1].ID != high[:12] {
-		t.Errorf("order = %s, %s; want the ids ascending",
-			out.Containers[0].ID, out.Containers[1].ID)
-	}
-}
-
 // A refusal from the daemon is the same degradation as a socket the probe may
 // not open: the coverage matrix's permission case, not incomplete data.
 func TestDockerRefusalIsPermissionDenied(t *testing.T) {
@@ -288,10 +230,7 @@ func TestContainerBudgetStopsAtTheCap(t *testing.T) {
 	for i := 0; i <= maxContainers; i++ {
 		id := fmt.Sprintf("%064x", i)
 		ids = append(ids, id)
-		entries = append(entries, map[string]any{
-			"Id": id, "Names": []string{fmt.Sprintf("/c%d", i)},
-			"Image": "alpine:3.19", "State": "running",
-		})
+		entries = append(entries, map[string]any{"Id": id})
 	}
 
 	mux := http.NewServeMux()
@@ -300,22 +239,21 @@ func TestContainerBudgetStopsAtTheCap(t *testing.T) {
 	})
 	mux.HandleFunc("/containers/", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"Name":        "/c",
-			"GraphDriver": map[string]any{"Data": map[string]string{"MergedDir": testMergedDir}},
+			"GraphDriver": map[string]any{"Data": map[string]string{"MergedDir": "/nonexistent"}},
 		})
 	})
 	fakeDocker(t, dir, mux)
 
-	res, out := collect(t, dir, enginetest.Options{})
+	res, _ := collect(t, dir, enginetest.Options{})
 	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeBudget {
 		t.Fatalf("got %s/%v, want partial/budget_exceeded", res.Status, res.Error)
 	}
-	if len(out.Containers) != maxContainers {
-		t.Errorf("containers = %d, want the %d budget", len(out.Containers), maxContainers)
+	// The cap is named as ours, with the count it cut.
+	if !strings.Contains(res.Error.Message, fmt.Sprintf("only the first %d", maxContainers)) {
+		t.Errorf("message = %q, want the budget named", res.Error.Message)
 	}
-	if out.Containers[0].ID != ids[0][:12] {
-		t.Errorf("first container = %s, want %s (the smallest id survives the cut)",
-			out.Containers[0].ID, ids[0][:12])
+	if !strings.Contains(res.Error.Message, fmt.Sprintf("%d containers", len(ids))) {
+		t.Errorf("message = %q, want the total named", res.Error.Message)
 	}
 }
 
@@ -340,81 +278,5 @@ func TestRawPkgDBExcludesContainerDatabases(t *testing.T) {
 		if strings.HasPrefix(path, "/var/lib/docker") {
 			t.Errorf("raw_dbs leaked a container path: %s", path)
 		}
-	}
-}
-
-// The container's distro must come from the container, never the host. The
-// real layout is a symlink — /etc/os-release → /usr/lib/os-release — and fsx
-// re-anchors an absolute target at the *audited* root: reading that path
-// plainly reports this Alpine container as the Ubuntu host, and phase 2 would
-// then namespace the container's SBOM against Ubuntu's advisories.
-func TestContainerDistroIsReadInsideTheMergedRoot(t *testing.T) {
-	dir := socketTree(t, map[string]string{
-		// The host's identity, deliberately different, so a wrong read is loud.
-		"/etc/os-release":                     "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
-		"/usr/lib/os-release":                 "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
-		testMergedDir + "/usr/lib/os-release": "ID=alpine\nVERSION_ID=\"3.21\"\n",
-	})
-	enginetest.Symlink(t, dir, "/usr/lib/os-release", testMergedDir+"/etc/os-release")
-	fakeDocker(t, dir, dockerHandler(testMergedDir))
-
-	res, out := collect(t, dir, enginetest.Options{})
-	if res.Status != engine.StatusOK {
-		t.Fatalf("status = %s (%v)", res.Status, res.Error)
-	}
-	if len(out.Containers) != 1 {
-		t.Fatalf("containers = %+v, want one", out.Containers)
-	}
-	d := out.Containers[0].Distro
-	if d == nil || d.ID != "alpine" {
-		t.Fatalf("distro = %+v, want alpine from the merged root — the host's ubuntu must never answer for a container", d)
-	}
-	if d.VersionID == nil || *d.VersionID != "3.21" {
-		t.Errorf("version_id = %v, want 3.21", d.VersionID)
-	}
-}
-
-// A relative link, and an image that says what it is but not which release:
-// the ID alone names the distro, and the missing VERSION_ID must be null —
-// a consumer refuses to scan what it cannot version, and "" would read like
-// a version.
-func TestContainerDistroHandlesRelativeLinksAndMissingVersion(t *testing.T) {
-	dir := socketTree(t, map[string]string{
-		testMergedDir + "/usr/lib/os-release": "ID=alpine\n",
-	})
-	enginetest.Symlink(t, dir, "../usr/lib/os-release", testMergedDir+"/etc/os-release")
-	fakeDocker(t, dir, dockerHandler(testMergedDir))
-
-	res, out := collect(t, dir, enginetest.Options{})
-	if res.Status != engine.StatusOK {
-		t.Fatalf("status = %s (%v)", res.Status, res.Error)
-	}
-	d := out.Containers[0].Distro
-	if d == nil || d.ID != "alpine" {
-		t.Fatalf("distro = %+v, want alpine through the relative link", d)
-	}
-	if d.VersionID != nil {
-		t.Errorf("version_id = %q, want null: the image said no VERSION_ID", *d.VersionID)
-	}
-}
-
-// A crafted symlink must not make the probe read host files: the chain is
-// anchored in the merged root, and a target that leaves it is refused —
-// reporting nothing rather than the host's answer.
-func TestContainerDistroRefusesLinksOutOfTheMergedRoot(t *testing.T) {
-	dir := socketTree(t, map[string]string{
-		"/etc/os-release":     "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
-		"/usr/lib/os-release": "ID=ubuntu\nVERSION_ID=\"24.04\"\n",
-	})
-	enginetest.Symlink(t, dir, "../../../../../../../../etc/os-release",
-		testMergedDir+"/etc/os-release")
-	fakeDocker(t, dir, dockerHandler(testMergedDir))
-
-	res, out := collect(t, dir, enginetest.Options{})
-	if res.Status != engine.StatusOK {
-		t.Fatalf("status = %s (%v)", res.Status, res.Error)
-	}
-	if d := out.Containers[0].Distro; d != nil {
-		t.Fatalf("distro = %+v, want null: that link leaves the container, and the host is not the container", d)
 	}
 }

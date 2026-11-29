@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/athoune/perquisition/internal/dockerapi"
 )
 
 //go:embed keywords.yaml
@@ -34,6 +36,7 @@ type Keywords struct {
 	Sudo        Sudo        `yaml:"sudo"`
 	Ansible     Ansible     `yaml:"ansible"`
 	Packages    Packages    `yaml:"packages"`
+	Containers  Containers  `yaml:"containers"`
 	Machine     Machine     `yaml:"machine"`
 	Vpn         Vpn         `yaml:"vpn"`
 	Supervisors Supervisors `yaml:"supervisors"`
@@ -101,10 +104,8 @@ type AnsibleScan struct {
 	MaxMatches  int      `yaml:"max_matches"`
 }
 
-// Packages holds package-DB and container constants.
+// Packages holds package-DB constants.
 type Packages struct {
-	// DockerSockets are tried in order.
-	DockerSockets []string `yaml:"docker_sockets"`
 	// RawDB bounds --collect-raw-pkgdb.
 	RawDB RawDB `yaml:"raw_db"`
 }
@@ -113,6 +114,75 @@ type Packages struct {
 type RawDB struct {
 	MaxFileBytes  int64 `yaml:"max_file_bytes"`
 	MaxTotalBytes int64 `yaml:"max_total_bytes"`
+}
+
+// Containers is the `containers` collector's configuration (SPECS.md §6.18).
+//
+// The socket list lives here, not under `packages`, because two collectors
+// dial it — `packages` to open a container's merged directory (§6.10) and
+// `containers` to publish the inventory (§6.18) — and a path list copied into
+// two blocks is two truths about one host.
+//
+// The runtime ids in this block are a closed list: an id no collector can
+// publish is a configuration that silently detects nothing.
+type Containers struct {
+	// Sockets are tried in order. The Docker socket comes first: a host that
+	// runs both answers on it, and the podman socket is a different daemon
+	// with the same API.
+	Sockets []string `yaml:"sockets"`
+	// UserSocketDirs are the per-user runtime directories (/run/user). Each
+	// child names a uid, and each of those may hold a rootless socket, which
+	// is unreadable from another account — that refusal is a fact to publish,
+	// not a reason to stop looking.
+	UserSocketDirs []string `yaml:"user_socket_dirs"`
+	// UserSocketPath is where a rootless socket sits inside one uid directory,
+	// relative to it ("podman/podman.sock").
+	UserSocketPath string `yaml:"user_socket_path"`
+	// Binaries prove a runtime is installed with no socket and no container.
+	Binaries []RuntimePaths `yaml:"binaries"`
+	// UnsupportedSockets are the APIs this version deliberately does not speak
+	// (containerd's gRPC, §12). They are published as `not_attempted` with the
+	// reason: a socket nobody looked at and a socket that is not there are
+	// different facts (§1.3).
+	UnsupportedSockets []RuntimePaths `yaml:"unsupported_sockets"`
+	// PublishLabels is the allowlist of label keys that may reach the audit.
+	// A label outside it is dropped with its value: container labels carry
+	// bcrypt hashes, config paths and build metadata, and an archived audit is
+	// not the place for them. An entry ending in "*" is a prefix match.
+	PublishLabels []string         `yaml:"publish_labels"`
+	Budget        ContainersBudget `yaml:"budget"`
+}
+
+// RuntimePaths is one runtime's artefacts: absolute paths inside the audited
+// root, never resolved against the auditor's PATH.
+type RuntimePaths struct {
+	Runtime string   `yaml:"runtime"`
+	Paths   []string `yaml:"paths"`
+}
+
+// ContainersBudget bounds every read and every API call the collector makes.
+// Every value must be positive: a zero is not "unlimited", it is a collector
+// that reads nothing.
+type ContainersBudget struct {
+	// MaxContainers bounds the published inventory. The cut is sorted, so two
+	// runs keep the same subset (SPECS.md §1.6).
+	MaxContainers int `yaml:"max_containers"`
+	// Per-container caps. Each cut is named as ours in a note.
+	MaxLabels   int `yaml:"max_labels"`
+	MaxPorts    int `yaml:"max_ports"`
+	MaxMounts   int `yaml:"max_mounts"`
+	MaxDeclared int `yaml:"max_declared"`
+	MaxWarnings int `yaml:"max_warnings"`
+	// MaxResponseBytes bounds one API response. The hard ceiling lives in
+	// internal/dockerapi; this value must stay at or below it, so a tunable
+	// cannot turn the client into an unbounded reader.
+	MaxResponseBytes int64 `yaml:"max_response_bytes"`
+	// RequestTimeout bounds one API request, further capped by whatever is
+	// left of the collector's deadline.
+	RequestTimeout Duration `yaml:"request_timeout"`
+	// MaxProcScan bounds the /proc walk of the cgroup tier: the one source
+	// that names a container no API answered for.
+	MaxProcScan int `yaml:"max_proc_scan"`
 }
 
 // Machine holds the DMI and OUI tables of the machine-type collector
@@ -466,6 +536,9 @@ func (k *Keywords) validate() error {
 	if err := k.Supervisors.validate(); err != nil {
 		return err
 	}
+	if err := k.Containers.validate(); err != nil {
+		return err
+	}
 	if err := k.Vhosts.validate(); err != nil {
 		return err
 	}
@@ -580,6 +653,125 @@ func (l *SessionLadder) validate(name string) error {
 		}
 	}
 	return nil
+}
+
+// containerRuntimes are the runtime ids a runtime binary or socket may name
+// (SPECS.md §6.18). The published vocabulary carries three more — lxc,
+// systemd-nspawn, unknown — that no configured artefact can claim, because a
+// config entry is a promise this build can detect.
+var containerRuntimes = []string{"docker", "podman", "containerd", "crio"}
+
+// validate refuses a containers block that would silently detect nothing, read
+// without a bound, or publish a socket nobody can reach: every one of those is
+// an audit that looks clean on a host that is not (§6.18's whole point).
+func (c *Containers) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_containers", int64(c.Budget.MaxContainers)},
+		{"max_labels", int64(c.Budget.MaxLabels)},
+		{"max_ports", int64(c.Budget.MaxPorts)},
+		{"max_mounts", int64(c.Budget.MaxMounts)},
+		{"max_declared", int64(c.Budget.MaxDeclared)},
+		{"max_warnings", int64(c.Budget.MaxWarnings)},
+		{"max_response_bytes", c.Budget.MaxResponseBytes},
+		{"max_proc_scan", int64(c.Budget.MaxProcScan)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: containers.budget.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+	if c.Budget.RequestTimeout.Std() <= 0 {
+		return fmt.Errorf("config: containers.budget.request_timeout must be positive")
+	}
+	// The client clamps at its own hard ceiling; a tunable above it would be a
+	// value the file claims to control and does not.
+	if c.Budget.MaxResponseBytes > dockerapi.MaxResponse {
+		return fmt.Errorf("config: containers.budget.max_response_bytes = %d exceeds the client's hard cap of %d",
+			c.Budget.MaxResponseBytes, dockerapi.MaxResponse)
+	}
+
+	if len(c.Sockets) == 0 {
+		return fmt.Errorf("config: containers.sockets is empty; the inventory could never be asked")
+	}
+	seen := map[string]bool{}
+	for i, s := range c.Sockets {
+		if !strings.HasPrefix(s, "/") {
+			return fmt.Errorf("config: containers.sockets[%d] = %q; want an absolute path inside the audited root", i, s)
+		}
+		if seen[s] {
+			return fmt.Errorf("config: containers.sockets[%d] repeats %s", i, s)
+		}
+		seen[s] = true
+	}
+
+	if len(c.UserSocketDirs) > 0 {
+		if c.UserSocketPath == "" {
+			return fmt.Errorf("config: containers.user_socket_path is empty; the per-user ladder would stat nothing")
+		}
+		if strings.HasPrefix(c.UserSocketPath, "/") || strings.Contains(c.UserSocketPath, "..") {
+			return fmt.Errorf("config: containers.user_socket_path = %q; want a path relative to one uid directory", c.UserSocketPath)
+		}
+		for i, d := range c.UserSocketDirs {
+			if !strings.HasPrefix(d, "/") {
+				return fmt.Errorf("config: containers.user_socket_dirs[%d] = %q; want an absolute path inside the audited root", i, d)
+			}
+		}
+	} else if c.UserSocketPath != "" {
+		return fmt.Errorf("config: containers.user_socket_path is set but user_socket_dirs is empty; nothing would be enumerated")
+	}
+
+	if err := validateRuntimePaths("binaries", c.Binaries); err != nil {
+		return err
+	}
+	if err := validateRuntimePaths("unsupported_sockets", c.UnsupportedSockets); err != nil {
+		return err
+	}
+
+	if len(c.PublishLabels) == 0 {
+		return fmt.Errorf("config: containers.publish_labels is empty; every label would be dropped silently")
+	}
+	for i, k := range c.PublishLabels {
+		if strings.TrimSpace(k) == "" {
+			return fmt.Errorf("config: containers.publish_labels[%d] is empty", i)
+		}
+		if strings.ContainsAny(k, " \t") {
+			return fmt.Errorf("config: containers.publish_labels[%d] = %q; a label key carries no whitespace", i, k)
+		}
+	}
+	return nil
+}
+
+// validateRuntimePaths refuses a runtime table that could not detect anything,
+// or that names a runtime the collector cannot publish.
+func validateRuntimePaths(field string, table []RuntimePaths) error {
+	for i, r := range table {
+		if !containsString(containerRuntimes, r.Runtime) {
+			return fmt.Errorf("config: containers.%s[%d].runtime = %q; want one of %s",
+				field, i, r.Runtime, strings.Join(containerRuntimes, ", "))
+		}
+		if len(r.Paths) == 0 {
+			return fmt.Errorf("config: containers.%s[%d] (%s) has no path", field, i, r.Runtime)
+		}
+		for j, p := range r.Paths {
+			if !strings.HasPrefix(p, "/") {
+				return fmt.Errorf("config: containers.%s[%d].paths[%d] = %q; want an absolute path inside the audited root",
+					field, i, j, p)
+			}
+		}
+	}
+	return nil
+}
+
+func containsString(haystack []string, needle string) bool {
+	for _, h := range haystack {
+		if h == needle {
+			return true
+		}
+	}
+	return false
 }
 
 // validate refuses a vhosts block that would read nothing or silently drop an
