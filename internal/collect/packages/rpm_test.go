@@ -75,20 +75,18 @@ func TestUnreadableRPMDatabaseIsPartial(t *testing.T) {
 	}
 }
 
-// go-rpmdb takes an OS path, so the collector maps one itself. A symlink that
-// leaves the audited tree must be refused: resolving it the naive way would
-// hand the operator's own file to the probe (SPECS.md §1.2).
-func TestHostOSPathRefusesToEscapeTheRoot(t *testing.T) {
+// go-rpmdb takes an OS path, so the root hands one out. The symlink here is
+// the case that used to be refused — and refusing it lost the rpm inventory of
+// any image whose database is reached through an absolute link. Chroot
+// semantics settle it: the path maps to the in-root file, and the operator's
+// own file is never the one opened (SPECS.md §1.2).
+func TestOSPathMapsInsideTheRoot(t *testing.T) {
 	dir := t.TempDir()
 
-	// Four levels up from the link's directory leaves the fixture root, but
-	// the root resolver stops at the root and re-anchors the rest — so the
-	// resolver and the OS disagree about where this symlink points, which is
-	// exactly the case the containment check exists for.
 	if err := os.MkdirAll(filepath.Join(dir, "var", "lib", "rpm"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	// The resolver re-anchors the target inside the root…
+	// What the resolver re-anchors to, inside the audited tree.
 	inside := filepath.Join(dir, "etc", "passwd")
 	if err := os.MkdirAll(filepath.Dir(inside), 0o755); err != nil {
 		t.Fatalf("mkdir etc: %v", err)
@@ -96,8 +94,9 @@ func TestHostOSPathRefusesToEscapeTheRoot(t *testing.T) {
 	if err := os.WriteFile(inside, []byte("inside"), 0o644); err != nil {
 		t.Fatalf("write inside: %v", err)
 	}
-	// …and the OS follows it one level above the root, where a file really has
-	// to exist for EvalSymlinks to get far enough to be asked the question.
+	// What the OS would follow it to, one level above the root. It has to
+	// exist for the assertion to mean anything: a test that only proves a
+	// missing file stays missing proves nothing about escape.
 	outside := filepath.Join(filepath.Dir(dir), "etc", "passwd")
 	if err := os.MkdirAll(filepath.Dir(outside), 0o755); err != nil {
 		t.Fatalf("mkdir outside: %v", err)
@@ -116,23 +115,25 @@ func TestHostOSPathRefusesToEscapeTheRoot(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = root.Close() })
 
-	// The root resolver sees a file inside the tree (chroot semantics)…
-	if !root.Exists("/var/lib/rpm/rpmdb.sqlite") {
-		t.Fatal("the resolver should see the symlink target inside the root")
+	host, err := root.OSPath("/var/lib/rpm/rpmdb.sqlite")
+	if err != nil {
+		t.Fatalf("OSPath: %v", err)
 	}
-	// …but the OS path leaves it, and must be refused.
-	host, err := hostOSPath(root, "/var/lib/rpm/rpmdb.sqlite")
-	if err == nil {
-		t.Fatalf("host path = %q, want a refusal", host)
+	if !strings.HasPrefix(host, filepath.Clean(dir)+string(filepath.Separator)) {
+		t.Fatalf("host path = %q, want a path inside %q", host, dir)
 	}
-	if !strings.Contains(err.Error(), "outside the audited root") {
-		t.Fatalf("error = %q, want the containment refusal", err)
+	body, err := os.ReadFile(host)
+	if err != nil {
+		t.Fatalf("read %q: %v", host, err)
+	}
+	if string(body) != "inside" {
+		t.Fatalf("mapped path holds %q; want the in-root file, not the operator's", body)
 	}
 }
 
 // On the live host the mapping is the identity: Root.Dir() is "/", so the
 // containment check accepts every path — the resolver and the OS agree there.
-func TestHostOSPathOnTheLiveRoot(t *testing.T) {
+func TestOSPathOnTheLiveRoot(t *testing.T) {
 	probe := "/etc/hosts"
 	if _, err := os.Stat(probe); err != nil {
 		t.Skipf("%s is not present on this host", probe)
@@ -143,16 +144,22 @@ func TestHostOSPathOnTheLiveRoot(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = root.Close() })
 
-	host, err := hostOSPath(root, probe)
+	host, err := root.OSPath(probe)
 	if err != nil {
-		t.Fatalf("hostOSPath: %v", err)
+		t.Fatalf("OSPath: %v", err)
 	}
-	info, err := os.Stat(host)
+	// Compare identity, not spelling: "/" may itself sit behind a symlink
+	// (/etc -> /private/etc on macOS), and the resolver follows it.
+	got, err := os.Stat(host)
 	if err != nil {
 		t.Fatalf("mapped path %q is not readable: %v", host, err)
 	}
-	if !info.Mode().IsRegular() {
-		t.Fatalf("%q is not a regular file", host)
+	want, err := os.Stat(probe)
+	if err != nil {
+		t.Fatalf("stat %s: %v", probe, err)
+	}
+	if !os.SameFile(got, want) {
+		t.Fatalf("OSPath(%q) = %q, which is not the same file", probe, host)
 	}
 }
 

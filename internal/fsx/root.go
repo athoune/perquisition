@@ -255,6 +255,39 @@ func (r *Root) IsDir(name string) bool {
 	return err == nil && info.IsDir()
 }
 
+// OSPath returns the host path of an audited path, for the one kind of reader
+// that cannot go through the root at all: a third-party parser that takes a
+// path and opens the file itself (go-rpmdb does, and builds a sqlite DSN by
+// concatenation). Everything in this package stays inside the tree; this method
+// is how that guarantee is handed to a caller that will not.
+//
+// The returned path comes from the same resolver [Root.Stat] uses, so it is
+// already symlink-free inside the root and has chroot semantics: an absolute
+// symlink in a mounted image points at its in-root target, never at the
+// operator's disk. The caller still owes two things, and they are its business,
+// not this package's:
+//
+//   - refuse characters that change how *its* parser opens the file (a '?' or
+//     '#' in a sqlite DSN silently changes a read-only open into something
+//     else);
+//   - accept the TOCTOU window: a path is not a descriptor, so a component
+//     replaced by a symlink between this call and the open is not caught here.
+//     What is caught is every symlink that was already there, which is the
+//     case that matters for an audit.
+//
+// A path that does not resolve is an error, not a best guess: a caller that
+// opened the wrong file read-only would report facts about the wrong host.
+func (r *Root) OSPath(name string) (string, error) {
+	rel, err := r.resolve(name, true)
+	if err != nil {
+		return "", err
+	}
+	if rel == "." {
+		return r.dir, nil
+	}
+	return filepath.Join(r.dir, filepath.FromSlash(rel)), nil
+}
+
 // splitPath turns a cleaned absolute path into components.
 func splitPath(p string) []string {
 	p = strings.TrimPrefix(p, "/")
