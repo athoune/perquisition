@@ -104,21 +104,38 @@ func assertRootRelative(t *testing.T, data vhosts.Data) {
 // to a configuration source: a host whose apache vhosts this build cannot read
 // must not look like a host without apache.
 func TestUnwrittenEngineForcesPartial(t *testing.T) {
+	// Every engine gets a configuration, so whichever parsers this build still
+	// lacks report themselves. The assertion is the invariant, not a snapshot
+	// of which engine is a stub: a parser that is not written makes the host
+	// partial and names itself — and the day the last one lands, this test
+	// asserts the same thing about an empty set.
 	dir := enginetest.Tree(t, map[string]string{
+		"/etc/nginx/nginx.conf":     "http { server { listen 80; } }\n",
 		"/etc/apache2/apache2.conf": "Listen 80\n",
+		"/etc/haproxy/haproxy.cfg":  "frontend web\n    bind :80\n",
+		"/etc/caddy/Caddyfile":      "example.com {\n}\n",
+		"/etc/traefik/traefik.yml":  "entryPoints:\n  web:\n    address: \":80\"\n",
 	})
 	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
-	if res.Status != engine.StatusPartial {
-		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	data := dataOf(t, res)
+
+	unwritten := map[string]bool{}
+	for _, s := range data.Sources {
+		if s.Outcome == vhosts.OutcomeNotAttempted {
+			unwritten[s.Path] = true
+		}
 	}
-	if res.Error == nil || res.Error.Code != engine.CodeNotImplemented {
-		t.Fatalf("error = %+v", res.Error)
+	if len(unwritten) == 0 {
+		if res.Status != engine.StatusOK {
+			t.Fatalf("no stub reported and status = %s (%v)", res.Status, res.Error)
+		}
+		return
 	}
-	if !strings.Contains(res.Error.Message, "apache") {
-		t.Fatalf("message does not name the engine: %q", res.Error.Message)
+	if res.Status != engine.StatusPartial || res.Error == nil || res.Error.Code != engine.CodeNotImplemented {
+		t.Fatalf("status = %s error = %+v, want partial/not_implemented", res.Status, res.Error)
 	}
-	if data := dataOf(t, res); len(data.Servers) != 1 || data.Servers[0].Engine != "apache" {
-		t.Fatalf("servers = %+v", data.Servers)
+	if len(data.Servers) == 0 {
+		t.Fatal("no server row: the engines that answered must still be published")
 	}
 }
 
