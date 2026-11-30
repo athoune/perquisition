@@ -188,32 +188,79 @@ def ensure_tag(tag: str) -> None:
 
 
 def boot(binary) -> str:
-    """Start systemd as PID 1 and wait for the manager to answer."""
+    """Start systemd as PID 1 and wait for the manager to answer.
+
+    Two flags matter and only one of them works everywhere:
+
+      - `--cgroupns=host` is what lets systemd *see* a cgroup tree on cgroup v2.
+        Without it the manager starts but never reaches running/degraded on a
+        Docker Engine host (the CI runner did exactly that for 90s); Docker
+        Desktop happens to boot without it, which is why a local green run is
+        not evidence. A daemon that refuses the flag gets a retry without it,
+        reported — the old-daemon case, not the normal one.
+      - `--tmpfs /run` and `/run/lock` are how a real boot sees those
+        directories: systemd writes its manager socket there, and the image's
+        /run is an empty directory it would otherwise share with everything
+        else the container does.
+      - `container=docker` is the environment variable systemd reads to know it
+        is in a container rather than a chroot. Omitted, a Docker Engine host
+        can stay in `starting` until the timeout while a Docker Desktop boot
+        succeeds — the local green run that hid the CI failure.
+    """
     name = f"pq-sysd-{os.getpid()}"
-    cmd = [
+    common = [
         "docker", "run", "-d", "--name", name, "--privileged",
+        "--cgroupns=host",
         "-v", "/sys/fs/cgroup:/sys/fs/cgroup:rw",
+        "--tmpfs", "/run", "--tmpfs", "/run/lock",
+        # systemd reads this to know it is a container rather than a chroot:
+        # without it a Docker Engine host can sit in `starting` forever, while
+        # Docker Desktop boots anyway (which is how a local green run lied).
+        "-e", "container=docker",
         "--network=none",
         "-v", f"{binary}:/usr/local/bin/perquisition:ro",
         "pq-systemd:test", "/lib/systemd/systemd",
     ]
-    p = run(cmd)
+    p = run(common)
+    if p.returncode != 0 and "--cgroupns" in p.stderr:
+        say("  note: the daemon refused --cgroupns=host, booting without it")
+        common[4:5] = []
+        p = run(common)
     if p.returncode != 0:
         raise Failure(f"starting systemd: {p.stderr.strip()[:400]}")
+
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         st = run(["docker", "exec", name, "systemctl", "is-system-running"]).stdout.strip()
         if st in ("running", "degraded"):
             say(f"  systemd is-system-running: {st}")
             return name
-        if not st:
-            # No answer at all yet: the manager is still coming up (or died).
-            time.sleep(2)
-            continue
         time.sleep(2)
-    logs = run(["docker", "logs", name]).stderr[-600:]
+    raise Failure("systemd never reached running/degraded in 90s:\n" + diagnose(name))
+
+
+def diagnose(name: str) -> str:
+    """Why the manager is stuck — the answer has to be in the CI log, because
+    a container that never boots leaves no other trace."""
+    out = []
+    state = run(["docker", "inspect", "-f",
+                 "state={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}",
+                 name]).stdout.strip()
+    out.append(f"  {state or '(inspect failed)'}")
+    for label, cmd in [
+        ("pid 1", ["docker", "exec", name, "cat", "/proc/1/comm"]),
+        ("is-system-running", ["docker", "exec", name, "systemctl", "is-system-running"]),
+        ("failed units", ["docker", "exec", name, "systemctl", "failed", "--no-legend",
+                          "--no-pager"]),
+        ("journal", ["docker", "exec", name, "journalctl", "-b", "-n", "20", "--no-pager"]),
+        ("logs", ["docker", "logs", "--tail", "20", name]),
+    ]:
+        p = run(cmd)
+        body = (p.stdout or p.stderr).strip()
+        if body:
+            out.append(f"  {label}:\n    " + "\n    ".join(body.splitlines()[-12:]))
     run(["docker", "rm", "-f", name])
-    raise Failure(f"systemd never reached running/degraded in 90s:\n{logs}")
+    return "\n".join(out)
 
 
 def setup_units(cid: str) -> None:
