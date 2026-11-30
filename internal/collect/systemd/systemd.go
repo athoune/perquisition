@@ -299,6 +299,15 @@ type gaps struct {
 	// excluded is not a gap: an inactive service with an active trigger is
 	// healthy. It is counted so the exclusion is visible (§13 finding 2).
 	excluded int
+	// missing is not a gap either, and it is the correction of a mistake:
+	// a unit the manager keeps with no unit file at all (load_state=not-found)
+	// has nothing to judge, and the absence is systemd's own statement — a
+	// fact about the host, not an incompleteness of our answer. Counting it in
+	// total() made a Debian server `partial` for 23 dangling names it did not
+	// have to know about, and made the phase-2 consumer read "incomplete" on a
+	// result that was complete (AGENTS.md rule 8, inverted).
+	missing      int
+	missingNames []string
 }
 
 func (g *gaps) total() int {
@@ -323,7 +332,7 @@ func (g *gaps) message() string {
 			named = fmt.Sprintf(" (e.g. %s)", shortList(g.noUnitFileNames, 6))
 		}
 		parts = append(parts, fmt.Sprintf(
-			"%d loaded service(s) have no unit-file state (transient, alias or unmanaged) and were not judged%s",
+			"%d loaded service(s) have no unit file (transient units created at runtime) and were not judged%s",
 			g.noUnitFile, named))
 	}
 	if g.unknownType > 0 {
@@ -474,6 +483,13 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		if g.excluded > 0 {
 			note("%d inactive service(s) were not reported as violations because an active timer, socket or path activates them",
 				g.excluded)
+		}
+		if g.missing > 0 {
+			// Named, bounded, and not a gap: these rows stay in services[]
+			// with load_state=not-found, and the note says what the absence
+			// means so the reader does not mistake it for a stopped service.
+			note("%d unit name(s) the manager knows have no unit file (load_state=not-found) and there is no service to judge: e.g. %s",
+				g.missing, shortList(g.missingNames, 6))
 		}
 
 		// Source 5: causes, only where a finding deserves one.
@@ -1467,9 +1483,19 @@ func judge(u *unitView, out *data, g *gaps, in judgeInputs) {
 		judgeCandidate(u, out, g, in, false)
 	case active == "" && ufsEnabled(ufs):
 		g.noRuntime++
+	case (active == "" || active == "inactive") && ufs == "" && in.ufsKnown && u.load == "not-found":
+		// The manager knows the name and there is no file behind it: nothing
+		// to judge, and nothing of ours is missing. `not-found` is systemd's
+		// own word, so this is a fact about the host — usually a `Wants=` or
+		// a leftover symlink naming a unit that is not installed — and it is
+		// published as one instead of degrading the result.
+		g.missing++
+		if len(g.missingNames) < maxGapNames {
+			g.missingNames = append(g.missingNames, u.name)
+		}
 	case (active == "" || active == "inactive") && ufs == "" && in.ufsKnown:
-		// No source knows its unit-file state: transient, alias or
-		// unmanaged — nothing can say whether it should run. When
+		// No source knows its unit-file state: a unit created at runtime has
+		// no file to look up — nothing can say whether it should run. When
 		// list-unit-files itself failed, in.ufsKnown is false and the
 		// primary message carries that fact: counting it here would blame
 		// the host for our failed exec (AGENTS.md rule 8).
