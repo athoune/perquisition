@@ -601,3 +601,49 @@ func eqInt(a, b *int) bool {
 func intp(v int) *int { return &v }
 
 func itoa(v int) string { return strconv.Itoa(v) }
+
+// /var/run is a symlink to /run on every systemd host, and the configured
+// socket ladder lists both paths. They are one socket, so they must be one
+// dial: a real host published 12 container rows for 6 containers — everything
+// twice, under two identical runtime rows — before this was fixed.
+func TestOneSocketSpelledTwiceIsDialedOnce(t *testing.T) {
+	dir := fixture(t, map[string]string{})
+	if err := os.MkdirAll(filepath.Join(dir, "run"), 0o755); err != nil {
+		t.Fatalf("mkdir run: %v", err)
+	}
+	enginetest.Symlink(t, dir, "../run", "var/run")
+	fakeAPI(t, dir, apiHandler(running()))
+
+	res, out := run(t, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	if len(out.Runtimes) != 1 {
+		t.Fatalf("runtimes = %+v, want one: /var/run and /run are the same socket",
+			out.Runtimes)
+	}
+	if len(out.Containers) != 1 {
+		t.Fatalf("containers = %d, want 1: the inventory was dialed once",
+			len(out.Containers))
+	}
+	// The second spelling is still named, as an answer rather than as silence:
+	// the first one answered, the second one is the same socket once resolved.
+	var first, second *svc.Source
+	for i := range out.Sources {
+		switch out.Sources[i].Path {
+		case "var/run/docker.sock":
+			first = &out.Sources[i]
+		case "run/docker.sock":
+			second = &out.Sources[i]
+		}
+	}
+	if first == nil || second == nil {
+		t.Fatalf("sources = %+v, want both spellings named", out.Sources)
+	}
+	if second.Detail == nil || !strings.Contains(*second.Detail, "same socket") {
+		t.Errorf("run/docker.sock detail = %v, want it named as the same socket", second.Detail)
+	}
+	if first.Detail != nil {
+		t.Errorf("var/run/docker.sock detail = %q, want the dialed entry to carry none", *first.Detail)
+	}
+}

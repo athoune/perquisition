@@ -331,6 +331,10 @@ type scan struct {
 	// ids are the container ids an API already published, so the cgroup tier
 	// does not publish a second row for one container.
 	ids map[string]bool
+	// usedSockets are the resolved socket paths already dialed: /var/run and
+	// /run are one socket, and a host listing both must not get two
+	// inventories out of it.
+	usedSockets map[string]bool
 	// unsupported are the runtimes whose socket exists and whose API this
 	// version does not speak (containerd, cri-o). They are the one case where
 	// "no containers" and "containers I could not see" need an argument.
@@ -344,6 +348,7 @@ func (s *scan) run() {
 	s.answered = map[string]bool{}
 	s.detected = map[string]bool{}
 	s.ids = map[string]bool{}
+	s.usedSockets = map[string]bool{}
 
 	s.scanBinaries()
 	s.scanUnsupportedSockets()
