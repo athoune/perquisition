@@ -1,0 +1,24 @@
+{
+  "comment": "SPECS.md §11: the probe opens no outbound connection. AF_INET (2), AF_INET6 (10) and AF_PACKET (17) are refused at socket(2); AF_UNIX (1, the container runtimes' own sockets) and AF_NETLINK (16, the `ip` tier) stay available because the probe legitimately uses them. scripts/no-network.sh proves this filter bites before it trusts an audit that passes under it.",
+  "defaultAction": "SCMP_ACT_ALLOW",
+  "syscalls": [
+    {
+      "names": ["socket"],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 1,
+      "args": [{ "index": 0, "value": 2, "op": "SCMP_CMP_EQ" }]
+    },
+    {
+      "names": ["socket"],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 1,
+      "args": [{ "index": 0, "value": 10, "op": "SCMP_CMP_EQ" }]
+    },
+    {
+      "names": ["socket"],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 1,
+      "args": [{ "index": 0, "value": 17, "op": "SCMP_CMP_EQ" }]
+    }
+  ]
+}

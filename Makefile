@@ -35,7 +35,7 @@ CONTAINER_IMAGE ?= debian:bookworm-slim
 export CONTAINER_IMAGE
 
 .PHONY: all build build-norpm run test test-race cover vet lint ruff staticcheck \
-        equivalence mem-budget systemd-contract \
+        equivalence mem-budget systemd-contract no-network \
         govulncheck mod-verify vendor-sync fmt check ci repro-check \
         check-schema fixture write-contract print-version release stubs vendor \
         tidy clean
@@ -118,7 +118,7 @@ vendor-sync:
 	fi
 
 # Every gate this repository promises, in the order CI runs them.
-ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema write-contract equivalence mem-budget systemd-contract
+ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema write-contract equivalence mem-budget systemd-contract no-network
 	@echo "ci: all gates green"
 
 fmt:
@@ -172,6 +172,14 @@ golden:
 
 golden-update:
 	@python3 scripts/golden.py --update
+
+# No network (SPECS.md §11, §8): the full audit under a seccomp profile that
+# refuses socket(AF_INET), AF_INET6 and AF_PACKET. Two controls make it a gate
+# rather than a formality: the same helper reports the socket was *allowed*
+# without the profile, and refused with it — so a pass cannot mean the filter
+# was inert. The audit itself must then be unchanged: no collector in `error`.
+no-network:
+	@./scripts/no-network.sh
 
 # Offline equivalence (SPECS.md §11): the same image audited live and through
 # --root must agree on every config-level collector, and every runtime collector
