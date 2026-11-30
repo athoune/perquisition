@@ -450,3 +450,69 @@ func hasNote(res *engine.Result, substr string) bool {
 	}
 	return false
 }
+
+// Docker Desktop's build prints `-` in the refcount column of /proc/modules for
+// its out-of-tree modules (selfowner, shiftfs, rosetta, grpcfuse, fakeowner —
+// five lines, every one of them). Parsing refcount as an integer rejected all
+// five, so a container on that host reported `error/parse_error` — "none of
+// its 5 lines parsed" — while the kernel had just named five modules with their
+// sizes and their states. A column the kernel did not fill is not a broken
+// line: it is a null, and 0 would be a claim the kernel declined to make.
+func TestMissingRefcountIsAnAnswerNotAMalformedLine(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/proc/modules": "selfowner 32768 - - Live 0x0000000000000000 (O)\n" +
+			"shiftfs 32768 - - Live 0x0000000000000000 (O)\n",
+		"/sys/module/selfowner/parameters/dummy": "1\n",
+		"/sys/module/shiftfs/parameters/dummy":   "1\n",
+	})
+
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v); the kernel named two modules", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+
+	if out.MalformedProcLines != 0 {
+		t.Errorf("malformed_proc_lines = %d, want 0: a `-` refcount is a value, not a broken line",
+			out.MalformedProcLines)
+	}
+	if out.LoadedCount != 2 {
+		t.Fatalf("loaded = %d, want 2: %+v", out.LoadedCount, out.Modules)
+	}
+	for _, m := range out.Modules {
+		if m.RefCount != nil {
+			t.Errorf("%s.refcount = %d, want null: the kernel printed `-`",
+				m.Name, *m.RefCount)
+		}
+		if m.SizeBytes == nil || *m.SizeBytes != 32768 {
+			t.Errorf("%s.size_bytes = %v, want 32768", m.Name, m.SizeBytes)
+		}
+		if m.State == nil || *m.State != "Live" {
+			t.Errorf("%s.state = %v, want Live", m.Name, m.State)
+		}
+		if m.UsedBy == nil || len(m.UsedBy) != 0 {
+			t.Errorf("%s.used_by = %v, want [] (the kernel printed `-`)", m.Name, m.UsedBy)
+		}
+	}
+
+	// The null is explained once, as the host's fact rather than our gap.
+	named := false
+	for _, n := range res.Notes {
+		if strings.Contains(n.Message, "refcount") {
+			named = true
+		}
+	}
+	if !named {
+		t.Errorf("notes = %+v, want the missing refcount named", res.Notes)
+	}
+
+	// And the null reaches the envelope, not only the struct.
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(b), `"refcount":null`) {
+		t.Errorf("output lacks \"refcount\":null: %s", b)
+	}
+}
