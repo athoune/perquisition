@@ -15,9 +15,10 @@ exist to be judged one way or another, and assertions on the cells §11 names:
                         NOT a violation (§13 finding 2: activation, not a
                         stopped daemon)
     pq-echo.service     disabled (never enabled) and active with main_pid null →
-                        the socket-activated cell (§11 amended 2026-11-30: it
-                        no longer waits on the unimplemented `triggers[]`;
-                        §6.1 still promises it — see TRIGGERS below)
+                        the socket-activated cell, plus its `triggers[]` row:
+                        the socket that starts it, with its decoded listeners
+    pq-tick.timer       in `triggers[]` with no `listens` key at all — a timer
+                        that listens is not a fact about a timer
     pq-long.service     active, so it owns a pid and a cgroup: control_group is
                         its own slice path and not the service file's
 
@@ -40,19 +41,6 @@ import tempfile
 import time
 
 import golden as g
-
-# §6.1 spells triggers[] out as part of the v0.8 inventory half: one entry per
-# .timer/.socket/.path with its state and, for a socket, listens[]. No code
-# publishes it — the field does not exist in the payload — so the .socket half
-# of §11's cell cannot be asserted. A gate that quietly skips a cell is the
-# failure mode this project keeps writing about, so it says so on every run.
-TRIGGERS = (
-    "NOTICE: §6.1 promises triggers[] (activation units with their state and, "
-    "for a socket, listens[]). §11's socket cell no longer waits on it — "
-    "amended 2026-11-30 — but the field is still owed: no code publishes it, "
-    "and until one does, the activation units exist only in the rule, not in "
-    "the payload."
-)
 
 # The image: the pinned debian of the golden cases, plus systemd. The base is
 # shared with every other gate so a digest bump moves all of them together.
@@ -353,7 +341,8 @@ def check(env: dict) -> list[str]:
         problems.append("pq-tick.service is reported as a violation although its "
                         "timer is active — §13 finding 2's exception must excuse it")
 
-    # The socket-activated cell, minus the triggers[] half (see TRIGGERS).
+    # The socket-activated cell; its triggers[] row is asserted below, with the
+    # timer that must carry no listeners.
     echo = service(data, "pq-echo.service")
     if echo is None:
         problems.append("pq-echo.service missing from services[]")
@@ -367,6 +356,38 @@ def check(env: dict) -> list[str]:
         if echo.get("main_pid") is not None:
             problems.append(f"pq-echo.service main_pid = {echo.get('main_pid')}, want null "
                             f"(a oneshot holds no process between two connections)")
+
+    # §6.1's inventory half for the activation units: the socket that starts a
+    # `disabled` service, with the listeners decoded from its own `Listen`
+    # property, and a timer that carries none.
+    trig = {t.get("name"): t for t in data.get("triggers") or []}
+    sock = trig.get("pq-echo.socket")
+    if sock is None:
+        problems.append("pq-echo.socket missing from triggers[]: §6.1's inventory half "
+                        "does not cover the activation units")
+    else:
+        if sock.get("kind") != "socket":
+            problems.append(f"pq-echo.socket kind = {sock.get('kind')!r}, want 'socket'")
+        if sock.get("active_state") != "active":
+            problems.append(f"pq-echo.socket active_state = {sock.get('active_state')!r}, "
+                            f"want 'active'")
+        listens = sock.get("listens") or []
+        if not any(l.get("address") == "/tmp/pq-echo.sock" for l in listens):
+            problems.append(f"pq-echo.socket listens = {listens}, want the /tmp/pq-echo.sock "
+                            f"entry decoded from its Listen property")
+        for l in listens:
+            if l.get("proto") not in ("stream", "dgram", "seqpacket"):
+                problems.append(f"pq-echo.socket listen {l.get('address')!r}: proto = "
+                                f"{l.get('proto')!r}, want one of stream/dgram/seqpacket")
+    tick = trig.get("pq-tick.timer")
+    if tick is None:
+        problems.append("pq-tick.timer missing from triggers[]: a timer is an activation unit")
+    else:
+        if tick.get("kind") != "timer":
+            problems.append(f"pq-tick.timer kind = {tick.get('kind')!r}, want 'timer'")
+        if "listens" in tick:
+            problems.append("pq-tick.timer carries a listens key: an empty list on a timer "
+                            "reads as 'it listens to nothing', which is not a fact about it")
 
     # The inventory half — and the parseShow attribution regression: each unit
     # keeps its own pid and cgroup, and control_group is a slice, not a file.
@@ -422,7 +443,6 @@ def main() -> int:
             say("systemd-contract: running the probe")
             env = probe(cid)
             problems = check(env)
-        say(TRIGGERS)
 
         if problems:
             say("\nsystemd-contract: FAILED")
