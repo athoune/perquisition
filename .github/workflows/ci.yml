@@ -114,6 +114,81 @@ jobs:
       - name: six distributions, root and unprivileged
         run: make golden STRICT=1
 
+  # SPECS.md §11: the same image audited twice — live, and through `--root` on
+  # its own exported filesystem — must agree on every config-level collector,
+  # and every runtime collector must report `offline_mode` on the second run.
+  # Both modes, root and unprivileged: a permission asymmetry the probe hides
+  # would show up as a verdict that differs between the two runs.
+  #
+  # No baseline to maintain (it compares two runs of one machine), and no host
+  # file at all: the rootfs is exported *inside* the container, because a
+  # bind-mounted file's ownership follows the reader on Docker Desktop and the
+  # fixture would then be more permissive than a real image.
+  offline-equivalence:
+    name: offline equivalence
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          # The build reads vendor/: the module cache is ~218 MB of
+          # Actions egress per job that this one never touches, and the
+          # account is metered on it. `make ci` runs this gate locally
+          # with the same vendor tree.
+          cache: false
+      - name: live and --root must agree
+        run: make equivalence
+
+  # SPECS.md §11/§4: the full audit under a hard memory ceiling. Three claims,
+  # and the middle one is why it exists: the daemon's own OOMKilled verdict (not
+  # an exit code we interpret), the measurement existing — a null peak is not
+  # "within budget" — and the peak under 256 MiB. Both modes, six images.
+  memory-budget:
+    name: memory budget
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          # The build reads vendor/: the module cache is ~218 MB of
+          # Actions egress per job that this one never touches, and the
+          # account is metered on it. `make ci` runs this gate locally
+          # with the same vendor tree.
+          cache: false
+      - name: full audit under 256 MiB
+        run: make mem-budget
+
+  # SPECS.md §11: a real systemd as PID 1 in a privileged container, seven
+  # fixture units, and the cells the rule must produce: the deliberately failed
+  # unit (violation + failed[]), §13 finding 1's crash loop (a violation),
+  # finding 2's timer-activated oneshot (not a violation), the socket-activated
+  # service (disabled + active + main_pid null), and control_group as the
+  # unit's own slice. The job also prints, on every run, the one cell it cannot
+  # assert: §6.1 promises triggers[] and this build does not publish it.
+  systemd-contract:
+    name: systemd contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          # The build reads vendor/: the module cache is ~218 MB of
+          # Actions egress per job that this one never touches, and the
+          # account is metered on it. `make ci` runs this gate locally
+          # with the same vendor tree.
+          cache: false
+      - name: the rule, its exceptions and the inventory cells
+        run: make systemd-contract
+
   # SPECS.md §11: a full live audit under strace, inside a pinned container.
   # Three properties the unit tests cannot see — no write-capable syscall on the
   # host filesystem, no socket family besides AF_UNIX (the Docker socket) and

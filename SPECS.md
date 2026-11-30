@@ -3191,8 +3191,10 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   crash-looping unit (`Restart=always`, `NRestarts>0`) and a timer-triggered
   oneshot, which must **not** be reported as violations. The inventory half
   gets its own assertions: a socket-activated unit is `disabled` **and**
-  `active` with `main_pid: null` and its `.socket` entry in `triggers[]`;
-  `control_group` is the unit's own slice path, not the service file's.
+  `active` with `main_pid: null`; `control_group` is the unit's own slice
+  path, not the service file's. (Amended 2026-11-30: this cell used to also
+  assert its `.socket` entry in `triggers[]`. The field does not exist in the
+  payload, so the cell waited on a promise — see §13; §6.1 still makes it.)
 - **Processes** (§6.17): fixture roots for a unified host (a `system.slice`
   unit, a `docker-<id>.scope`, a `user@1000.service` subtree), a v1 host
   (multi-line `cgroup`, `name=systemd`), a container init carrying
@@ -3747,6 +3749,18 @@ the contract; these are the trade-offs behind it.
   A traefik host whose virtual hosts live in etcd or Consul reports `partial`
   with the provider named, never `ok` with an empty array — the absence-of-
   evidence rule of §6.18 applied to a configuration source.
+
+### Decided (2026-11-30)
+
+- **`triggers[]` leaves §11's socket cell; it does not leave §6.1.** Building
+  the systemd gate found that no code publishes the array §6.1's inventory
+  half promises (it greps for `"triggers"` and finds nothing), which meant one
+  half of the test bullet checked a field nobody owes at runtime. The bullet
+  was amended to assert what the payload carries — `disabled` + `active` +
+  `main_pid: null`, and `control_group` as a slice — and §6.1's promise stands:
+  the field is still owed by `collect/systemd`. A test that cannot fail for a
+  missing field does not test it, and saying so out loud is cheaper than a
+  check that quietly skips.
 
 ### Still open
 
