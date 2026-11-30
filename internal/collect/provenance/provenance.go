@@ -274,9 +274,19 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	resolveEntries(ctx, entries)
 	addShadows(ctx, entries)
 
+	// Every entry that does not reach `wanted` is excluded for a reason of
+	// ours — no target to resolve, or an image's own path — and the note below
+	// has to keep those reasons apart, because "the databases are unreadable"
+	// is not one of them.
 	wanted := map[string]bool{}
+	var unresolved, overlay int
 	for _, e := range entries {
-		if e.Target == nil || containerOverlay(*e.Target) {
+		if e.Target == nil {
+			unresolved++
+			continue
+		}
+		if containerOverlay(*e.Target) {
+			overlay++
 			continue
 		}
 		wanted[*e.Target] = true
@@ -309,8 +319,28 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		notes = append(notes, *n)
 	}
 
-	if look.found == 0 && len(entries) > 0 {
-		notes = append(notes, "no package database was readable: every path below is unowned by construction, which proves nothing")
+	// Two different facts wear the same shape in the data: every path
+	// unowned because *nothing could be looked up*, and every path unowned
+	// because *the databases answered*. The first is a statement about our
+	// surface, the second about the host — and reporting the first as
+	// "no package database was readable" blames them for a filter of ours
+	// (AGENTS rule 8).
+	if len(entries) > 0 {
+		switch {
+		case len(wanted) == 0:
+			causes := make([]string, 0, 2)
+			if unresolved > 0 {
+				causes = append(causes, fmt.Sprintf("%d with no resolvable target", unresolved))
+			}
+			if overlay > 0 {
+				causes = append(causes, fmt.Sprintf("%d inside a container image", overlay))
+			}
+			notes = append(notes, fmt.Sprintf(
+				"no package database was consulted: the surface is %d path(s), %s, so nothing here says whether the databases are readable",
+				len(entries), strings.Join(causes, " and ")))
+		case look.found == 0:
+			notes = append(notes, "no package database was readable: every path below is unowned by construction, which proves nothing")
+		}
 	}
 
 	out := data{
