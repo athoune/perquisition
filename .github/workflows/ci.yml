@@ -35,6 +35,13 @@ jobs:
       # gofmt and go vet; `make lint` is network-free and already the gate every
       # collector branch runs before review.
       - run: make lint
+      # ruff covers the Python (scripts/ and the fixture generators) and runs
+      # through uv, which reads the pin from pyproject.toml. uv is not on the
+      # runner image, so the tool is installed here — pinned by commit SHA like
+      # every other action in this workflow, version in the comment.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: ruff
+        run: make ruff
       - name: staticcheck
         run: make staticcheck
       - name: govulncheck

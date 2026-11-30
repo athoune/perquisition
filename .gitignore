@@ -20,6 +20,11 @@ session-*.md
 __pycache__/
 *.pyc
 
+# The dev tooling declared in pyproject.toml (ruff, run by `make ruff`) lives in
+# the virtualenv uv creates at the root. The uv.lock beside it is committed: it
+# is the hash-pinned form of that declaration.
+/.venv/
+
 /bin/
 /dist/
 /coverage.out

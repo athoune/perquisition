@@ -34,7 +34,7 @@ TARGETS := linux/amd64 linux/arm64
 CONTAINER_IMAGE ?= debian:bookworm-slim
 export CONTAINER_IMAGE
 
-.PHONY: all build build-norpm run test test-race cover vet lint staticcheck \
+.PHONY: all build build-norpm run test test-race cover vet lint ruff staticcheck \
         govulncheck mod-verify vendor-sync fmt check ci repro-check \
         check-schema fixture write-contract print-version release stubs vendor \
         tidy clean
@@ -70,6 +70,17 @@ vet:
 lint: vet
 	@unformatted=$$(gofmt -l cmd internal); \
 	if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
+
+# The Python here is only scripts/ and the fixture generators under
+# internal/collect/*/testdata/ — no package, nothing that ships. `uv run
+# --group dev` installs the version pyproject.toml pins and runs it from there,
+# so the gate uses that pin and never whatever ruff happens to be on PATH: the
+# same guarantee `go run ...@version` gives below, and, like those tools, it
+# stays out of the Go module (no go.mod entry, no vendor/ file, nothing in
+# `go version -m`). The first run fetches the wheel into uv's cache; the
+# resolution afterwards comes from the committed uv.lock.
+ruff:
+	uv run --group dev ruff check
 
 # Run through `go run` so staticcheck is built with this toolchain: a
 # staticcheck installed by an older Go cannot read the export data and fails
@@ -113,7 +124,7 @@ fmt:
 	gofmt -w cmd internal
 
 # The gate an agent must pass before opening a branch for review.
-check: lint test
+check: lint ruff test
 
 # The published schema is the source of truth for the envelope, so it is a gate
 # of its own. The test is stdlib-only (no JSON-Schema dependency): it checks the

@@ -38,6 +38,9 @@ jobs:
       # ci.yml also runs on this tag, but the two workflows are independent and
       # nothing orders them. A tag must not publish a tree that fails the gate,
       # so the release job repeats the fast one itself.
+      # `make check` includes ruff, which runs through uv, and uv is not on the
+      # runner image: installed here, pinned by SHA like every other action.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: gate
         run: make check
       # VERSION is passed explicitly, never left to `git describe`: a shallow

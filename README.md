@@ -120,7 +120,8 @@ error. STDOUT carries the JSON object and nothing else, ever.
 make build          # bin/perquisition, host platform
 make build-norpm    # same, without the rpm reader and its sqlite closure
 make release        # dist/perquisition-<version>-linux-{amd64,arm64} + SHA256SUMS
-make check          # gofmt + vet + tests: the gate before review, offline
+make check          # gofmt + vet + ruff + tests: the gate before review
+make ruff           # ruff, pin read from pyproject.toml, run through uv
 make staticcheck    # staticcheck, pinned version, run through `go run`
 make govulncheck    # vulnerability scan (needs network: the vulnerability DB)
 make repro-check    # two builds must produce identical bytes

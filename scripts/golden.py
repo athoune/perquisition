@@ -186,7 +186,12 @@ def say(message: str) -> None:
 
 
 def sh(cmd: list[str], stdin: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, input=stdin)
+    # check=False is the default, stated because every caller inspects
+    # returncode itself: a non-zero exit becomes a Failure carrying stderr,
+    # which a CalledProcessError raised from here would discard.
+    return subprocess.run(
+        cmd, capture_output=True, text=True, input=stdin, check=False
+    )
 
 
 def docker_arch() -> str:
@@ -213,7 +218,7 @@ def build_binary(goarch: str) -> Path:
     p = subprocess.run(
         ["go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w",
          "-o", str(out), "./cmd/perquisition"],
-        cwd=ROOT, env=env, capture_output=True, text=True,
+        cwd=ROOT, env=env, capture_output=True, text=True, check=False,
     )
     if p.returncode != 0:
         raise Failure("go build failed:\n" + p.stderr)
@@ -233,7 +238,7 @@ def ensure_image(case: Case) -> None:
     say(f"  pulling {case.ref} ({platform}) — docker's progress follows")
     try:
         p = subprocess.run(["docker", "pull", "--platform", platform, case.ref],
-                           stdout=sys.stderr, stderr=sys.stderr)
+                           stdout=sys.stderr, stderr=sys.stderr, check=False)
     except FileNotFoundError as exc:
         raise Failure("docker is required (the audits run in containers)") from exc
     if p.returncode != 0:
@@ -263,7 +268,7 @@ def run_audit(binary: Path, case: Case, mode: Mode) -> dict:
         # The probe's per-collector progress goes straight to our stderr: on a
         # slow host the question is "which collector is it on", and a captured
         # pipe answers it only after the fact.
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=False)
     else:
         p = sh(cmd)
     if p.returncode != 0:
@@ -396,7 +401,8 @@ def sanitize(env: dict, case: Case, mode: Mode) -> dict:
     a = env["audit"]
     # A deterministic id per case and mode: stable across runs and machines, and
     # still distinct per golden, so two goldens are never mistaken for one.
-    a["id"] = "00000000-0000-4000-8000-%012d" % (zlib.crc32(f"{case.name}/{mode.name}".encode()) % 10**12)
+    key = zlib.crc32(f"{case.name}/{mode.name}".encode()) % 10**12
+    a["id"] = f"00000000-0000-4000-8000-{key:012d}"
     a["hostname"] = "container"
     a["machine_id"] = None
     a["boot_id"] = None
