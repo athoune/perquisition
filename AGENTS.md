@@ -61,7 +61,25 @@ separable. Author line:
 git commit --author="OpenCode <model name> <opencode@garambrogne.net>"
 ```
 
-Never push. Publishing is the maintainer's decision.
+**Branches are pushed, `main` is not.** The agent pushes the feature branch it
+worked on — that is the only way a PR exists — and never pushes to `main`,
+never merges, never tags. Merging and publishing remain the maintainer's
+decision.
+
+**The work happens in a worktree with its own branch.** `git worktree add
+../<name> -b <branch>`. Two agents in one working directory collide on the
+index before they collide on the code, and a single `git add -A` in a shared
+tree sweeps another agent's uncommitted work into an unrelated commit — which
+is exactly what happened here on 2026-11-30 and why this paragraph exists.
+`git add` names paths, never `-A`, outside your own package.
+
+**The agent opens PRs, as drafts when a decision is still pending.** A PR that
+only needs review is opened ready, with the description carrying the why, the
+evidence and what to run. A PR whose merge depends on a choice the maintainer
+has not made yet — which of two designs, whether a spec section is amended,
+which version a break ships in — is opened **draft**, that decision written in
+the description, and marked ready once it is taken. A ready PR that hides a
+pending decision asks the reviewer to guess it.
 
 ## The collector contract
 
@@ -232,15 +250,15 @@ are shared contracts, and everyone pays for them.
 | `processes` | implemented — the reference for a `/proc` walk that is bounded, unprivileged and honest about an `exe` it cannot read; publishes the cgroup that is the join key of the service graph, and `ns_pids` as the only way to name a container's init without entering its namespace |
 | `accounts` | implemented — the reference for a three-file fact set where one file (`/etc/shadow`) is optional and its refusal is a `null` per row, not a verdict about the host |
 | `provenance` | implemented — the reference for a negative claim: "unowned" degrades the whole result when a package database exists and could not be read (AGENTS rule 8), and for publishing configured repositories plus install history instead of inventing the one repo a version came from |
-| `containers` | **specified, not written** (§6.18, SPECS v0.8) — takes the container inventory away from `packages`, reads a container's own root without entering it, and publishes a runtime it could not ask as a gap rather than as an empty list |
+| `containers` | implemented — the reference for an inventory that owns one fact (the list left `packages`, §6.10), for reading a container's own root as a second `Root` instead of entering it, for a cgroup tier that publishes what the kernel can name, and for a socket ladder whose identity is the *resolved* path: `/var/run` and `/run` are one daemon, and a real host published twelve rows for six containers before that was fixed |
 | `supervisors` | implemented — the reference for splitting the declaration from the observation (`observed` is `up`/`down`/`unknown`, never "running"), for a marker vocabulary kept in configuration rather than in code, and for attributing a host-level marker set to one instance instead of all of them |
 | `vhosts` | implemented — the reference for **five grammars behind one frozen model** (`internal/vhosts/`, one package per engine, registered from `init()`), and for a collector that publishes declarations only: no exec, so it answers complete in `--root`; `enabled` is tri-state because haproxy's `-f` and traefik's flags live in ExecStart, which §6.1 refuses to read; and a traefik provider nobody can read is published as a row that forces `partial`, never as an empty list |
 
-Twenty-one collectors are implemented — the thirteen of the original scope
+Twenty-two collectors are implemented — the thirteen of the original scope
 plus `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17),
-`accounts` (§6.20), `provenance` (§6.21), `supervisors` (§6.19) and `vhosts`
-(§6.22) — and one more is specified as a target: `containers` (§6.18), not yet
-written and not yet registered, so `make stubs` prints nothing today.
-`Meta.Stub` stays in the contract for exactly that case: a collector registered
-before it is written must answer `not_implemented`, never `ok` with an empty
-list. New collector work still follows the one-agent-one-package rule above.
+`accounts` (§6.20), `provenance` (§6.21), `supervisors` (§6.19), `vhosts`
+(§6.22) and `containers` (§6.18). `make stubs` prints nothing today, and every
+row of the table above is `implemented`.
+`Meta.Stub` stays in the contract for the day a collector is registered before
+it is written: it must answer `not_implemented`, never `ok` with an empty list.
+New collector work still follows the one-agent-one-package rule above.
