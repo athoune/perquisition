@@ -20,14 +20,22 @@ What is normalised, and why each one is not a weakening of the test:
     replaced by a marker, and `packages[].arch` with them, because the package
     sets of a slim image are identical on amd64 and arm64 (checked, not assumed,
     for debian:bookworm-slim: 88 names and versions, byte-identical).
-  - the payloads of the collectors that read the *host* through a container:
-    `cpu`, `load`, `machine`, `ip`, `kernelmodules`. In a container their inputs
-    are the host's CPU model, uptime, DMI, `/sys/class/net` and `/proc/modules`,
-    so their values are a fact about the machine running the harness and never
-    about the image under test. Their `data` is stripped to null and their
-    status is *not* asserted: a `kernelmodules` `error` on the developer's macOS
-    VM says nothing about Debian. That is the one real hole in this gate, and it
-    is written here rather than discovered later.
+  - the whole row of a collector that reads the *host* through a container:
+    `cpu`, `load`, `machine`, `ip`, `kernelmodules`, `apparmor`. In a container
+    their inputs are the host's CPU model, uptime, DMI, `/sys/class/net`,
+    `/proc/modules` and the LSM in force — and their *status* and *notes* are
+    host facts too: `kernelmodules` is `error` on one machine and
+    `permission_denied` on another, `ip` is `ok` where the host has no erspan0
+    and `partial` where it has. Each becomes a row with `"status": "_stripped"`
+    (deliberately not a Status, so nothing mistakes it for a real one) and a note
+    naming the reason; their presence in `results` is still asserted. That is
+    the one real hole in this gate, and it is written here rather than
+    discovered later.
+  - `vpn`'s host evidence: a `sys/module/*` source row, a product detected only
+    by it (installed, never configured), and the interface count on
+    `proc/net/dev` — the kernel's fallback tunnel devices exist in every netns
+    and only where the host has their modules, so a container here sees ten and
+    a CI runner one.
   - process identity: pids are renumbered in one place, by ascending order, and
     every reference (`ppid`, `pgid`, `sid`, `ns_pids`, a socket's `pid`, a
     container's `pid`) follows the same map. A pid that is not in that table is
@@ -38,7 +46,9 @@ What is normalised, and why each one is not a weakening of the test:
     becomes `<id>`, because the id is generated per run.
 
 Everything else — package sets, unit files, accounts, vhosts, supervisors,
-provenance, the envelope's shape and every status — is compared verbatim.
+provenance, the envelope's shape and every status — is compared verbatim, and
+the images themselves are pinned by digest so two machines pull the same bytes.
+
 
     python3 scripts/golden.py                # check against the goldens
     python3 scripts/golden.py --update       # regenerate them (review the diff)
@@ -79,10 +89,23 @@ class Case:
     # an arm64 host. The facts are the image's either way; only the wall clock
     # changes, and the audit's own `arch` is normalised out of the golden.
     platform: str | None = None
+    # The manifest-list digest of the image, pinned in code.
+    #
+    # A tag is a moving reference: debian:bookworm-slim changed under us between
+    # two machines a day apart (`/etc/debian_version` 12.13 vs 12.15, thirteen
+    # package versions), and the golden failed on that alone. A digest is the
+    # same bytes on every machine, so a baseline means what it says and an image
+    # update is a reviewed change (`--print-pins` then `--update`), never a red
+    # build somebody regenerates without reading.
+    digest: str = ""
 
     @property
     def goarch(self) -> str:
         return (self.platform or "linux/" + NATIVE_ARCH).split("/")[1]
+
+    @property
+    def ref(self) -> str:
+        return f"{self.image}@{self.digest}" if self.digest else self.image
 
 
 @dataclasses.dataclass(frozen=True)
@@ -91,19 +114,25 @@ class Mode:
     user: str
 
 
-# The §11 matrix: five real distributions plus one old one. The tag is pinned on
-# purpose — a floating tag turns a golden into a race with the registry, and an
-# updated image is a reviewed `--update`, never a green build that quietly
-# changed its facts.
+# The §11 matrix: five real distributions plus one old one. Every image is
+# pinned by its manifest-list digest (Case.digest), because a tag moves: an
+# updated image must then be a reviewed change (`--print-pins`, then
+# `--update`), never a green build that quietly changed its facts.
 CASES = [
-    Case("debian-12", "debian:bookworm-slim", "debian"),
-    Case("ubuntu-24.04", "ubuntu:24.04", "ubuntu"),
-    Case("alpine-3.22", "alpine:3.22", "alpine"),
-    Case("fedora-41", "fedora:41", "fedora"),
-    Case("arch", "archlinux:latest", "arch", platform="linux/amd64"),
+    Case("debian-12", "debian:bookworm-slim", "debian",
+         digest="sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"),
+    Case("ubuntu-24.04", "ubuntu:24.04", "ubuntu",
+         digest="sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b"),
+    Case("alpine-3.22", "alpine:3.22", "alpine",
+         digest="sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"),
+    Case("fedora-41", "fedora:41", "fedora",
+         digest="sha256:f1a3fab47bcb3c3ddf3135d5ee7ba8b7b25f2e809a47440936212a3a50957f3d"),
+    Case("arch", "archlinux:latest", "arch", platform="linux/amd64",
+         digest="sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d"),
     # "an old distro" (§11): 18.04 is the oldest Ubuntu with an arm64 image,
     # which is what lets one golden set serve both architectures.
-    Case("ubuntu-18.04", "ubuntu:18.04", "ubuntu"),
+    Case("ubuntu-18.04", "ubuntu:18.04", "ubuntu",
+         digest="sha256:152dc042452c496007f07ca9127571cb9c29697f42acbfad72324b2bb2e43c98"),
 ]
 
 MODES = [Mode("root", "0:0"), Mode("nobody", "65534:65534")]
@@ -112,15 +141,26 @@ MODES = [Mode("root", "0:0"), Mode("nobody", "65534:65534")]
 # when a case does not pin one.
 NATIVE_ARCH = "amd64"
 
-# Collectors whose input is the host kernel through a container (see the module
-# docstring). Stripped, not compared.
+# Collectors whose input is the host through a container (see the module
+# docstring). Their *entire row* is replaced by a marker — data, status, error
+# and notes — because all of them are the host's: kernelmodules is `error` on
+# one machine and `permission_denied` on another, ip is `ok` where the host has
+# no erspan0 and `partial` where it has, apparmor reports the host's LSM. The
+# status of a host-reader is a fact about the harness machine, and comparing it
+# is comparing two machines that were never meant to agree.
 STRIPPED = {
-    "cpu": "the host's CPU model",
-    "load": "the host's uptime and load average",
+    "cpu": "the host's CPU model, topology and features",
+    "load": "the host's uptime, load average and PSI",
     "machine": "the host's DMI and /sys entries",
     "ip": "the host's /sys/class/net",
-    "kernelmodules": "the host's /proc/modules",
+    "kernelmodules": "the host's /proc/modules and /sys/module",
+    "apparmor": "the host's LSM (/sys/module/apparmor, /sys/kernel/security, "
+                "/proc/self/attr), not the image's confinement",
 }
+
+# Deliberately not a Status: a marker that cannot be mistaken for a real one,
+# so a consumer validating a golden fails loudly instead of believing it.
+STRIPPED_MARK = "_stripped"
 
 # The manager the image's own tally is asked from, by distribution id.
 TALLY = {
@@ -188,16 +228,16 @@ def ensure_image(case: Case) -> None:
     — the exact shape of a hung command.
     """
     platform = case.platform or f"linux/{case.goarch}"
-    if sh(["docker", "image", "inspect", "--format", "{{.Id}}", case.image]).returncode == 0:
+    if sh(["docker", "image", "inspect", "--format", "{{.Id}}", case.ref]).returncode == 0:
         return
-    say(f"  pulling {case.image} ({platform}) — docker's progress follows")
+    say(f"  pulling {case.ref} ({platform}) — docker's progress follows")
     try:
-        p = subprocess.run(["docker", "pull", "--platform", platform, case.image],
+        p = subprocess.run(["docker", "pull", "--platform", platform, case.ref],
                            stdout=sys.stderr, stderr=sys.stderr)
     except FileNotFoundError as exc:
         raise Failure("docker is required (the audits run in containers)") from exc
     if p.returncode != 0:
-        raise Failure(f"cannot pull {case.image} for {platform}")
+        raise Failure(f"cannot pull {case.ref} for {platform}")
 
 
 def run_audit(binary: Path, case: Case, mode: Mode) -> dict:
@@ -216,7 +256,7 @@ def run_audit(binary: Path, case: Case, mode: Mode) -> dict:
     cmd += [
         "-v", f"{binary}:/usr/local/bin/perquisition:ro",
         "--user", mode.user,
-        case.image,
+        case.ref,
         "/usr/local/bin/perquisition", "--sample", "0",
     ]
     if VERBOSE:
@@ -228,11 +268,11 @@ def run_audit(binary: Path, case: Case, mode: Mode) -> dict:
         p = sh(cmd)
     if p.returncode != 0:
         tail = "\n".join((p.stderr or "").strip().splitlines()[-12:])
-        raise Failure(f"audit failed in {case.image} as {mode.name}:\n{tail}")
+        raise Failure(f"audit failed in {case.ref} as {mode.name}:\n{tail}")
     try:
         return json.loads(p.stdout)
     except json.JSONDecodeError as exc:
-        raise Failure(f"{case.image}/{mode.name}: stdout is not JSON: {exc}")
+        raise Failure(f"{case.ref}/{mode.name}: stdout is not JSON: {exc}")
 
 
 def image_tally(case: Case) -> int | None:
@@ -240,7 +280,7 @@ def image_tally(case: Case) -> int | None:
     if not cmd:
         return None
     cmdline = ["docker", "run", "--rm", "--platform", case.platform or f"linux/{case.goarch}",
-               "--entrypoint", "sh", case.image, "-c", cmd]
+               "--entrypoint", "sh", case.ref, "-c", cmd]
     p = sh(cmdline)
     if p.returncode != 0:
         return None
@@ -295,6 +335,22 @@ def assert_matrix(env: dict, case: Case, mode: Mode, tally: int | None) -> list[
         if got != tally:
             problems.append(
                 f"packages = {got} records, the image's own tally says {tally}")
+
+    # The harness's own contract: --network=none takes the audit off the bridge.
+    #
+    # What it must NOT assert is the interface *count*: the kernel's fallback
+    # tunnel devices (tunl0, gre0, gretap0, erspan0, sit0, ip6tnl0, …) exist in
+    # every network namespace, and only where the host has their modules — a
+    # container here sees ten, a GitHub runner sees one. That number is host
+    # kernel state, which is why the golden nulls it, and only a real attachment
+    # (eth0, a veth, a bridge) says the isolation did not hold.
+    ifaces = (((results.get("ip") or {}).get("data") or {}).get("interfaces") or [])
+    attached = sorted(i.get("name") or "" for i in ifaces
+                      if (i.get("name") or "") == "eth0"
+                      or (i.get("name") or "").startswith(("veth", "br-", "docker")))
+    if attached:
+        problems.append(
+            f"--network=none did not isolate the audit: {', '.join(attached)} is attached")
 
     # §7: without root, sudo is skipped rather than wrongly complete.
     sudo = results.get("sudo", {})
@@ -358,7 +414,16 @@ def sanitize(env: dict, case: Case, mode: Mode) -> dict:
         res = env["results"][name]
         res["duration_ms"] = 0
         if name in STRIPPED:
-            res["data"] = None
+            env["results"][name] = {
+                "status": STRIPPED_MARK,
+                "error": None,
+                "notes": [{
+                    "message": f"{name} is not part of this golden: {STRIPPED[name]}. "
+                               f"See testdata/golden/README.md.",
+                }],
+                "duration_ms": 0,
+                "data": None,
+            }
 
     procs = ((env["results"].get("processes") or {}).get("data") or {})
     if procs:
@@ -387,6 +452,24 @@ def sanitize(env: dict, case: Case, mode: Mode) -> dict:
     for rec in pkgs:
         if rec.get("arch") is not None:
             rec["arch"] = "<arch>"
+
+    # vpn carries two facts about the *host* kernel: a `sys/module/*` source row
+    # is this machine's module presence, and a product detected only that way
+    # (installed, never configured) disappears on a host that does not ship it.
+    # What stays — configuration, states read from files, instances — is the
+    # image's.
+    vpn_data = (env["results"].get("vpn") or {}).get("data")
+    if vpn_data:
+        vpn_data["sources"] = [s for s in (vpn_data.get("sources") or [])
+                               if s.get("source") != "sysfs"]
+        # proc/net/dev's count includes the kernel's fallback tunnel devices,
+        # which every netns has and only a host with their modules shows: host
+        # state again. The row (path read, outcome read) stays; the number goes.
+        for src in vpn_data.get("sources") or []:
+            if src.get("path") == "proc/net/dev":
+                src["value"] = None
+        vpn_data["technologies"] = [t for t in (vpn_data.get("technologies") or [])
+                                    if t.get("configured")]
 
     return scrub_strings(env, hostname)
 
@@ -475,8 +558,14 @@ def main() -> int:
                         help="comma-separated case names (default: all)")
     parser.add_argument("--mode", help="comma-separated modes: root,nobody")
     parser.add_argument("--keep", action="store_true", help="keep the raw runs in bin/golden-raw/")
+    parser.add_argument("--print-pins", action="store_true",
+                        help="print each case's current image digest as `digest=` values to "
+                             "paste, then run --update")
     parser.add_argument("--verbose", action="store_true",
                         help="stream the probe's own per-collector progress on stderr")
+    parser.add_argument("--allow-emulated", action="store_true",
+                        help="compare a case whose architecture differs from this host's, under "
+                             "emulation (expect a diff that is about the emulator)")
     parser.add_argument("--strict", action="store_true",
                         help="a case with no baseline for this architecture fails instead of "
                              "being skipped (what CI should pass)")
@@ -486,6 +575,18 @@ def main() -> int:
 
     global VERBOSE
     VERBOSE = args.verbose
+
+    if args.print_pins:
+        for case in parse_cases(args.case):
+            p = sh(["docker", "buildx", "imagetools", "inspect", case.image])
+            digest = ""
+            for line in p.stdout.splitlines():
+                if line.startswith("Digest:"):
+                    digest = line.split()[1]
+            print(f'# {case.name}: {case.image}')
+            print(f'         digest="{digest}",' if p.returncode == 0 and digest
+                  else f'# {case.name}: cannot read the digest ({p.stderr.strip()[:80]})')
+        return 0
 
     try:
         cases = parse_cases(args.case)
@@ -532,7 +633,27 @@ def main() -> int:
 
         for case in cases:
             platform = case.platform or f"linux/{case.goarch}"
-            say(f"  {case.name}: {case.image} ({platform})")
+
+            # Decide the architecture before pulling or building anything: an
+            # emulated run cannot answer for that architecture's baseline
+            # (Apple's Rosetta injects /run/rosetta/rosetta into the container
+            # and its translator breaks provenance's database probe), and making
+            # the operator wait through a pull to learn it is hostile.
+            if case.goarch != NATIVE_ARCH and not args.allow_emulated:
+                if args.update:
+                    say(f"  {case.name:24} not written: a linux/{case.goarch} baseline "
+                        f"must come from a linux/{case.goarch} host")
+                    continue
+                if args.strict:
+                    failures.append(
+                        f"{case.name}: needs a linux/{case.goarch} host; pass --allow-emulated "
+                        f"to compare under emulation")
+                else:
+                    say(f"  {case.name:24} skipped: linux/{case.goarch} needs a "
+                        f"linux/{case.goarch} host (--allow-emulated to compare anyway)")
+                continue
+
+            say(f"  {case.name}: {case.ref} ({platform})")
             ensure_image(case)
             tally = image_tally(case)
             if tally is not None:
@@ -556,11 +677,12 @@ def main() -> int:
                 path = GOLDEN_DIR / case.goarch / f"{case.name}-{mode.name}.json"
 
                 if args.update:
+                    # Even with --allow-emulated: comparing an emulated run is
+                    # a debug tool, writing one as the reference is how a
+                    # machine that is not that host poisons a baseline.
                     if case.goarch != NATIVE_ARCH:
-                        failures.append(
-                            f"{label}: refusing to write a linux/{case.goarch} baseline from a "
-                            f"linux/{NATIVE_ARCH} host — an emulated run is not that host's "
-                            f"(generate it there)")
+                        say(f"  {label:24} not written: a linux/{case.goarch} baseline "
+                            f"must come from a linux/{case.goarch} host")
                         continue
                     # git tracks no empty directory, so the architecture's
                     # baseline directory does not exist on a machine that has

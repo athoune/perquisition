@@ -7,9 +7,10 @@ pins the whole envelope against a real image.
 ```sh
 make golden-update          # FIRST, on a machine with no baseline: creates it
 make golden                 # then compare against the baselines for this arch
+make golden STRICT=1        # a case without a baseline fails (CI)
 python3 scripts/golden.py --case debian-12,alpine-3.22   # iterate quickly
 python3 scripts/golden.py --verbose                      # the probe's own progress
-python3 scripts/golden.py --strict                       # a missing baseline fails (CI)
+python3 scripts/golden.py --print-pins                   # current image digests
 ```
 
 Docker is the only requirement; the images are pulled on first use and the
@@ -27,6 +28,18 @@ architecture: comparing against nothing is a green run that measured nothing,
 and the message names `make golden-update` instead of spending ten minutes on
 pulls to conclude `skipped` twelve times.
 
+## Images are pinned by digest, not by tag
+
+A tag is a moving reference. `debian:bookworm-slim` changed between two machines
+a day apart — `/etc/debian_version` 12.13 vs 12.15, thirteen package versions —
+and the gate failed on that alone. Every case carries the manifest-list digest of
+its image in `scripts/golden.py`, so `debian@sha256:…` is the same bytes here,
+on a maintainer's laptop and on the CI runner.
+
+An image update is therefore a reviewed change: `--print-pins` prints the current
+digests as `digest=` values to paste, `make golden-update` regenerates, and the
+diff between the two is the review.
+
 ## Layout
 
 `<arch>/<case>-<mode>.json`, one per case and mode, where mode is `root`
@@ -34,19 +47,22 @@ pulls to conclude `skipped` twelve times.
 (`amd64`, `arm64`).
 
 The baselines are **per architecture on purpose**. Fedora's amd64 and arm64
-images do not ship the same package set — the harness checks the image's own
-tally, and the two tallies differ — so one file cannot answer for both. Debian,
-Ubuntu and Alpine do match across arches (verified against the images' own
-tools, not assumed), which is why normalising `arch` out of the payload still
-leaves a portable golden *for those three*. `archlinux` publishes no arm64
-manifest at all: its case pins `linux/amd64`, so the baseline has to be
-generated on an amd64 machine.
+images do not ship the same package set — checked against the images' own
+`rpm -qa`, not assumed — so one file cannot answer for both. Debian, Ubuntu and
+Alpine do match across arches (also checked), which is why normalising `arch` out
+of the payload still leaves a portable golden *for those three*. `archlinux`
+publishes no arm64 manifest at all: its case pins `linux/amd64`.
 
-That is the one thing this harness cannot bootstrap for you: a baseline is
-generated where it runs. `make golden` on a machine with no baseline for its
-architecture prints `skipped: no linux/<arch> baseline` and does not fail;
-`--strict` (what CI should pass) turns that into a failure, so a gate cannot
-pass by measuring nothing.
+A case whose architecture is not the host's is **skipped before anything is
+pulled or built**, and says so. `--allow-emulated` runs it anyway, as a debug
+tool: under Apple's Rosetta the container's PID 1 reports
+`/run/rosetta/rosetta` as its exe and `provenance` loses the package databases,
+which is precisely why an emulated baseline is never written — `--update`
+refuses that even with the flag.
+
+`make golden` on a machine with no baseline for its architecture fails
+immediately rather than passing: a gate that measures nothing must not look
+green.
 
 ## What is normalised, and why each one is not a weakening
 
@@ -56,13 +72,24 @@ pass by measuring nothing.
   mean regenerating the baseline on every run.
 - **`audit.kernel` and `audit.arch`**, plus `packages[].arch`: a container shares
   the host's kernel, and a laptop and a CI runner do not share an architecture.
-- **The payloads of the collectors that read the host through a container**:
-  `cpu`, `load`, `machine`, `ip`, `kernelmodules`. Their input is the machine
-  running the harness, never the image. Their `data` is nulled and their
-  *status* is not asserted either: `kernelmodules` is `error` on the developer's
-  macOS VM (its `/proc/modules` is five lines the parser refuses) and that says
-  nothing about Debian. **This is the real hole in the gate**, stated here
-  rather than discovered later.
+- **The whole row of a collector that reads the host through a container**:
+  `cpu`, `load`, `machine`, `ip`, `kernelmodules` and `apparmor`. Their input is
+  the machine running the harness — CPU model, uptime, DMI, `/sys/class/net`,
+  `/proc/modules`, the LSM in force — so their *status* and *notes* are host
+  facts too, and comparing them compares two machines that were never meant to
+  agree (`kernelmodules` is `error` on one and `permission_denied` on another;
+  `ip` is `ok` where the host has no erspan0 and `partial` where it has). Each
+  becomes a row with `"status": "_stripped"` — deliberately **not** a Status, so
+  nothing can mistake it for a real one — and `data: null`, with a note naming
+  the reason. Their presence in `results` is still asserted.
+- **`vpn`'s two host facts**: a `sys/module/*` source row is this machine's
+  module presence, and a product detected only that way (`installed`, never
+  `configured`) is a row about the harness machine. Also nulled is the interface
+  count on `proc/net/dev`: the kernel's fallback tunnel devices (`tunl0`, `gre0`,
+  `gretap0`, `erspan0`, `sit0`, `ip6tnl0`, …) exist in **every** network
+  namespace, and only where the host has their modules — a container here sees
+  ten, a CI runner sees one. What stays of `vpn` is the configuration, which is
+  the image's.
 - **Process identity**: pids are renumbered in one place, by ascending order,
   and every reference follows the same map — `ppid`, `pgid`, `sid`, `ns_pids`, a
   socket's `pid`, a container's `pid`. A pid not in that table becomes `null`
@@ -75,7 +102,7 @@ pass by measuring nothing.
 - **Container and cgroup ids**: a 64-hex run in any string becomes `<id>`.
 
 Everything else is compared verbatim: package sets and versions, unit files,
-accounts, vhosts, supervisors, provenance, every status and every note.
+accounts, vhosts, supervisors, provenance, every remaining status and note.
 
 ## What is asserted besides the diff
 
@@ -88,8 +115,10 @@ from the table.
 - `distribution.id` is the case's distribution;
 - `packages` is `ok` and its record count equals the image's own tally
   (`dpkg-query -W`, `apk info`, `rpm -qa`, `pacman -Q`);
-- no collector is `error` except the host-readers listed above;
-- without root, `sudo` is `skipped` (never a wrongly complete `ok`).
+- no collector is `error` except the six host-readers above;
+- `--network=none` held: no `eth0`, no `veth*`, no bridge in `ip.data.interfaces`.
+  The *count* is not asserted, for the fallback-tunnel reason above;
+- without root, `sudo` is `skipped` — never a wrongly complete `ok`.
 
 ## What it found on its first pass
 
@@ -100,18 +129,21 @@ Findings, not fixes — the collectors that own them are their owners' to change
   `/root` being `0700` makes an engine that is not installed look like an
   engine we were refused. Every non-root audit of a host without Caddy would
   carry that degradation.
-- `ip` reports `partial` on the same host with
-  `class/net/erspan0/iflink: iflink is not an interface number: "0"` — host
-  sysfs, so the golden cannot gate it, but it is a reading the collector
-  assumed away.
+- `ip` reports `partial` with
+  `class/net/erspan0/iflink: iflink is not an interface number: "0"` — and the
+  same reading, on the fallback tunnel devices above, is why the collector is
+  host-dependent and stripped here.
 - `kernelmodules` is `error` inside a container whose `/proc/modules` does not
-  parse. Again the host's file, and again a shape the collector rejected
-  wholesale rather than per line.
+  parse. The host's file, and a shape the collector rejected wholesale rather
+  than per line.
 - Under `linux/amd64` emulation on Apple silicon, `provenance` finds no package
   database on a Debian image where `packages` reads all 88 records. Either a
   Rosetta artifact (an injected `/run/rosetta/rosetta` is visible in the run) or
-  an architecture-dependent defect. Untested on native amd64 — which is why the
-  emulated baselines were not committed.
+  an architecture-dependent defect. Never committed as a baseline.
+- The first CI run of this gate failed on twelve cases and none of them was a
+  regression: three were the host-readers above, four per case were image drift
+  between two pulls of the same tag, and the rest was `vpn`'s module evidence.
+  That diagnosis is why the three fixes in this file exist.
 
 ## Not here yet
 
