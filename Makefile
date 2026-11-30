@@ -117,7 +117,7 @@ vendor-sync:
 	fi
 
 # Every gate this repository promises, in the order CI runs them.
-ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema write-contract
+ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema write-contract equivalence
 	@echo "ci: all gates green"
 
 fmt:
@@ -171,6 +171,19 @@ golden:
 
 golden-update:
 	@python3 scripts/golden.py --update
+
+# Offline equivalence (SPECS.md §11): the same image audited live and through
+# --root must agree on every config-level collector, and every runtime collector
+# must report `offline_mode` on the second run — with the unprivileged user as
+# well as root, which is where a permission asymmetry would show.
+#
+# Deliberately no baseline: it compares two runs of one machine, so there is
+# nothing to re-generate when an image moves, and nothing to review on every
+# image update. The image is built inside a container (no host export): Docker
+# Desktop maps a bind-mounted file's owner onto the reader, which would let the
+# non-root audit read a /etc/shadow a real image refuses.
+equivalence:
+	@python3 scripts/equivalence.py $(EQUIV_ARGS)
 
 # The write and socket contract of SPECS.md §1.2/§11 runs inside a pinned
 # container: strace needs SYS_PTRACE, and the audit must not inherit the CI

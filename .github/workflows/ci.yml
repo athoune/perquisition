@@ -114,6 +114,29 @@ jobs:
       - name: six distributions, root and unprivileged
         run: make golden STRICT=1
 
+  # SPECS.md §11: the same image audited twice — live, and through `--root` on
+  # its own exported filesystem — must agree on every config-level collector,
+  # and every runtime collector must report `offline_mode` on the second run.
+  # Both modes, root and unprivileged: a permission asymmetry the probe hides
+  # would show up as a verdict that differs between the two runs.
+  #
+  # No baseline to maintain (it compares two runs of one machine), and no host
+  # file at all: the rootfs is exported *inside* the container, because a
+  # bind-mounted file's ownership follows the reader on Docker Desktop and the
+  # fixture would then be more permissive than a real image.
+  offline-equivalence:
+    name: offline equivalence
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: live and --root must agree
+        run: make equivalence
+
   # SPECS.md §11: a full live audit under strace, inside a pinned container.
   # Three properties the unit tests cannot see — no write-capable syscall on the
   # host filesystem, no socket family besides AF_UNIX (the Docker socket) and
