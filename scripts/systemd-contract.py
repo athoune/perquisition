@@ -15,9 +15,9 @@ exist to be judged one way or another, and assertions on the cells §11 names:
                         NOT a violation (§13 finding 2: activation, not a
                         stopped daemon)
     pq-echo.service     disabled (never enabled) and active with main_pid null →
-                        the socket-activated cell, minus its second half: §6.1
-                        promises `triggers[]`, and this build does not publish
-                        it — see TRIGGERS below
+                        the socket-activated cell (§11 amended 2026-11-30: it
+                        no longer waits on the unimplemented `triggers[]`;
+                        §6.1 still promises it — see TRIGGERS below)
     pq-long.service     active, so it owns a pid and a cgroup: control_group is
                         its own slice path and not the service file's
 
@@ -48,9 +48,10 @@ import golden as g
 # failure mode this project keeps writing about, so it says so on every run.
 TRIGGERS = (
     "NOTICE: §6.1 promises triggers[] (activation units with their state and, "
-    "for a socket, listens[]). This build does not publish it, so the "
-    ".socket-entry-in-triggers[] half of §11's socket cell is asserted "
-    "nowhere — implement triggers[] (collect/systemd) or amend §11."
+    "for a socket, listens[]). §11's socket cell no longer waits on it — "
+    "amended 2026-11-30 — but the field is still owed: no code publishes it, "
+    "and until one does, the activation units exist only in the rule, not in "
+    "the payload."
 )
 
 # The image: the pinned debian of the golden cases, plus systemd. The base is
