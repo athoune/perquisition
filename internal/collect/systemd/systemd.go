@@ -1021,62 +1021,168 @@ var coreProperties = []string{
 var showProperties = append(append([]string{}, coreProperties...), "NRestarts")
 
 // parseShow turns `systemctl show` output into unit name → properties.
-// Blocks are delimited by their identity line, `Id=`, rather than by blank
-// lines, so the parser does not depend on how systemd separates multiple
-// units. `Name=` is tolerated as a spelling: the first implementation asked
-// systemd for a property called `Name` (it has none) and built its fixtures to
-// match, so old transcripts carry it.
+// One `systemctl show` group is one unit, and the identity line labels that
+// group *wherever it sits inside it*.
 //
-// noDelimiter reports the failure mode a real host actually produced:
-// properties arrived, no identity line did, nothing could be attached, and
-// every unit looked like it had no properties at all. That used to be silent —
-// the collector has to say it instead of counting our own blind spot as 18
-// units with missing properties (AGENTS.md rule 8).
+// The order is not ours to choose, and it is not cosmetic. systemd 252 prints,
+// for the property list of source 4:
+//
+//	Type=simple
+//	MainPID=211
+//	ControlGroup=/system.slice/pq-long.service
+//	Id=pq-long.service
+//	ActiveState=active
+//
+// `MainPID` and `ControlGroup` come *before* `Id=`, `ActiveState` after it. A
+// parser that attaches each line to the unit named by the last identity line it
+// has read therefore credits those two to the *previous* unit — measured on a
+// fixture container: `pq-failed.service` published MainPID 211 and
+// `control_group=/system.slice/pq-long.service`, both belonging to
+// `pq-long.service`, while `pq-long` published null for the pair. Those two
+// fields are the join of §3.1: attributed wrongly, every cgroup in the report
+// joins the wrong service, and the mistake is silent because every other
+// property happens to come after `Id=` and lands right.
+//
+// So the blank line that separates the groups is the unit boundary, and every
+// line in a group attaches to that group's identity — first or last, `Id=` or
+// the tolerated `Name=`. Three group shapes are handled:
+//
+//   - one identity: attach everything to it (the real shape, either order);
+//   - several: no blank separation (a stripped transcript), so the streaming
+//     rule applies inside the group and its leading lines attach to nobody;
+//   - none: validated and discarded — a readable line with no unit to belong to
+//     is understood, not unparsed, while an unreadable one still counts.
+//
+// noDelimiter keeps its meaning: properties arrived, no identity line did
+// anywhere, nothing could be attached, and every unit looked as if it had no
+// properties at all. That used to be silent (AGENTS.md rule 8).
 func parseShow(out string) (map[string]*detail, map[string]*runtimeRef, int, bool) {
 	byName := map[string]*detail{}
 	refs := map[string]*runtimeRef{}
-	var cur *detail
-	var curRef *runtimeRef
 	unparsed := 0
 	sawProperty := false
-	for _, line := range strings.Split(out, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
+
+	entry := func(id string) (*detail, *runtimeRef) {
+		d := byName[id]
+		if d == nil {
+			d = &detail{}
+			byName[id] = d
 		}
-		key, val, found := strings.Cut(line, "=")
-		if !found {
-			unparsed++
-			continue
+		r := refs[id]
+		if r == nil {
+			r = &runtimeRef{}
+			refs[id] = r
 		}
-		if key == "Id" || key == "Name" {
-			sawProperty = true
-			if existing, ok := byName[val]; ok {
-				cur = existing
-			} else {
-				cur = &detail{}
-				byName[val] = cur
-			}
-			if existing, ok := refs[val]; ok {
-				curRef = existing
-			} else {
-				curRef = &runtimeRef{}
-				refs[val] = curRef
-			}
-			continue
-		}
-		sawProperty = true
-		if cur == nil {
-			continue // properties before any identity line: nothing to attach to
-		}
-		// An empty value is systemd saying nothing: null, not "" (§1.3).
+		return d, r
+	}
+	// attach counts only what could not be *understood*: a readable line that
+	// merely had nobody to attach to is not unparsed.
+	attach := func(d *detail, r *runtimeRef, key, val string) {
 		if val == "" {
-			continue
+			return // systemd saying nothing: null, not "" (§1.3).
 		}
-		if !applyProperty(cur, curRef, key, val) {
+		if !applyProperty(d, r, key, val) {
 			unparsed++
 		}
 	}
+
+	for _, group := range splitShowGroups(out) {
+		type item struct {
+			key, val string
+			isID     bool
+		}
+		var items []item
+		for _, line := range strings.Split(group, "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			sawProperty = true
+			key, val, found := strings.Cut(line, "=")
+			if !found {
+				unparsed++
+				continue
+			}
+			if key == "Id" || key == "Name" {
+				items = append(items, item{key: key, val: val, isID: true})
+				continue
+			}
+			items = append(items, item{key: key, val: val})
+		}
+		if len(items) == 0 {
+			continue
+		}
+		identities := 0
+		for _, it := range items {
+			if it.isID {
+				identities++
+			}
+		}
+		if identities == 1 {
+			id := ""
+			for _, it := range items {
+				if it.isID {
+					id = it.val
+					break
+				}
+			}
+			d, r := entry(id)
+			for _, it := range items {
+				if !it.isID {
+					attach(d, r, it.key, it.val)
+				}
+			}
+			continue
+		}
+		if identities == 0 {
+			// Readable but unattributable: validated against a scratch block so
+			// an unparsable value still counts, then discarded.
+			d, r := &detail{}, &runtimeRef{}
+			for _, it := range items {
+				attach(d, r, it.key, it.val)
+			}
+			continue
+		}
+		// Several identities in one group: no blank separation to rely on, so
+		// fall back to the streaming rule *inside this group*.
+		var d *detail
+		var r *runtimeRef
+		for _, it := range items {
+			if it.isID {
+				d, r = entry(it.val)
+				continue
+			}
+			if d == nil {
+				ld, lr := &detail{}, &runtimeRef{}
+				attach(ld, lr, it.key, it.val)
+				continue
+			}
+			attach(d, r, it.key, it.val)
+		}
+	}
 	return byName, refs, unparsed, sawProperty && len(byName) == 0
+}
+
+// splitShowGroups cuts the stream on blank lines. systemd separates unit
+// blocks that way (verified against systemd 252 and its property list); when it
+// does not, the whole output is one group and the identity rule above still
+// decides what belongs to whom.
+func splitShowGroups(out string) []string {
+	var groups []string
+	var cur []string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == "" {
+			if len(cur) > 0 {
+				groups = append(groups, strings.Join(cur, "\n"))
+				cur = nil
+			}
+			continue
+		}
+		cur = append(cur, line)
+	}
+	if len(cur) > 0 {
+		groups = append(groups, strings.Join(cur, "\n"))
+	}
+	return groups
 }
 
 // applyProperty stores one property, reporting whether the value was
