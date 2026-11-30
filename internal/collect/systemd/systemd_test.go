@@ -663,7 +663,7 @@ func TestTransientServiceIsNotJudged(t *testing.T) {
 	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeIncomplete {
 		t.Fatalf("got %s/%v, want partial/incomplete_data", res.Status, res.Error)
 	}
-	if !strings.Contains(res.Error.Message, "no unit-file state") {
+	if !strings.Contains(res.Error.Message, "have no unit file") {
 		t.Errorf("message = %q", res.Error.Message)
 	}
 	out := res.Data.(data)
@@ -2026,4 +2026,52 @@ func TestInstanceOfEnabledTemplateIsJudged(t *testing.T) {
 		}
 	}
 	t.Fatalf("violations = %+v, want pqgetty@tty9.service as enabled_inactive", out.Violations)
+}
+
+// A unit the manager keeps with no file at all is `load_state=not-found`, and
+// that is systemd's own word for a fact about the host — a `Wants=` or a
+// leftover symlink naming a unit that is not installed. There is no service to
+// judge, and nothing of ours is missing, so it must not make the result
+// `partial`: a real Debian server read "incomplete" for 23 such names while
+// every question §6.1 asks had been answered.
+func TestNotFoundUnitIsAFactNotAGap(t *testing.T) {
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units: `
+  cron.service    loaded    active running Regular background program processing
+  pqgone.service  not-found inactive dead Dangling reference
+`,
+			unitFiles:  "cron.service enabled enabled\n",
+			activators: "",
+		})}
+	})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), want ok: a dangling name is not our gap", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	var notes string
+	for _, n := range res.Notes {
+		notes += n.Message + "\n"
+	}
+	if !strings.Contains(notes, "pqgone.service") {
+		t.Errorf("notes = %q, want the dangling unit named", notes)
+	}
+	if !strings.Contains(notes, "not-found") {
+		t.Errorf("notes = %q, want the manager's own word for the state", notes)
+	}
+	if len(out.Violations) != 0 || len(out.Failed) != 0 {
+		t.Errorf("nothing may be judged without a unit file, got violations=%v failed=%v",
+			out.Violations, out.Failed)
+	}
+	// The row still publishes the fact, with the state that explains it.
+	for _, svc := range out.Services {
+		if svc.Name != "pqgone.service" {
+			continue
+		}
+		if svc.LoadState == nil || *svc.LoadState != "not-found" {
+			t.Errorf("load_state = %v, want not-found", svc.LoadState)
+		}
+		return
+	}
+	t.Errorf("services = %v, want the dangling unit published", serviceNames(out))
 }
