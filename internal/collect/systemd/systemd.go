@@ -284,11 +284,15 @@ type runtimeRef struct {
 // reason: an unjudged unit must reach the envelope (SPECS.md §1.3), never
 // disappear into a confident answer.
 type gaps struct {
-	noDetail      int // enabled candidate without `systemctl show` properties
-	noRuntime     int // enabled unit no source reported a runtime state for
-	noUnitFile    int // loaded service with no unit-file state (transient, alias)
-	unknownType   int // no Type: the oneshot exception cannot be applied
-	unknownRemain int // oneshot without RemainAfterExit: same
+	noDetail   int // enabled candidate without `systemctl show` properties
+	noRuntime  int // enabled unit no source reported a runtime state for
+	noUnitFile int // loaded service with no unit-file state (transient, alias)
+	// noUnitFileNames are the first few of them: a count says that something
+	// is unjudged, a name says what, and the operator needs the second to act.
+	// Bounded like every list in a note.
+	noUnitFileNames []string
+	unknownType     int // no Type: the oneshot exception cannot be applied
+	unknownRemain   int // oneshot without RemainAfterExit: same
 	// unknownTrigger: the timer/socket/path listing did not answer, so the
 	// §13.2 exclusion could not be applied and the candidate is not judged.
 	unknownTrigger int
@@ -312,8 +316,15 @@ func (g *gaps) message() string {
 			"%d enabled unit(s) have no runtime state from any source and were not judged", g.noRuntime))
 	}
 	if g.noUnitFile > 0 {
+		named := ""
+		if len(g.noUnitFileNames) > 0 {
+			// "e.g." because the list is capped: the first few lead to the
+			// rest (`systemctl list-units --all` shows them all).
+			named = fmt.Sprintf(" (e.g. %s)", shortList(g.noUnitFileNames, 6))
+		}
 		parts = append(parts, fmt.Sprintf(
-			"%d loaded service(s) have no unit-file state (transient, alias or unmanaged) and were not judged", g.noUnitFile))
+			"%d loaded service(s) have no unit-file state (transient, alias or unmanaged) and were not judged%s",
+			g.noUnitFile, named))
 	}
 	if g.unknownType > 0 {
 		parts = append(parts, fmt.Sprintf(
@@ -931,6 +942,10 @@ func shortList(names []string, max int) string {
 	return strings.Join(names[:max], ", ") + ", …"
 }
 
+// maxGapNames bounds the names a gap message may carry: enough to lead an
+// operator to the units, few enough to stay a note.
+const maxGapNames = 32
+
 // maxShowDrops bounds how many units may be dropped from one `systemctl show`
 // batch after systemd refused them by name. Three covers the real case (a
 // template or two slipping past the filter) and keeps a broken systemctl from
@@ -1419,6 +1434,9 @@ func judge(u *unitView, out *data, g *gaps, in judgeInputs) {
 		// primary message carries that fact: counting it here would blame
 		// the host for our failed exec (AGENTS.md rule 8).
 		g.noUnitFile++
+		if len(g.noUnitFileNames) < maxGapNames {
+			g.noUnitFileNames = append(g.noUnitFileNames, u.name)
+		}
 	}
 }
 
