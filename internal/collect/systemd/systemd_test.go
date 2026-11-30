@@ -1901,3 +1901,42 @@ func TestInstalledButUnloadedTriggersArePublished(t *testing.T) {
 		t.Errorf("unit_file_state = %v, want enabled from the unit-file listing", trig.UnitFileState)
 	}
 }
+
+// A template is a unit *file*, never a unit — and on a real host five of them
+// (`pg_dump@.timer`, `mdadm-last-resort@.timer`, …) were enough to make
+// `systemctl show` refuse the whole activation batch, which cost every socket
+// its `listens[]`. They are filtered before the call, exactly as the service
+// half filters them, so the batch is never poisoned by a name systemd will not
+// load.
+func TestTriggerTemplatesAreNotPublishedOrShown(t *testing.T) {
+	argvFile := filepath.Join(t.TempDir(), "systemctl-argv.txt")
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units:      "\n  banner.service loaded active running Banner\n",
+			unitFiles:  "\nbanner.service enabled enabled\npg_dump@.timer enabled enabled\n",
+			activators: "\n  pg_dump@.timer  loaded inactive dead Never instantiated\n  pq-echo.socket loaded active listening Listens\n",
+			show: "Listen=/tmp/pq-echo.sock (Stream)\nId=pq-echo.socket\n" +
+				"ActiveState=active\nSubState=listening\nUnitFileState=enabled\n",
+			argv: argvFile,
+		})}
+	})
+	out := res.Data.(data)
+	if len(out.Triggers) != 1 {
+		t.Fatalf("triggers = %+v, want only the instantiated socket", out.Triggers)
+	}
+	if out.Triggers[0].Name != "pq-echo.socket" {
+		t.Errorf("trigger = %s, want pq-echo.socket", out.Triggers[0].Name)
+	}
+	if len(out.Triggers[0].Listens) != 1 {
+		t.Errorf("listens = %+v, want the one decoded from Listen", out.Triggers[0].Listens)
+	}
+	body, err := os.ReadFile(argvFile)
+	if err != nil {
+		t.Fatalf("read argv: %v", err)
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		if strings.HasPrefix(line, "show ") && strings.Contains(line, "pg_dump@.timer") {
+			t.Errorf("systemctl show was asked for a template: %s", line)
+		}
+	}
+}
