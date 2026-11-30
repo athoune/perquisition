@@ -150,7 +150,10 @@ def sh(cmd: list[str], stdin: str | None = None) -> subprocess.CompletedProcess:
 
 
 def docker_arch() -> str:
-    p = sh(["docker", "version", "--format", "{{.Server.Arch}}"])
+    try:
+        p = sh(["docker", "version", "--format", "{{.Server.Arch}}"])
+    except FileNotFoundError as exc:
+        raise Failure("docker is required (the audits run in containers)") from exc
     if p.returncode != 0:
         raise Failure("cannot reach the Docker daemon: " + p.stderr.strip())
     arch = p.stdout.strip()
@@ -188,8 +191,11 @@ def ensure_image(case: Case) -> None:
     if sh(["docker", "image", "inspect", "--format", "{{.Id}}", case.image]).returncode == 0:
         return
     say(f"  pulling {case.image} ({platform}) — docker's progress follows")
-    p = subprocess.run(["docker", "pull", "--platform", platform, case.image],
-                       stdout=sys.stderr, stderr=sys.stderr)
+    try:
+        p = subprocess.run(["docker", "pull", "--platform", platform, case.image],
+                           stdout=sys.stderr, stderr=sys.stderr)
+    except FileNotFoundError as exc:
+        raise Failure("docker is required (the audits run in containers)") from exc
     if p.returncode != 0:
         raise Failure(f"cannot pull {case.image} for {platform}")
 
@@ -556,7 +562,16 @@ def main() -> int:
                             f"linux/{NATIVE_ARCH} host — an emulated run is not that host's "
                             f"(generate it there)")
                         continue
-                    path.write_text(json.dumps(fresh, indent=1, sort_keys=True) + "\n")
+                    # git tracks no empty directory, so the architecture's
+                    # baseline directory does not exist on a machine that has
+                    # never generated one — and Path.write_text does not create
+                    # parents. A missing directory is an ordinary condition here
+                    # and must not reach the user as a Python traceback.
+                    try:
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text(json.dumps(fresh, indent=1, sort_keys=True) + "\n")
+                    except OSError as exc:
+                        raise Failure(f"cannot write {path.relative_to(ROOT)}: {exc}") from exc
                     say(f"  {label:24} updated in {elapsed:.1f}s")
                     continue
 
@@ -569,7 +584,13 @@ def main() -> int:
                         say(f"  {label:24} skipped in {elapsed:.1f}s: "
                             f"no linux/{case.goarch} baseline")
                     continue
-                golden = json.loads(path.read_text())
+                try:
+                    golden = json.loads(path.read_text())
+                except OSError as exc:
+                    raise Failure(f"cannot read {path.relative_to(ROOT)}: {exc}") from exc
+                except json.JSONDecodeError as exc:
+                    raise Failure(f"{path.relative_to(ROOT)} is not valid JSON: {exc}; "
+                                  f"regenerate it with `make golden-update`") from exc
                 if fresh == golden:
                     say(f"  {label:24} ok in {elapsed:.1f}s")
                     continue
