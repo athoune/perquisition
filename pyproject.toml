@@ -1,0 +1,27 @@
+# Python in this repository is only tooling: the golden harness and helpers
+# under `scripts/`, and the fixture generators under
+# `internal/collect/*/testdata/`. There is no package to build and nothing to
+# ship — `[tool.uv] package = false` says so, and no build backend is declared.
+#
+# This file exists so that `ruff` is a *declared* tool at a *pinned* version,
+# the same rule the Makefile applies to staticcheck and govulncheck: `make
+# check` runs it through `uv run --group dev`, which resolves exactly the entry
+# below (uv.lock carries the hashes) instead of whatever ruff happens to be on
+# PATH. Bump it here and here only; `uv run` re-locks on the next run.
+
+[project]
+name = "perquisition-devtools"
+version = "0"
+# A lint input, not a runtime promise: ruff derives its target-version from
+# this, and 3.11 is the floor the fixture generators and scripts already
+# require (`str | None`, `list[str]` annotations). Keeping it explicit means a
+# ruff upgrade cannot silently re-target the rules.
+requires-python = ">=3.11"
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.6",
+]
