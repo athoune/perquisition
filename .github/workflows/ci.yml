@@ -137,6 +137,23 @@ jobs:
       - name: live and --root must agree
         run: make equivalence
 
+  # SPECS.md §11/§4: the full audit under a hard memory ceiling. Three claims,
+  # and the middle one is why it exists: the daemon's own OOMKilled verdict (not
+  # an exit code we interpret), the measurement existing — a null peak is not
+  # "within budget" — and the peak under 256 MiB. Both modes, six images.
+  memory-budget:
+    name: memory budget
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: full audit under 256 MiB
+        run: make mem-budget
+
   # SPECS.md §11: a full live audit under strace, inside a pinned container.
   # Three properties the unit tests cannot see — no write-capable syscall on the
   # host filesystem, no socket family besides AF_UNIX (the Docker socket) and

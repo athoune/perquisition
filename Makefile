@@ -35,6 +35,7 @@ CONTAINER_IMAGE ?= debian:bookworm-slim
 export CONTAINER_IMAGE
 
 .PHONY: all build build-norpm run test test-race cover vet lint ruff staticcheck \
+        equivalence mem-budget \
         govulncheck mod-verify vendor-sync fmt check ci repro-check \
         check-schema fixture write-contract print-version release stubs vendor \
         tidy clean
@@ -117,7 +118,7 @@ vendor-sync:
 	fi
 
 # Every gate this repository promises, in the order CI runs them.
-ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema write-contract equivalence
+ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema write-contract equivalence mem-budget
 	@echo "ci: all gates green"
 
 fmt:
@@ -184,6 +185,16 @@ golden-update:
 # non-root audit read a /etc/shadow a real image refuses.
 equivalence:
 	@python3 scripts/equivalence.py $(EQUIV_ARGS)
+
+# Memory budget (SPECS.md §11, §4): the full audit under `docker run
+# --memory=256m`. The gate asserts that the measurement *exists* — a null peak
+# is not "within budget", and §11 records it being null on every Linux host
+# until 2026-11-27, when `VmHWM`'s " kB" suffix turned out to defeat the parse —
+# then that it is under the ceiling, and reads `docker inspect
+# .State.OOMKilled` instead of interpreting an exit code. MEM_ARGS=--limit 8
+# makes it fail on purpose, which is how the gate was checked.
+mem-budget:
+	@python3 scripts/mem-budget.py $(MEM_ARGS)
 
 # The write and socket contract of SPECS.md §1.2/§11 runs inside a pinned
 # container: strace needs SYS_PTRACE, and the audit must not inherit the CI
