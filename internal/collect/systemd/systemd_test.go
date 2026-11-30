@@ -499,11 +499,12 @@ func TestShouldRunRule(t *testing.T) {
 	}
 	for _, want := range []string{
 		"list-units --type=service --all --no-legend --no-pager --plain",
-		"list-unit-files --type=service --no-legend --no-pager --plain",
+		"list-unit-files --type=service --type=timer --type=socket --type=path --no-legend --no-pager --plain",
 		"--failed --no-legend --no-pager",
 		"list-units --type=timer,socket,path --all --no-legend --no-pager --plain",
 		"-p RemainAfterExit",
 		"-p NRestarts",
+		"-p Listen",   // the socket half of the trigger inventory (§6.1)
 		"web.service", // the unit behind the active trigger
 	} {
 		if !strings.Contains(string(argv), want) {
@@ -1652,5 +1653,251 @@ func TestParseShowKeepsPropertiesWithTheirOwnIdentityLine(t *testing.T) {
 	}
 	if unparsed != 0 {
 		t.Errorf("unparsed = %d, want 0: every line was readable", unparsed)
+	}
+}
+
+// §6.1's inventory half for the activation units: one row per .timer/.socket/
+// .path, whatever its state, sorted by (kind, name), with the socket's Listen
+// values decoded. This is what lets a consumer explain a `disabled` service
+// that is nonetheless `active` — §6.9's ssh case — instead of reporting a false
+// `disabled`.
+func TestTriggersArePublishedSortedWithTheirListeners(t *testing.T) {
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units: `
+  banner.service   loaded active  running  Banner unit
+`,
+			unitFiles: `
+banner.service enabled enabled
+`,
+			activators: `
+  pq-echo.socket   loaded active   listening Listens for a service
+  pq-tick.timer    loaded active   waiting   Never fires
+  pq-hook.path     loaded active   waiting   Watches a directory
+`,
+			show: "Id=banner.service\nActiveState=active\nSubState=running\n" +
+				"UnitFileState=enabled\nType=simple\nConditionResult=yes\n" +
+				"\n" +
+				"Listen=127.0.0.1:9876 (Stream)\n" +
+				"Listen=127.0.0.1:9877 (Datagram)\n" +
+				"Listen=@pq-abstract (SequentialPacket)\n" +
+				"Listen=/tmp/pq.sock (Quadruple)\n" +
+				"ControlGroup=/system.slice/pq-echo.socket\n" +
+				"Id=pq-echo.socket\n" +
+				"ActiveState=active\nSubState=listening\nUnitFileState=enabled\n" +
+				"\n" +
+				"ControlGroup=/system.slice/pq-tick.timer\n" +
+				"Id=pq-tick.timer\n" +
+				"ActiveState=active\nSubState=waiting\nUnitFileState=static\n" +
+				"\n" +
+				"ControlGroup=/system.slice/pq-hook.path\n" +
+				"Id=pq-hook.path\n" +
+				"ActiveState=active\nSubState=waiting\nUnitFileState=static\n",
+		})}
+	})
+	out := res.Data.(data)
+	if len(out.Triggers) != 3 {
+		t.Fatalf("triggers = %+v, want the three activation units", out.Triggers)
+	}
+	for i, want := range []struct{ kind, name string }{
+		{"path", "pq-hook.path"},
+		{"socket", "pq-echo.socket"},
+		{"timer", "pq-tick.timer"},
+	} {
+		if out.Triggers[i].Kind != want.kind || out.Triggers[i].Name != want.name {
+			t.Fatalf("triggers[%d] = %s/%s, want %s/%s (sorted by kind, then name)",
+				i, out.Triggers[i].Kind, out.Triggers[i].Name, want.kind, want.name)
+		}
+	}
+
+	sock := out.Triggers[1]
+	if sock.ActiveState == nil || *sock.ActiveState != "active" ||
+		sock.SubState == nil || *sock.SubState != "listening" {
+		t.Errorf("socket state = %v/%v, want active/listening", sock.ActiveState, sock.SubState)
+	}
+	if sock.UnitFileState == nil || *sock.UnitFileState != "enabled" {
+		t.Errorf("socket unit_file_state = %v, want enabled", sock.UnitFileState)
+	}
+	if sock.ControlGroup == nil || *sock.ControlGroup != "/system.slice/pq-echo.socket" {
+		t.Errorf("socket control_group = %v", sock.ControlGroup)
+	}
+	if len(sock.Listens) != 4 {
+		t.Fatalf("listens = %+v, want the four Listen lines", sock.Listens)
+	}
+	wantListens := []struct{ addr, proto string }{
+		{"127.0.0.1:9876", "stream"},
+		{"127.0.0.1:9877", "dgram"},
+		{"@pq-abstract", "seqpacket"},
+		{"/tmp/pq.sock", ""}, // an unknown spelling keeps the address, null proto
+	}
+	if len(sock.Listens) != len(wantListens) {
+		t.Fatalf("listens = %+v", sock.Listens)
+	}
+	for i, w := range wantListens {
+		got := sock.Listens[i]
+		if got.Address != w.addr {
+			t.Errorf("listens[%d].address = %q, want %q (verbatim)", i, got.Address, w.addr)
+		}
+		switch {
+		case w.proto == "" && got.Proto != nil:
+			t.Errorf("listens[%d].proto = %q, want null: the spelling is not one we decode", i, *got.Proto)
+		case w.proto != "" && (got.Proto == nil || *got.Proto != w.proto):
+			t.Errorf("listens[%d].proto = %v, want %q", i, got.Proto, w.proto)
+		}
+	}
+
+	// A timer carries no listeners at all — `[]` there would read as "it
+	// listens to nothing", which is not a fact about a timer.
+	if out.Triggers[2].Listens != nil {
+		t.Errorf("timer listens = %+v, want absent", out.Triggers[2].Listens)
+	}
+
+	// The shape reaches the envelope: `triggers` always, `listens` only on a
+	// socket.
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(b), `"triggers":[`) {
+		t.Errorf("output lacks a triggers array: %s", b)
+	}
+	if !strings.Contains(string(b), `"listens":[`) {
+		t.Errorf("output lacks the socket's listens: %s", b)
+	}
+}
+
+// When `systemctl show` refuses, the listing still knows the state: the row is
+// published with what the listing said and null everywhere else, and the
+// failure is named (SPECS.md §1.3, AGENTS rule 8).
+func TestActivationUnitsWithoutPropertiesKeepTheListing(t *testing.T) {
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units: `
+  banner.service   loaded active  running  Banner unit
+`,
+			unitFiles: `
+banner.service enabled enabled
+`,
+			activators: `
+  pq-echo.socket   loaded active listening Listens for a service
+`,
+			failShow: true,
+		})}
+	})
+	out := res.Data.(data)
+	if len(out.Triggers) != 1 {
+		t.Fatalf("triggers = %+v, want the socket from the listing", out.Triggers)
+	}
+	trig := out.Triggers[0]
+	if trig.ActiveState == nil || *trig.ActiveState != "active" {
+		t.Errorf("active_state = %v, want the listing's active", trig.ActiveState)
+	}
+	if trig.UnitFileState != nil || trig.ControlGroup != nil {
+		t.Errorf("unit_file_state/control_group = %v/%v, want null: show did not answer",
+			trig.UnitFileState, trig.ControlGroup)
+	}
+	var noted bool
+	for _, n := range res.Notes {
+		if strings.Contains(n.Message, "activation units") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Errorf("notes = %v, want the unanswered show named", res.Notes)
+	}
+}
+
+// Our own cap, named as ours: a host with more activation units than the show
+// budget keeps the first ones alphabetically and says so (§1.4, AGENTS rule 8).
+func TestTriggerShowBudgetIsOurs(t *testing.T) {
+	var listing strings.Builder
+	listing.WriteString("\n")
+	for i := 0; i < maxShowUnits+10; i++ {
+		fmt.Fprintf(&listing, "  pq-%03d.timer   loaded active waiting   Timer %d\n", i, i)
+	}
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units:      "\n  banner.service   loaded active running Banner unit\n",
+			unitFiles:  "\nbanner.service enabled enabled\n",
+			activators: listing.String(),
+		})}
+	})
+	out := res.Data.(data)
+	if len(out.Triggers) != maxShowUnits {
+		t.Fatalf("triggers = %d, want the %d-unit budget", len(out.Triggers), maxShowUnits)
+	}
+	var noted bool
+	for _, n := range res.Notes {
+		if strings.Contains(n.Message, "show budget") && strings.Contains(n.Message, "activation units") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Errorf("notes = %v, want our cap named", res.Notes)
+	}
+}
+
+// The trigger batch must ask systemctl for the activation units themselves —
+// a regression that passed the service names would return nothing and publish
+// empty rows that look like an answer.
+func TestTriggersAskSystemctlForTheActivationUnits(t *testing.T) {
+	argvFile := filepath.Join(t.TempDir(), "systemctl-argv.txt")
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units:      "\n  banner.service   loaded active running Banner unit\n",
+			unitFiles:  "\nbanner.service enabled enabled\n",
+			activators: "\n  pq-echo.socket loaded active listening Listens\n",
+			show:       "Id=pq-echo.socket\nActiveState=active\n",
+			argv:       argvFile,
+		})}
+	})
+	out := res.Data.(data)
+	if len(out.Triggers) != 1 {
+		t.Fatalf("triggers = %+v", out.Triggers)
+	}
+	body, err := os.ReadFile(argvFile)
+	if err != nil {
+		t.Fatalf("read argv: %v", err)
+	}
+	var asked bool
+	for _, line := range strings.Split(string(body), "\n") {
+		if strings.HasPrefix(line, "show ") && strings.Contains(line, "pq-echo.socket") {
+			asked = true
+		}
+	}
+	if !asked {
+		t.Errorf("systemctl was never asked for pq-echo.socket; argv = %s", body)
+	}
+}
+
+// A timer systemd has never loaded is still a timer this host declares:
+// `list-units` only knows what is in memory, `list-unit-files` knows what is
+// installed, and triggers[] is the union — the way services[] already is.
+//
+// Found on a live container rather than in a fixture: a socket unit with no
+// matching .service never loads, so it answers `is-active` and appears in
+// list-unit-files while `list-units --type=socket --all` omits it entirely.
+func TestInstalledButUnloadedTriggersArePublished(t *testing.T) {
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units:      "\n  banner.service   loaded active running Banner unit\n",
+			unitFiles:  "\nbanner.service enabled enabled\npq-sleeper.timer enabled enabled\n",
+			activators: "",
+		})}
+	})
+	out := res.Data.(data)
+	if len(out.Triggers) != 1 {
+		t.Fatalf("triggers = %+v, want the installed timer the runtime listing does not know", out.Triggers)
+	}
+	trig := out.Triggers[0]
+	if trig.Name != "pq-sleeper.timer" || trig.Kind != "timer" {
+		t.Fatalf("trigger = %s/%s", trig.Kind, trig.Name)
+	}
+	if trig.ActiveState != nil || trig.SubState != nil {
+		t.Errorf("states = %v/%v, want null: nothing is loaded, so nothing said",
+			trig.ActiveState, trig.SubState)
+	}
+	if trig.UnitFileState == nil || *trig.UnitFileState != "enabled" {
+		t.Errorf("unit_file_state = %v, want enabled from the unit-file listing", trig.UnitFileState)
 	}
 }

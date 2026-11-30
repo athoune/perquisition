@@ -124,6 +124,11 @@ type data struct {
 	// list-units, list-unit-files and the failed listing. A null field is
 	// a unit no source could describe (SPECS.md §1.3).
 	Services []service `json:"services"`
+	// Triggers is §6.1's inventory half for the activation units: one row per
+	// .timer, .socket and .path, whatever its state, sorted by (kind, name).
+	// A consumer holding a disabled-but-active service needs the socket that
+	// owns it (§6.9's ssh case), and that row is here.
+	Triggers []trigger `json:"triggers"`
 	// Violations is §6.1's rule: enabled, not running, not excused.
 	Violations []finding `json:"should_run_violations"`
 	// Failed is every unit ActiveState=failed, enabled or not: a crashed
@@ -154,6 +159,55 @@ type service struct {
 	// two connections — and that is an answer, not a gap.
 	MainPID      *int    `json:"main_pid"`
 	ControlGroup *string `json:"control_group"`
+}
+
+// trigger is one activation unit: the .timer, .socket or .path that starts a
+// service, published whatever its state (§6.1's inventory half). A timer's next
+// elapse is a clock and is deliberately absent; `SubState` is what the manager
+// says about it.
+type trigger struct {
+	Name string `json:"name"`
+	// Kind is the suffix the unit carries: socket | timer | path.
+	Kind          string  `json:"kind"`
+	ActiveState   *string `json:"active_state"`
+	SubState      *string `json:"sub_state"`
+	UnitFileState *string `json:"unit_file_state"`
+	ControlGroup  *string `json:"control_group"`
+	// Listens is the decoded `Listen` property of a socket, and absent
+	// everywhere else: an empty list on a timer would read as "it listens to
+	// nothing", which is not a fact about a timer.
+	Listens []listen `json:"listens,omitempty"`
+}
+
+// listen is one decoded `Listen` value — systemd's own statement of what a
+// socket will accept. Address is kept verbatim; Proto is null when the
+// spelling is not one this decoder recognises, because an entry dropped for
+// being unfamiliar is a socket that looks closed (§6.1).
+type listen struct {
+	Address string  `json:"address"`
+	Proto   *string `json:"proto"`
+}
+
+// decodeListen reads systemd's spelling: "127.0.0.1:9876 (Stream)",
+// "/tmp/echo.sock (Stream)", "@abstract (SeqPacket)". The parenthesis carries
+// the protocol; everything before it is the address, untouched.
+func decodeListen(v string) listen {
+	l := listen{Address: strings.TrimSpace(v)}
+	i := strings.LastIndex(l.Address, " (")
+	if i <= 0 || !strings.HasSuffix(l.Address, ")") {
+		return l
+	}
+	word := strings.TrimSuffix(l.Address[i+2:], ")")
+	l.Address = strings.TrimSpace(l.Address[:i])
+	switch strings.ToLower(word) {
+	case "stream":
+		l.Proto = ptr("stream")
+	case "datagram":
+		l.Proto = ptr("dgram")
+	case "sequentialpacket", "seqpacket":
+		l.Proto = ptr("seqpacket")
+	}
+	return l
 }
 
 // detail is §6.1.4's property set of one unit, flattened into every finding.
@@ -221,6 +275,9 @@ type unitView struct {
 type runtimeRef struct {
 	mainPID      *int
 	controlGroup *string
+	// listens is the socket's `Listen` values, in systemd's own order. Empty
+	// for everything that is not a socket, which is every other unit.
+	listens []listen
 }
 
 // gaps counts the units this collector refused to judge, one counter per
@@ -310,6 +367,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	out := data{
 		Source:     sourceNone,
 		Services:   []service{},
+		Triggers:   []trigger{},
 		Violations: []finding{},
 		Failed:     []finding{},
 		Conditions: []finding{},
@@ -381,6 +439,9 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		}
 
 		out.Services = servicesOf(views)
+		// §6.1's inventory half for the activation units: the same listing the
+		// rule already read, one `show` more for their state and listeners.
+		out.Triggers = triggersOf(ctx, list.activators, list.unitFiles, note)
 		in := judgeInputs{
 			activators: map[string]string{},
 			// The exclusion needs an answer from the activation listing; when
@@ -584,8 +645,14 @@ func readListings(ctx *engine.Context) listResult {
 	}
 
 	// §6.1.2: what is installed, and in which state.
+	// The activation types come along in the same call: §6.1's trigger
+	// inventory is the union of what runs and what is installed, exactly as
+	// services[] is — an enabled timer nobody has started is still a timer
+	// this host declares. One listing, four types, and a service name can
+	// never collide with a .timer/.socket/.path one.
 	out, trunc, err = systemctlOut(ctx, bin,
-		"list-unit-files", "--type=service", "--no-legend", "--no-pager", "--plain")
+		"list-unit-files", "--type=service", "--type=timer", "--type=socket",
+		"--type=path", "--no-legend", "--no-pager", "--plain")
 	r.truncated = r.truncated || trunc
 	switch {
 	case err != nil:
@@ -1018,7 +1085,11 @@ var coreProperties = []string{
 
 // showProperties is the core set plus NRestarts (systemd ≥ 235, §13
 // finding 1), asked in the same call so a working host pays one exec.
-var showProperties = append(append([]string{}, coreProperties...), "NRestarts")
+// Listen joins the extended set rather than the core one: the socket half of §6.1
+// needs it, and an old systemd that refuses a property fails this attempt and
+// falls back to coreProperties, which costs NRestarts and the listeners with a
+// note — never the whole batch.
+var showProperties = append(append([]string{}, coreProperties...), "NRestarts", "Listen")
 
 // parseShow turns `systemctl show` output into unit name → properties.
 // One `systemctl show` group is one unit, and the identity line labels that
@@ -1240,6 +1311,13 @@ func applyProperty(d *detail, ref *runtimeRef, key, val string) bool {
 			ref.mainPID = n
 		}
 		return ok
+	case "Listen":
+		// One line per listen directive, so this is the one property that
+		// accumulates instead of replacing. Only sockets carry it.
+		if ref != nil {
+			ref.listens = append(ref.listens, decodeListen(val))
+		}
+		return true
 	case "ControlGroup":
 		if ref != nil {
 			ref.controlGroup = ptr(val)
@@ -1875,6 +1953,117 @@ func isUnitName(s string) bool {
 }
 
 // ---- small helpers -----------------------------------------------------
+
+// activationKind names a trigger unit's kind from the suffix systemd gives it.
+// A name that is none of the three is not an activation unit, whatever a
+// listing said.
+func activationKind(name string) string {
+	for _, k := range []string{"socket", "timer", "path"} {
+		if strings.HasSuffix(name, "."+k) {
+			return k
+		}
+	}
+	return ""
+}
+
+// triggersOf publishes §6.1's inventory half for the activation units.
+//
+// The listing §13 finding 2 already reads enumerates them (name, active, sub);
+// one `systemctl show` over those names adds the unit-file state, the cgroup
+// and — for a socket — the `Listen` values. It is the same call shape as the
+// service batch, for the units the rule consults and never published: a
+// consumer holding a `disabled` service that is nonetheless `active` needs the
+// socket that starts it (§6.9's ssh case), and that row is here.
+func triggersOf(ctx *engine.Context, activators map[string]row, files map[string]string,
+	note func(string, ...any)) []trigger {
+	out := []trigger{}
+	// Union of the two sources, the way services[] is built: the runtime
+	// listing knows the units systemd has loaded, the unit-file listing knows
+	// the ones this host declares — an enabled timer nobody started yet is in
+	// the second and not the first, and it is still a timer.
+	union := map[string]bool{}
+	for name := range activators {
+		if activationKind(name) != "" {
+			union[name] = true
+		}
+	}
+	for name := range files {
+		if activationKind(name) != "" {
+			union[name] = true
+		}
+	}
+	names := sortedKeys(union)
+	if len(names) == 0 {
+		return out
+	}
+	if len(names) > maxShowUnits {
+		note("our own show budget (%d activation units) left %d unit(s) without properties: their triggers[] rows carry the listing's state and null elsewhere, and the cut is alphabetical",
+			maxShowUnits, len(names)-maxShowUnits)
+		names = names[:maxShowUnits]
+	}
+	sr := showDetails(ctx, names)
+	for _, n := range sr.notes {
+		note("%s", n)
+	}
+	if sr.err != nil {
+		note("systemctl show did not answer for the activation units (%v): their rows carry the listing's state and null everywhere else",
+			sr.err)
+	}
+	for _, name := range names {
+		kind := activationKind(name)
+		if kind == "" {
+			continue
+		}
+		r := activators[name]
+		t := trigger{
+			Name:        name,
+			Kind:        kind,
+			ActiveState: stateOrNil(r.active),
+			SubState:    stateOrNil(r.sub),
+		}
+		// list-unit-files knows the state of a unit systemd has not loaded:
+		// the runtime listing is silent for it, the file listing is not.
+		t.UnitFileState = stateOrNil(files[name])
+		if det := sr.det[name]; det != nil {
+			if det.ActiveState != "" {
+				t.ActiveState = ptr(det.ActiveState)
+			}
+			if det.SubState != "" {
+				t.SubState = ptr(det.SubState)
+			}
+			if det.UnitFileState != nil {
+				t.UnitFileState = det.UnitFileState
+			}
+		}
+		if ref := sr.refs[name]; ref != nil {
+			t.ControlGroup = ref.controlGroup
+			if kind == "socket" && len(ref.listens) > 0 {
+				t.Listens = ref.listens
+			}
+		}
+		if kind == "socket" && t.Listens == nil {
+			// A socket with no Listen is odd but real (a unit still loading):
+			// asked and empty is `[]`, never a missing key.
+			t.Listens = []listen{}
+		}
+		out = append(out, t)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Kind != out[j].Kind {
+			return out[i].Kind < out[j].Kind
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+// stateOrNil keeps §1.3's "empty is not a value" rule for a state string.
+func stateOrNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return ptr(s)
+}
 
 func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
