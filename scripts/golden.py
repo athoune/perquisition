@@ -713,6 +713,22 @@ def main() -> int:
                 except json.JSONDecodeError as exc:
                     raise Failure(f"{path.relative_to(ROOT)} is not valid JSON: {exc}; "
                                   f"regenerate it with `make golden-update`") from exc
+
+                # One sentence instead of forty paths when the baseline simply
+                # predates the normalisation it is being compared with: that is
+                # what a `make golden-update` run with an older checkout looks
+                # like from the other side, and no reviewer should have to read
+                # a diff to find out.
+                stale = [n for n in sorted(STRIPPED)
+                         if n in (golden.get("results") or {})
+                         and (golden["results"][n] or {}).get("status") != STRIPPED_MARK]
+                if stale:
+                    failures.append(
+                        f"{label}: baseline predates the current normalisation "
+                        f"({' '.join(stale)} are not {STRIPPED_MARK} rows): regenerate with "
+                        f"`make golden-update` on a linux/{case.goarch} host")
+                    continue
+
                 if fresh == golden:
                     say(f"  {label:24} ok in {elapsed:.1f}s")
                     continue
