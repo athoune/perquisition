@@ -1940,3 +1940,33 @@ func TestTriggerTemplatesAreNotPublishedOrShown(t *testing.T) {
 		}
 	}
 }
+
+// A count is not a lead. A host reporting `partial` because "31 loaded
+// services have no unit-file state" tells an operator that something was not
+// judged and nothing about what — observed on a real audit, where the number
+// was the only thing the message gave. The first few are named now, bounded,
+// and the rest are a `systemctl list-units --all` away.
+func TestUnjudgedUnitsAreNamed(t *testing.T) {
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units: `
+  orphan.service   loaded inactive dead    Transient unit
+  other.service    loaded active  running Other
+`,
+			// orphan.service is loaded but not installed: nothing says whether
+			// it should run, so the rule refuses to judge it.
+			unitFiles:  "\nother.service enabled enabled\n",
+			activators: "",
+		})}
+	})
+	if res.Status != engine.StatusPartial || res.Error == nil ||
+		res.Error.Code != engine.CodeIncomplete {
+		t.Fatalf("got %s/%v, want partial/incomplete_data", res.Status, res.Error)
+	}
+	if !strings.Contains(res.Error.Message, "orphan.service") {
+		t.Errorf("message = %q, want the unjudged unit named", res.Error.Message)
+	}
+	if !strings.Contains(res.Error.Message, "e.g.") {
+		t.Errorf("message = %q, want the list introduced as a sample", res.Error.Message)
+	}
+}
