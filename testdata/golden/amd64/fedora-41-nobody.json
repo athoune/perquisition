@@ -1,0 +1,2813 @@
+{
+ "audit": {
+  "arch": "<arch>",
+  "boot_id": null,
+  "container": true,
+  "duration_ms": 0,
+  "excluded": [],
+  "finished_at": "2000-01-01T00:00:00Z",
+  "hostname": "container",
+  "id": "00000000-0000-4000-8000-<id>",
+  "implicit": [],
+  "init_system": "unknown",
+  "kernel": "golden",
+  "machine_id": null,
+  "mode": "live",
+  "peak_rss_bytes": null,
+  "privileges": {
+   "cap_eff": "0000000000000000",
+   "egid": 65534,
+   "euid": 65534,
+   "gid": 65534,
+   "groups": [
+    65534
+   ],
+   "is_root": false,
+   "uid": 65534
+  },
+  "requested": [
+   "accounts",
+   "ansible",
+   "apparmor",
+   "containers",
+   "cpu",
+   "distribution",
+   "init",
+   "ip",
+   "kernelmodules",
+   "load",
+   "machine",
+   "network",
+   "openrc",
+   "packages",
+   "processes",
+   "provenance",
+   "selinux",
+   "sudo",
+   "supervisors",
+   "systemd",
+   "vhosts",
+   "vpn"
+  ],
+  "root": null,
+  "sample_window_ms": 0,
+  "started_at": "2000-01-01T00:00:00Z"
+ },
+ "probe": {
+  "built_at": null,
+  "commit": "golden",
+  "config_sha256": "<id>",
+  "name": "perquisition",
+  "version": "golden"
+ },
+ "results": {
+  "accounts": {
+   "data": {
+    "groups": [
+     {
+      "gid": 0,
+      "members": [],
+      "name": "root"
+     },
+     {
+      "gid": 1,
+      "members": [],
+      "name": "bin"
+     },
+     {
+      "gid": 2,
+      "members": [],
+      "name": "daemon"
+     },
+     {
+      "gid": 3,
+      "members": [],
+      "name": "sys"
+     },
+     {
+      "gid": 4,
+      "members": [],
+      "name": "adm"
+     },
+     {
+      "gid": 5,
+      "members": [],
+      "name": "tty"
+     },
+     {
+      "gid": 6,
+      "members": [],
+      "name": "disk"
+     },
+     {
+      "gid": 7,
+      "members": [],
+      "name": "lp"
+     },
+     {
+      "gid": 8,
+      "members": [],
+      "name": "mem"
+     },
+     {
+      "gid": 9,
+      "members": [],
+      "name": "kmem"
+     },
+     {
+      "gid": 10,
+      "members": [],
+      "name": "wheel"
+     },
+     {
+      "gid": 11,
+      "members": [],
+      "name": "cdrom"
+     },
+     {
+      "gid": 12,
+      "members": [],
+      "name": "mail"
+     },
+     {
+      "gid": 15,
+      "members": [],
+      "name": "man"
+     },
+     {
+      "gid": 18,
+      "members": [],
+      "name": "dialout"
+     },
+     {
+      "gid": 19,
+      "members": [],
+      "name": "floppy"
+     },
+     {
+      "gid": 20,
+      "members": [],
+      "name": "games"
+     },
+     {
+      "gid": 22,
+      "members": [],
+      "name": "utmp"
+     },
+     {
+      "gid": 33,
+      "members": [],
+      "name": "tape"
+     },
+     {
+      "gid": 36,
+      "members": [],
+      "name": "kvm"
+     },
+     {
+      "gid": 39,
+      "members": [],
+      "name": "video"
+     },
+     {
+      "gid": 50,
+      "members": [],
+      "name": "ftp"
+     },
+     {
+      "gid": 54,
+      "members": [],
+      "name": "lock"
+     },
+     {
+      "gid": 63,
+      "members": [],
+      "name": "audio"
+     },
+     {
+      "gid": 100,
+      "members": [],
+      "name": "users"
+     },
+     {
+      "gid": 104,
+      "members": [],
+      "name": "input"
+     },
+     {
+      "gid": 105,
+      "members": [],
+      "name": "render"
+     },
+     {
+      "gid": 106,
+      "members": [],
+      "name": "sgx"
+     },
+     {
+      "gid": 65534,
+      "members": [],
+      "name": "nobody"
+     }
+    ],
+    "sources": [
+     {
+      "outcome": "read",
+      "path": "etc/group",
+      "source": "file"
+     },
+     {
+      "outcome": "read",
+      "path": "etc/passwd",
+      "source": "file"
+     },
+     {
+      "outcome": "denied",
+      "path": "etc/shadow",
+      "source": "file"
+     }
+    ],
+    "users": [
+     {
+      "gid": 0,
+      "home": "/root",
+      "locked": null,
+      "name": "root",
+      "shell": "/bin/bash",
+      "uid": 0
+     },
+     {
+      "gid": 1,
+      "home": "/bin",
+      "locked": null,
+      "name": "bin",
+      "shell": "/usr/sbin/nologin",
+      "uid": 1
+     },
+     {
+      "gid": 2,
+      "home": "/sbin",
+      "locked": null,
+      "name": "daemon",
+      "shell": "/usr/sbin/nologin",
+      "uid": 2
+     },
+     {
+      "gid": 4,
+      "home": "/var/adm",
+      "locked": null,
+      "name": "adm",
+      "shell": "/usr/sbin/nologin",
+      "uid": 3
+     },
+     {
+      "gid": 7,
+      "home": "/var/spool/lpd",
+      "locked": null,
+      "name": "lp",
+      "shell": "/usr/sbin/nologin",
+      "uid": 4
+     },
+     {
+      "gid": 0,
+      "home": "/sbin",
+      "locked": null,
+      "name": "sync",
+      "shell": "/bin/sync",
+      "uid": 5
+     },
+     {
+      "gid": 0,
+      "home": "/sbin",
+      "locked": null,
+      "name": "shutdown",
+      "shell": "/sbin/shutdown",
+      "uid": 6
+     },
+     {
+      "gid": 0,
+      "home": "/sbin",
+      "locked": null,
+      "name": "halt",
+      "shell": "/sbin/halt",
+      "uid": 7
+     },
+     {
+      "gid": 12,
+      "home": "/var/spool/mail",
+      "locked": null,
+      "name": "mail",
+      "shell": "/usr/sbin/nologin",
+      "uid": 8
+     },
+     {
+      "gid": 0,
+      "home": "/root",
+      "locked": null,
+      "name": "operator",
+      "shell": "/usr/sbin/nologin",
+      "uid": 11
+     },
+     {
+      "gid": 100,
+      "home": "/usr/games",
+      "locked": null,
+      "name": "games",
+      "shell": "/usr/sbin/nologin",
+      "uid": 12
+     },
+     {
+      "gid": 50,
+      "home": "/var/ftp",
+      "locked": null,
+      "name": "ftp",
+      "shell": "/usr/sbin/nologin",
+      "uid": 14
+     },
+     {
+      "gid": 65534,
+      "home": "/",
+      "locked": null,
+      "name": "nobody",
+      "shell": "/usr/sbin/nologin",
+      "uid": 65534
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "etc/shadow could not be read (permission denied): locked is null on every row"
+   },
+   "status": "partial"
+  },
+  "ansible": {
+   "data": {
+    "confidence": "low",
+    "scan_budget": {
+     "dirs_unreadable": 1,
+     "entries_pruned": 5,
+     "files_scanned": 131,
+     "files_skipped": 12,
+     "matches": 0,
+     "truncated": false
+    },
+    "signals": []
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "some paths are unreadable without root; root-owned Ansible evidence may be invisible to this scan"
+   },
+   "notes": [
+    {
+     "message": "directories that could not be listed: 1"
+    },
+    {
+     "message": "unreadable without root: /etc/gshadow, /etc/libaudit.conf, /etc/security/opasswd, /etc/shadow, /etc/sudo.conf and 2 more"
+    }
+   ],
+   "status": "partial"
+  },
+  "apparmor": {
+   "data": {
+    "aa_status": null,
+    "current": null,
+    "enabled": false,
+    "installed": null,
+    "profiles": null,
+    "service": null
+   },
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "apparmor kernel module is not loaded on this host"
+    },
+    {
+     "message": "profile list unavailable (securityfs not mounted or AppArmor not loaded): lstat /sys/kernel/security/apparmor/profiles: no such file or directory"
+    },
+    {
+     "message": "our own confinement context unavailable: read /proc/1/attr/current: invalid argument"
+    },
+    {
+     "message": "service state not queried: init system unknown, systemctl fallback needs the init facts"
+    },
+    {
+     "message": "no /etc/apparmor.d: no profiles are installed on this host"
+    }
+   ],
+   "status": "ok"
+  },
+  "containers": {
+   "data": {
+    "containers": [],
+    "runtimes": [],
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "snap/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/containerd",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/podman",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/containerd",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/podman",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc",
+      "source": "cgroup"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/containerd/containerd.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/crio/crio.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/docker.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/podman/podman.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/user",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/docker.sock",
+      "source": "socket"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "cpu": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "distribution": {
+   "data": {
+    "corroboration": {
+     "/etc/fedora-release": "Fedora release 41 (Forty One)",
+     "/etc/redhat-release": "Fedora release 41 (Forty One)"
+    },
+    "files": [
+     "/etc/os-release",
+     "/etc/redhat-release",
+     "/etc/fedora-release"
+    ],
+    "id": "fedora",
+    "id_like": [],
+    "name": "Fedora Linux",
+    "pretty_name": "Fedora Linux 41 (Container Image)",
+    "source": "/etc/os-release",
+    "variant_id": "container",
+    "version": "41 (Container Image)",
+    "version_codename": null,
+    "version_id": "41"
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "init": {
+   "data": {
+    "init_system": "unknown",
+    "is_container": true,
+    "pid1": "perquisition",
+    "pid1_exe": "/usr/local/bin/perquisition",
+    "signals": [
+     "docker:/.dockerenv",
+     "mount:overlay",
+     "no init artifact"
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "ip": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "incomplete_data",
+    "message": "class/net/erspan0/iflink: iflink is not an interface number: \"0\""
+   },
+   "notes": [
+    {
+     "message": "class/net/gre0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/gretap0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/ip6_vti0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/ip6gre0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/ip6tnl0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/ip_vti0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/sit0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/tunl0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "carrier is null on erspan0, gre0, gretap0, ip6_vti0, ip6gre0, ip6tnl0 and 3 more: the attribute is absent there or the kernel refuses it on that device (EINVAL/EOPNOTSUPP)"
+    }
+   ],
+   "status": "partial"
+  },
+  "kernelmodules": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "parse_error",
+    "message": "/proc/modules could not be understood: none of its 8 lines parsed"
+   },
+   "status": "error"
+  },
+  "load": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "sampling disabled (--sample 0): only since-boot percentages are reported"
+    }
+   ],
+   "status": "ok"
+  },
+  "machine": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "incomplete_data",
+    "message": "class/net/bonding_masters/address could not be read (failed): the NIC OUI check is incomplete"
+   },
+   "status": "partial"
+  },
+  "network": {
+   "data": {
+    "sockets": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "openrc": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "init system reported as unknown: cannot tell whether OpenRC is in use"
+   },
+   "status": "skipped"
+  },
+  "packages": {
+   "data": {
+    "packages": [
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "alternatives",
+      "release": "1.fc41",
+      "source": "chkconfig",
+      "source_version": "1.31",
+      "status": "installed",
+      "version": "1.31"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "audit-libs",
+      "release": "1.fc41",
+      "source": "audit",
+      "source_version": "4.1.1",
+      "status": "installed",
+      "version": "4.1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "authselect",
+      "release": "8.fc41",
+      "source": "authselect",
+      "source_version": "1.5.0",
+      "status": "installed",
+      "version": "1.5.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "authselect-libs",
+      "release": "8.fc41",
+      "source": "authselect",
+      "source_version": "1.5.0",
+      "status": "installed",
+      "version": "1.5.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "basesystem",
+      "release": "21.fc41",
+      "source": "basesystem",
+      "source_version": "11",
+      "status": "installed",
+      "version": "11"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "bash",
+      "release": "1.fc41",
+      "source": "bash",
+      "source_version": "5.2.32",
+      "status": "installed",
+      "version": "5.2.32"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "bzip2",
+      "release": "19.fc41",
+      "source": "bzip2",
+      "source_version": "1.0.8",
+      "status": "installed",
+      "version": "1.0.8"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "bzip2-libs",
+      "release": "19.fc41",
+      "source": "bzip2",
+      "source_version": "1.0.8",
+      "status": "installed",
+      "version": "1.0.8"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "ca-certificates",
+      "release": "1.0.fc41",
+      "source": "ca-certificates",
+      "source_version": "2024.2.69_v8.0.401",
+      "status": "installed",
+      "version": "2024.2.69_v8.0.401"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "coreutils",
+      "release": "12.fc41",
+      "source": "coreutils",
+      "source_version": "9.5",
+      "status": "installed",
+      "version": "9.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "coreutils-common",
+      "release": "12.fc41",
+      "source": "coreutils",
+      "source_version": "9.5",
+      "status": "installed",
+      "version": "9.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "cracklib",
+      "release": "6.fc41",
+      "source": "cracklib",
+      "source_version": "2.9.11",
+      "status": "installed",
+      "version": "2.9.11"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "crypto-policies",
+      "release": "1.git836bbee.fc41",
+      "source": "crypto-policies",
+      "source_version": "20250707",
+      "status": "installed",
+      "version": "20250707"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "curl",
+      "release": "4.fc41",
+      "source": "curl",
+      "source_version": "8.9.1",
+      "status": "installed",
+      "version": "8.9.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "cyrus-sasl-lib",
+      "release": "27.fc41",
+      "source": "cyrus-sasl",
+      "source_version": "2.1.28",
+      "status": "installed",
+      "version": "2.1.28"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "dnf5",
+      "release": "1.fc41",
+      "source": "dnf5",
+      "source_version": "5.2.17.0",
+      "status": "installed",
+      "version": "5.2.17.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "dnf5-plugins",
+      "release": "1.fc41",
+      "source": "dnf5",
+      "source_version": "5.2.17.0",
+      "status": "installed",
+      "version": "5.2.17.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "elfutils-default-yama-scope",
+      "release": "1.fc41",
+      "source": "elfutils",
+      "source_version": "0.194",
+      "status": "installed",
+      "version": "0.194"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "elfutils-libelf",
+      "release": "1.fc41",
+      "source": "elfutils",
+      "source_version": "0.194",
+      "status": "installed",
+      "version": "0.194"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "elfutils-libs",
+      "release": "1.fc41",
+      "source": "elfutils",
+      "source_version": "0.194",
+      "status": "installed",
+      "version": "0.194"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "fedora-gpg-keys",
+      "release": "3",
+      "source": "fedora-repos",
+      "source_version": "41",
+      "status": "installed",
+      "version": "41"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "fedora-release-common",
+      "release": "33",
+      "source": "fedora-release",
+      "source_version": "41",
+      "status": "installed",
+      "version": "41"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "fedora-release-container",
+      "release": "33",
+      "source": "fedora-release",
+      "source_version": "41",
+      "status": "installed",
+      "version": "41"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "fedora-release-identity-container",
+      "release": "33",
+      "source": "fedora-release",
+      "source_version": "41",
+      "status": "installed",
+      "version": "41"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "fedora-repos",
+      "release": "3",
+      "source": "fedora-repos",
+      "source_version": "41",
+      "status": "installed",
+      "version": "41"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "file-libs",
+      "release": "7.fc41",
+      "source": "file",
+      "source_version": "5.45",
+      "status": "installed",
+      "version": "5.45"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "filesystem",
+      "release": "23.fc41",
+      "source": "filesystem",
+      "source_version": "3.18",
+      "status": "installed",
+      "version": "3.18"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 1,
+      "manager": "rpm",
+      "name": "findutils",
+      "release": "4.fc41",
+      "source": "findutils",
+      "source_version": "4.10.0",
+      "status": "installed",
+      "version": "4.10.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "fmt",
+      "release": "2.fc41",
+      "source": "fmt",
+      "source_version": "11.0.2",
+      "status": "installed",
+      "version": "11.0.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "gawk",
+      "release": "4.fc41",
+      "source": "gawk",
+      "source_version": "5.3.0",
+      "status": "installed",
+      "version": "5.3.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 1,
+      "manager": "rpm",
+      "name": "gdbm",
+      "release": "7.fc41",
+      "source": "gdbm",
+      "source_version": "1.23",
+      "status": "installed",
+      "version": "1.23"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 1,
+      "manager": "rpm",
+      "name": "gdbm-libs",
+      "release": "7.fc41",
+      "source": "gdbm",
+      "source_version": "1.23",
+      "status": "installed",
+      "version": "1.23"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "glib2",
+      "release": "1.fc41",
+      "source": "glib2",
+      "source_version": "2.82.5",
+      "status": "installed",
+      "version": "2.82.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "glibc",
+      "release": "28.fc41",
+      "source": "glibc",
+      "source_version": "2.40",
+      "status": "installed",
+      "version": "2.40"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "glibc-common",
+      "release": "28.fc41",
+      "source": "glibc",
+      "source_version": "2.40",
+      "status": "installed",
+      "version": "2.40"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "glibc-minimal-langpack",
+      "release": "28.fc41",
+      "source": "glibc",
+      "source_version": "2.40",
+      "status": "installed",
+      "version": "2.40"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 1,
+      "manager": "rpm",
+      "name": "gmp",
+      "release": "2.fc41",
+      "source": "gmp",
+      "source_version": "6.3.0",
+      "status": "installed",
+      "version": "6.3.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "gnutls",
+      "release": "1.fc41",
+      "source": "gnutls",
+      "source_version": "3.8.10",
+      "status": "installed",
+      "version": "3.8.10"
+     },
+     {
+      "arch": null,
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "gpg-pubkey",
+      "release": "64d2612c",
+      "source": null,
+      "source_version": null,
+      "status": "installed",
+      "version": "e99d6ad1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "grep",
+      "release": "9.fc41",
+      "source": "grep",
+      "source_version": "3.11",
+      "status": "installed",
+      "version": "3.11"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "gzip",
+      "release": "2.fc41",
+      "source": "gzip",
+      "source_version": "1.13",
+      "status": "installed",
+      "version": "1.13"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "json-c",
+      "release": "4.fc41",
+      "source": "json-c",
+      "source_version": "0.17",
+      "status": "installed",
+      "version": "0.17"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "keyutils-libs",
+      "release": "4.fc41",
+      "source": "keyutils",
+      "source_version": "1.6.3",
+      "status": "installed",
+      "version": "1.6.3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "krb5-libs",
+      "release": "5.fc41",
+      "source": "krb5",
+      "source_version": "1.21.3",
+      "status": "installed",
+      "version": "1.21.3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libacl",
+      "release": "2.fc41",
+      "source": "acl",
+      "source_version": "2.3.2",
+      "status": "installed",
+      "version": "2.3.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libarchive",
+      "release": "4.fc41",
+      "source": "libarchive",
+      "source_version": "3.7.4",
+      "status": "installed",
+      "version": "3.7.4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libattr",
+      "release": "4.fc41",
+      "source": "attr",
+      "source_version": "2.5.2",
+      "status": "installed",
+      "version": "2.5.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libblkid",
+      "release": "1.fc41",
+      "source": "util-linux",
+      "source_version": "2.40.4",
+      "status": "installed",
+      "version": "2.40.4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libbrotli",
+      "release": "5.fc41",
+      "source": "brotli",
+      "source_version": "1.1.0",
+      "status": "installed",
+      "version": "1.1.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libcap",
+      "release": "4.fc41",
+      "source": "libcap",
+      "source_version": "2.70",
+      "status": "installed",
+      "version": "2.70"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libcap-ng",
+      "release": "3.fc41",
+      "source": "libcap-ng",
+      "source_version": "0.8.5",
+      "status": "installed",
+      "version": "0.8.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libcom_err",
+      "release": "6.fc41",
+      "source": "e2fsprogs",
+      "source_version": "1.47.1",
+      "status": "installed",
+      "version": "1.47.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libcurl",
+      "release": "4.fc41",
+      "source": "curl",
+      "source_version": "8.9.1",
+      "status": "installed",
+      "version": "8.9.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libdnf5",
+      "release": "1.fc41",
+      "source": "dnf5",
+      "source_version": "5.2.17.0",
+      "status": "installed",
+      "version": "5.2.17.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libdnf5-cli",
+      "release": "1.fc41",
+      "source": "dnf5",
+      "source_version": "5.2.17.0",
+      "status": "installed",
+      "version": "5.2.17.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libeconf",
+      "release": "3.fc41",
+      "source": "libeconf",
+      "source_version": "0.6.2",
+      "status": "installed",
+      "version": "0.6.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libevent",
+      "release": "14.fc41",
+      "source": "libevent",
+      "source_version": "2.1.12",
+      "status": "installed",
+      "version": "2.1.12"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libffi",
+      "release": "3.fc41",
+      "source": "libffi",
+      "source_version": "3.4.6",
+      "status": "installed",
+      "version": "3.4.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libgcc",
+      "release": "4.fc41",
+      "source": "gcc",
+      "source_version": "14.3.1",
+      "status": "installed",
+      "version": "14.3.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libgomp",
+      "release": "4.fc41",
+      "source": "gcc",
+      "source_version": "14.3.1",
+      "status": "installed",
+      "version": "14.3.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libidn2",
+      "release": "1.fc41",
+      "source": "libidn2",
+      "source_version": "2.3.8",
+      "status": "installed",
+      "version": "2.3.8"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libmodulemd",
+      "release": "1.fc41",
+      "source": "libmodulemd",
+      "source_version": "2.15.2",
+      "status": "installed",
+      "version": "2.15.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libmount",
+      "release": "1.fc41",
+      "source": "util-linux",
+      "source_version": "2.40.4",
+      "status": "installed",
+      "version": "2.40.4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libnghttp2",
+      "release": "3.fc41",
+      "source": "nghttp2",
+      "source_version": "1.62.1",
+      "status": "installed",
+      "version": "1.62.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libnsl2",
+      "release": "2.fc41",
+      "source": "libnsl2",
+      "source_version": "2.0.1",
+      "status": "installed",
+      "version": "2.0.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libpsl",
+      "release": "4.fc41",
+      "source": "libpsl",
+      "source_version": "0.21.5",
+      "status": "installed",
+      "version": "0.21.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libpwquality",
+      "release": "11.fc41",
+      "source": "libpwquality",
+      "source_version": "1.4.5",
+      "status": "installed",
+      "version": "1.4.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "librepo",
+      "release": "1.fc41",
+      "source": "librepo",
+      "source_version": "1.20.0",
+      "status": "installed",
+      "version": "1.20.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libselinux",
+      "release": "5.fc41",
+      "source": "libselinux",
+      "source_version": "3.7",
+      "status": "installed",
+      "version": "3.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libsemanage",
+      "release": "2.fc41",
+      "source": "libsemanage",
+      "source_version": "3.7",
+      "status": "installed",
+      "version": "3.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libsepol",
+      "release": "2.fc41",
+      "source": "libsepol",
+      "source_version": "3.7",
+      "status": "installed",
+      "version": "3.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libsmartcols",
+      "release": "1.fc41",
+      "source": "util-linux",
+      "source_version": "2.40.4",
+      "status": "installed",
+      "version": "2.40.4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libsolv",
+      "release": "1.fc41",
+      "source": "libsolv",
+      "source_version": "0.7.35",
+      "status": "installed",
+      "version": "0.7.35"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libssh",
+      "release": "1.fc41",
+      "source": "libssh",
+      "source_version": "0.11.3",
+      "status": "installed",
+      "version": "0.11.3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libssh-config",
+      "release": "1.fc41",
+      "source": "libssh",
+      "source_version": "0.11.3",
+      "status": "installed",
+      "version": "0.11.3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libstdc++",
+      "release": "4.fc41",
+      "source": "gcc",
+      "source_version": "14.3.1",
+      "status": "installed",
+      "version": "14.3.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libtasn1",
+      "release": "1.fc41",
+      "source": "libtasn1",
+      "source_version": "4.20.0",
+      "status": "installed",
+      "version": "4.20.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libtirpc",
+      "release": "1.rc3.fc41",
+      "source": "libtirpc",
+      "source_version": "1.3.6",
+      "status": "installed",
+      "version": "1.3.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libtool-ltdl",
+      "release": "12.fc41",
+      "source": "libtool",
+      "source_version": "2.4.7",
+      "status": "installed",
+      "version": "2.4.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libunistring",
+      "release": "8.fc41",
+      "source": "libunistring",
+      "source_version": "1.1",
+      "status": "installed",
+      "version": "1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libuuid",
+      "release": "1.fc41",
+      "source": "util-linux",
+      "source_version": "2.40.4",
+      "status": "installed",
+      "version": "2.40.4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libverto",
+      "release": "9.fc41",
+      "source": "libverto",
+      "source_version": "0.3.2",
+      "status": "installed",
+      "version": "0.3.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libxcrypt",
+      "release": "1.fc41",
+      "source": "libxcrypt",
+      "source_version": "4.5.2",
+      "status": "installed",
+      "version": "4.5.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libxml2",
+      "release": "1.fc41",
+      "source": "libxml2",
+      "source_version": "2.12.10",
+      "status": "installed",
+      "version": "2.12.10"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libyaml",
+      "release": "16.fc41",
+      "source": "libyaml",
+      "source_version": "0.2.5",
+      "status": "installed",
+      "version": "0.2.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "libzstd",
+      "release": "1.fc41",
+      "source": "zstd",
+      "source_version": "1.5.7",
+      "status": "installed",
+      "version": "1.5.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "lua-libs",
+      "release": "1.fc41",
+      "source": "lua",
+      "source_version": "5.4.8",
+      "status": "installed",
+      "version": "5.4.8"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "lz4-libs",
+      "release": "1.fc41",
+      "source": "lz4",
+      "source_version": "1.10.0",
+      "status": "installed",
+      "version": "1.10.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "mpfr",
+      "release": "5.fc41",
+      "source": "mpfr",
+      "source_version": "4.2.1",
+      "status": "installed",
+      "version": "4.2.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "ncurses-base",
+      "release": "2.20240629.fc41",
+      "source": "ncurses",
+      "source_version": "6.5",
+      "status": "installed",
+      "version": "6.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "ncurses-libs",
+      "release": "2.20240629.fc41",
+      "source": "ncurses",
+      "source_version": "6.5",
+      "status": "installed",
+      "version": "6.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "nettle",
+      "release": "3.fc41",
+      "source": "nettle",
+      "source_version": "3.10",
+      "status": "installed",
+      "version": "3.10"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "openldap",
+      "release": "1.fc41",
+      "source": "openldap",
+      "source_version": "2.6.10",
+      "status": "installed",
+      "version": "2.6.10"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 1,
+      "manager": "rpm",
+      "name": "openssl-libs",
+      "release": "2.fc41",
+      "source": "openssl",
+      "source_version": "3.2.6",
+      "status": "installed",
+      "version": "3.2.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "p11-kit",
+      "release": "4.fc41",
+      "source": "p11-kit",
+      "source_version": "0.25.5",
+      "status": "installed",
+      "version": "0.25.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "p11-kit-trust",
+      "release": "4.fc41",
+      "source": "p11-kit",
+      "source_version": "0.25.5",
+      "status": "installed",
+      "version": "0.25.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "pam",
+      "release": "8.fc41",
+      "source": "pam",
+      "source_version": "1.6.1",
+      "status": "installed",
+      "version": "1.6.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "pam-libs",
+      "release": "8.fc41",
+      "source": "pam",
+      "source_version": "1.6.1",
+      "status": "installed",
+      "version": "1.6.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "pcre2",
+      "release": "1.fc41.1",
+      "source": "pcre2",
+      "source_version": "10.44",
+      "status": "installed",
+      "version": "10.44"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "pcre2-syntax",
+      "release": "1.fc41.1",
+      "source": "pcre2",
+      "source_version": "10.44",
+      "status": "installed",
+      "version": "10.44"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "popt",
+      "release": "7.fc41",
+      "source": "popt",
+      "source_version": "1.19",
+      "status": "installed",
+      "version": "1.19"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "publicsuffix-list-dafsa",
+      "release": "1.fc41",
+      "source": "publicsuffix-list",
+      "source_version": "20250616",
+      "status": "installed",
+      "version": "20250616"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "readline",
+      "release": "10.fc41",
+      "source": "readline",
+      "source_version": "8.2",
+      "status": "installed",
+      "version": "8.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "rootfiles",
+      "release": "37.fc41",
+      "source": "rootfiles",
+      "source_version": "8.1",
+      "status": "installed",
+      "version": "8.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "rpm",
+      "release": "1.fc41",
+      "source": "rpm",
+      "source_version": "4.20.1",
+      "status": "installed",
+      "version": "4.20.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "rpm-build-libs",
+      "release": "1.fc41",
+      "source": "rpm",
+      "source_version": "4.20.1",
+      "status": "installed",
+      "version": "4.20.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "rpm-libs",
+      "release": "1.fc41",
+      "source": "rpm",
+      "source_version": "4.20.1",
+      "status": "installed",
+      "version": "4.20.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "rpm-sequoia",
+      "release": "5.fc41",
+      "source": "rust-rpm-sequoia",
+      "source_version": "1.7.0",
+      "status": "installed",
+      "version": "1.7.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "sdbus-cpp",
+      "release": "3.fc41",
+      "source": "sdbus-cpp",
+      "source_version": "1.5.0",
+      "status": "installed",
+      "version": "1.5.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "sed",
+      "release": "3.fc41",
+      "source": "sed",
+      "source_version": "4.9",
+      "status": "installed",
+      "version": "4.9"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "setup",
+      "release": "8.fc41",
+      "source": "setup",
+      "source_version": "2.15.0",
+      "status": "installed",
+      "version": "2.15.0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 2,
+      "manager": "rpm",
+      "name": "shadow-utils",
+      "release": "12.fc41",
+      "source": "shadow-utils",
+      "source_version": "4.15.1",
+      "status": "installed",
+      "version": "4.15.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "sqlite-libs",
+      "release": "5.fc41",
+      "source": "sqlite",
+      "source_version": "3.46.1",
+      "status": "installed",
+      "version": "3.46.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "sudo",
+      "release": "2.p1.fc41",
+      "source": "sudo",
+      "source_version": "1.9.17",
+      "status": "installed",
+      "version": "1.9.17"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "systemd-libs",
+      "release": "1.fc41",
+      "source": "systemd",
+      "source_version": "256.17",
+      "status": "installed",
+      "version": "256.17"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 2,
+      "manager": "rpm",
+      "name": "tar",
+      "release": "4.fc41",
+      "source": "tar",
+      "source_version": "1.35",
+      "status": "installed",
+      "version": "1.35"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "tzdata",
+      "release": "1.fc41",
+      "source": "tzdata",
+      "source_version": "2025b",
+      "status": "installed",
+      "version": "2025b"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "util-linux-core",
+      "release": "1.fc41",
+      "source": "util-linux",
+      "source_version": "2.40.4",
+      "status": "installed",
+      "version": "2.40.4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 2,
+      "manager": "rpm",
+      "name": "vim-data",
+      "release": "1.fc41",
+      "source": "vim",
+      "source_version": "9.1.1914",
+      "status": "installed",
+      "version": "9.1.1914"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 2,
+      "manager": "rpm",
+      "name": "vim-minimal",
+      "release": "1.fc41",
+      "source": "vim",
+      "source_version": "9.1.1914",
+      "status": "installed",
+      "version": "9.1.1914"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 1,
+      "manager": "rpm",
+      "name": "xz",
+      "release": "2.fc41",
+      "source": "xz",
+      "source_version": "5.8.1",
+      "status": "installed",
+      "version": "5.8.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": 1,
+      "manager": "rpm",
+      "name": "xz-libs",
+      "release": "2.fc41",
+      "source": "xz",
+      "source_version": "5.8.1",
+      "status": "installed",
+      "version": "5.8.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "zchunk-libs",
+      "release": "1.fc41",
+      "source": "zchunk",
+      "source_version": "1.5.1",
+      "status": "installed",
+      "version": "1.5.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "zlib-ng-compat",
+      "release": "2.fc41",
+      "source": "zlib-ng",
+      "source_version": "2.2.3",
+      "status": "installed",
+      "version": "2.2.3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "epoch": null,
+      "manager": "rpm",
+      "name": "zstd",
+      "release": "1.fc41",
+      "source": "zstd",
+      "source_version": "1.5.7",
+      "status": "installed",
+      "version": "1.5.7"
+     }
+    ],
+    "sources": [
+     {
+      "count": 0,
+      "db": "/var/lib/dpkg/status",
+      "found": false,
+      "manager": "dpkg",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/lib/apk/db/installed",
+      "found": false,
+      "manager": "apk",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/var/lib/pacman/local",
+      "found": false,
+      "manager": "pacman",
+      "tally": null
+     },
+     {
+      "count": 125,
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "found": true,
+      "manager": "rpm",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/var/db/pkg",
+      "found": false,
+      "manager": "gentoo",
+      "tally": null
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "processes": {
+   "data": {
+    "boot_time_unix": 0,
+    "cgroup_version": 2,
+    "clock_ticks": 100,
+    "kernel_threads": 0,
+    "processes": [
+     {
+      "cgroup": "/",
+      "cgroup_v1": null,
+      "cmdline": [
+       "/usr/local/bin/perquisition"
+      ],
+      "comm": "perquisition",
+      "euid": 65534,
+      "exe": "/usr/local/bin/perquisition",
+      "ns_pids": [
+       1
+      ],
+      "pgid": 1,
+      "pid": 1,
+      "ppid": 0,
+      "sid": 1,
+      "start_ticks": null,
+      "state": null,
+      "uid": 65534
+     }
+    ],
+    "truncated": false
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "provenance": {
+   "data": {
+    "coverage": {
+     "kernel_threads": 0,
+     "managers": [
+      {
+       "db": "/var/lib/dpkg/status",
+       "files": 0,
+       "manager": "dpkg",
+       "note": "no dpkg status file",
+       "read": false
+      },
+      {
+       "db": "/lib/apk/db/installed",
+       "files": 0,
+       "manager": "apk",
+       "note": "no apk database",
+       "read": false
+      },
+      {
+       "db": "/var/lib/pacman/local",
+       "files": 0,
+       "manager": "pacman",
+       "note": "no pacman database",
+       "read": false
+      },
+      {
+       "db": "/var/db/pkg",
+       "files": 0,
+       "manager": "gentoo",
+       "note": "no gentoo package database",
+       "read": false
+      },
+      {
+       "db": "/var/lib/rpm/rpmdb.sqlite",
+       "files": 125,
+       "manager": "rpm",
+       "note": null,
+       "read": true
+      }
+     ],
+     "owned": 0,
+     "paths": 1,
+     "processes_denied": 0,
+     "processes_scanned": 1,
+     "surface": "proc",
+     "unowned": 1
+    },
+    "history": [],
+    "paths": [
+     {
+      "location": "usr_local",
+      "managed_by_alternatives": false,
+      "owner": null,
+      "path": "/usr/local/bin/perquisition",
+      "state": "ok",
+      "target": "/usr/local/bin/perquisition"
+     }
+    ],
+    "repos": [
+     {
+      "enabled": true,
+      "file": "/etc/yum.repos.d/fedora-cisco-openh264.repo",
+      "gpg_check": true,
+      "id": "fedora-cisco-openh264",
+      "line": 1,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=fedora-cisco-openh264-$releasever&arch=$basearch"
+     },
+     {
+      "enabled": false,
+      "file": "/etc/yum.repos.d/fedora-cisco-openh264.repo",
+      "gpg_check": true,
+      "id": "fedora-cisco-openh264-debuginfo",
+      "line": 12,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=fedora-cisco-openh264-debug-$releasever&arch=$basearch"
+     },
+     {
+      "enabled": false,
+      "file": "/etc/yum.repos.d/fedora-cisco-openh264.repo",
+      "gpg_check": true,
+      "id": "fedora-cisco-openh264-source",
+      "line": 23,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=fedora-cisco-openh264-source-$releasever&arch=$basearch"
+     },
+     {
+      "enabled": false,
+      "file": "/etc/yum.repos.d/fedora-updates-testing.repo",
+      "gpg_check": true,
+      "id": "updates-testing",
+      "line": 1,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=updates-testing-f$releasever&arch=$basearch"
+     },
+     {
+      "enabled": false,
+      "file": "/etc/yum.repos.d/fedora-updates-testing.repo",
+      "gpg_check": true,
+      "id": "updates-testing-debuginfo",
+      "line": 14,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=updates-testing-debug-f$releasever&arch=$basearch"
+     },
+     {
+      "enabled": false,
+      "file": "/etc/yum.repos.d/fedora-updates-testing.repo",
+      "gpg_check": true,
+      "id": "updates-testing-source",
+      "line": 26,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=updates-testing-source-f$releasever&arch=$basearch"
+     },
+     {
+      "enabled": true,
+      "file": "/etc/yum.repos.d/fedora-updates.repo",
+      "gpg_check": true,
+      "id": "updates",
+      "line": 1,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=updates-released-f$releasever&arch=$basearch"
+     },
+     {
+      "enabled": false,
+      "file": "/etc/yum.repos.d/fedora-updates.repo",
+      "gpg_check": true,
+      "id": "updates-debuginfo",
+      "line": 14,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=updates-released-debug-f$releasever&arch=$basearch"
+     },
+     {
+      "enabled": false,
+      "file": "/etc/yum.repos.d/fedora-updates.repo",
+      "gpg_check": true,
+      "id": "updates-source",
+      "line": 26,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=updates-released-source-f$releasever&arch=$basearch"
+     },
+     {
+      "enabled": true,
+      "file": "/etc/yum.repos.d/fedora.repo",
+      "gpg_check": true,
+      "id": "fedora",
+      "line": 1,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=fedora-$releasever&arch=$basearch"
+     },
+     {
+      "enabled": false,
+      "file": "/etc/yum.repos.d/fedora.repo",
+      "gpg_check": true,
+      "id": "fedora-debuginfo",
+      "line": 14,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=fedora-debug-$releasever&arch=$basearch"
+     },
+     {
+      "enabled": false,
+      "file": "/etc/yum.repos.d/fedora.repo",
+      "gpg_check": true,
+      "id": "fedora-source",
+      "line": 26,
+      "manager": "dnf",
+      "suite": null,
+      "url": "https://mirrors.fedoraproject.org/metalink?repo=fedora-source-$releasever&arch=$basearch"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "selinux": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no SELinux on this host: no selinuxfs, no /etc/selinux/config, no selinux kernel parameter"
+   },
+   "status": "skipped"
+  },
+  "sudo": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "requires root to read /etc/sudoers"
+   },
+   "notes": [
+    {
+     "message": "sudo -n -l: sudo: unable to mkdir /run/sudo: Read-only file system"
+    },
+    {
+     "message": "could not be read without root",
+     "path": "/etc/sudoers"
+    },
+    {
+     "message": "could not be read without root",
+     "path": "/etc/sudoers.d"
+    }
+   ],
+   "status": "skipped"
+  },
+  "supervisors": {
+   "data": {
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/cron.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/crontab",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/dinit.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/s6-overlay/s6-rc.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/service",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisor/conf.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisor/supervisord.conf",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisord.conf",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisord.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/sv",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/spool/cron",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/runit/runsvdir",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/crond.pid",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/dinit",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/runit",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/s6",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/screen",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/service",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/supervisor.sock",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/supervisord.pid",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "tmp",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/screen",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/supervisord.sock",
+      "source": "runtime"
+     }
+    ],
+    "supervisors": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "systemd": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "init system reported as unknown: cannot tell whether systemd is in use"
+   },
+   "status": "skipped"
+  },
+  "vhosts": {
+   "data": {
+    "providers": [],
+    "servers": [
+     {
+      "config_paths": [],
+      "declarations": 0,
+      "engine": "caddy",
+      "id": "caddy:system",
+      "instance": "system",
+      "layout": null,
+      "outcome": "denied"
+     }
+    ],
+    "sources": [
+     {
+      "outcome": "absent",
+      "path": "etc/apache2/apache2.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/caddy/Caddyfile",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/haproxy/conf.d",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/haproxy/haproxy.cfg",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/httpd/conf/httpd.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/nginx/nginx.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.toml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.yaml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.yml",
+      "source": "config"
+     },
+     {
+      "outcome": "denied",
+      "path": "root/.config/caddy/autosave.json",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "var/lib/caddy/.config/caddy/autosave.json",
+      "source": "config"
+     }
+    ],
+    "virtual_hosts": []
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "1 instance refused a configuration path; those declarations are missing (see sources[])"
+   },
+   "status": "partial"
+  },
+  "vpn": {
+   "data": {
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/default/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.d",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.secrets",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn/client.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn/server.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/strongswan.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/strongswan.d",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/sysconfig/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/wireguard",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/tailscale",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/sbin/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/lib/tailscale/tailscaled.state",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc/net/dev",
+      "source": "proc",
+      "value": "10 interfaces"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc/net/xfrm_stat",
+      "source": "proc",
+      "value": "zero"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "sys/module/wireguard",
+      "source": "sysfs",
+      "value": "present"
+     }
+    ],
+    "technologies": [
+     {
+      "configured": false,
+      "implementation": null,
+      "installed": true,
+      "instances": [],
+      "product": "wireguard"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "IPsec SAs require `ip xfrm state` (exec) \u2014 deferred (\u00a712); xfrm counters show activity, not which tunnel"
+    }
+   ],
+   "status": "ok"
+  }
+ },
+ "schema_version": "1.0.0"
+}

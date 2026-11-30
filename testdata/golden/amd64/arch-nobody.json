@@ -1,0 +1,3019 @@
+{
+ "audit": {
+  "arch": "<arch>",
+  "boot_id": null,
+  "container": true,
+  "duration_ms": 0,
+  "excluded": [],
+  "finished_at": "2000-01-01T00:00:00Z",
+  "hostname": "container",
+  "id": "00000000-0000-4000-8000-<id>",
+  "implicit": [],
+  "init_system": "unknown",
+  "kernel": "golden",
+  "machine_id": null,
+  "mode": "live",
+  "peak_rss_bytes": null,
+  "privileges": {
+   "cap_eff": "0000000000000000",
+   "egid": 65534,
+   "euid": 65534,
+   "gid": 65534,
+   "groups": [
+    65534
+   ],
+   "is_root": false,
+   "uid": 65534
+  },
+  "requested": [
+   "accounts",
+   "ansible",
+   "apparmor",
+   "containers",
+   "cpu",
+   "distribution",
+   "init",
+   "ip",
+   "kernelmodules",
+   "load",
+   "machine",
+   "network",
+   "openrc",
+   "packages",
+   "processes",
+   "provenance",
+   "selinux",
+   "sudo",
+   "supervisors",
+   "systemd",
+   "vhosts",
+   "vpn"
+  ],
+  "root": null,
+  "sample_window_ms": 0,
+  "started_at": "2000-01-01T00:00:00Z"
+ },
+ "probe": {
+  "built_at": null,
+  "commit": "golden",
+  "config_sha256": "<id>",
+  "name": "perquisition",
+  "version": "golden"
+ },
+ "results": {
+  "accounts": {
+   "data": {
+    "groups": [
+     {
+      "gid": 0,
+      "members": [
+       "root"
+      ],
+      "name": "root"
+     },
+     {
+      "gid": 1,
+      "members": [
+       "daemon"
+      ],
+      "name": "bin"
+     },
+     {
+      "gid": 2,
+      "members": [
+       "bin"
+      ],
+      "name": "daemon"
+     },
+     {
+      "gid": 3,
+      "members": [
+       "bin"
+      ],
+      "name": "sys"
+     },
+     {
+      "gid": 5,
+      "members": [],
+      "name": "tty"
+     },
+     {
+      "gid": 8,
+      "members": [],
+      "name": "mem"
+     },
+     {
+      "gid": 11,
+      "members": [],
+      "name": "ftp"
+     },
+     {
+      "gid": 12,
+      "members": [],
+      "name": "mail"
+     },
+     {
+      "gid": 19,
+      "members": [],
+      "name": "log"
+     },
+     {
+      "gid": 25,
+      "members": [],
+      "name": "smmsp"
+     },
+     {
+      "gid": 26,
+      "members": [],
+      "name": "proc"
+     },
+     {
+      "gid": 33,
+      "members": [],
+      "name": "http"
+     },
+     {
+      "gid": 50,
+      "members": [],
+      "name": "games"
+     },
+     {
+      "gid": 54,
+      "members": [],
+      "name": "lock"
+     },
+     {
+      "gid": 81,
+      "members": [],
+      "name": "dbus"
+     },
+     {
+      "gid": 90,
+      "members": [],
+      "name": "network"
+     },
+     {
+      "gid": 94,
+      "members": [],
+      "name": "floppy"
+     },
+     {
+      "gid": 96,
+      "members": [],
+      "name": "scanner"
+     },
+     {
+      "gid": 98,
+      "members": [],
+      "name": "power"
+     },
+     {
+      "gid": 970,
+      "members": [],
+      "name": "uuidd"
+     },
+     {
+      "gid": 971,
+      "members": [],
+      "name": "tss"
+     },
+     {
+      "gid": 972,
+      "members": [],
+      "name": "systemd-timesync"
+     },
+     {
+      "gid": 973,
+      "members": [],
+      "name": "systemd-resolve"
+     },
+     {
+      "gid": 974,
+      "members": [],
+      "name": "systemd-journal-remote"
+     },
+     {
+      "gid": 975,
+      "members": [],
+      "name": "systemd-oom"
+     },
+     {
+      "gid": 976,
+      "members": [],
+      "name": "systemd-network"
+     },
+     {
+      "gid": 977,
+      "members": [],
+      "name": "systemd-imds"
+     },
+     {
+      "gid": 978,
+      "members": [],
+      "name": "systemd-coredump"
+     },
+     {
+      "gid": 979,
+      "members": [],
+      "name": "alpm"
+     },
+     {
+      "gid": 980,
+      "members": [],
+      "name": "rfkill"
+     },
+     {
+      "gid": 981,
+      "members": [],
+      "name": "systemd-journal"
+     },
+     {
+      "gid": 982,
+      "members": [],
+      "name": "users"
+     },
+     {
+      "gid": 983,
+      "members": [],
+      "name": "video"
+     },
+     {
+      "gid": 984,
+      "members": [],
+      "name": "uucp"
+     },
+     {
+      "gid": 985,
+      "members": [],
+      "name": "storage"
+     },
+     {
+      "gid": 986,
+      "members": [],
+      "name": "sgx"
+     },
+     {
+      "gid": 987,
+      "members": [],
+      "name": "render"
+     },
+     {
+      "gid": 988,
+      "members": [],
+      "name": "optical"
+     },
+     {
+      "gid": 989,
+      "members": [],
+      "name": "lp"
+     },
+     {
+      "gid": 990,
+      "members": [],
+      "name": "kvm"
+     },
+     {
+      "gid": 991,
+      "members": [],
+      "name": "kmem"
+     },
+     {
+      "gid": 992,
+      "members": [],
+      "name": "input"
+     },
+     {
+      "gid": 993,
+      "members": [],
+      "name": "disk"
+     },
+     {
+      "gid": 994,
+      "members": [],
+      "name": "clock"
+     },
+     {
+      "gid": 995,
+      "members": [],
+      "name": "audio"
+     },
+     {
+      "gid": 996,
+      "members": [],
+      "name": "utmp"
+     },
+     {
+      "gid": 997,
+      "members": [],
+      "name": "empower"
+     },
+     {
+      "gid": 998,
+      "members": [],
+      "name": "wheel"
+     },
+     {
+      "gid": 999,
+      "members": [
+       "daemon"
+      ],
+      "name": "adm"
+     },
+     {
+      "gid": 65534,
+      "members": [],
+      "name": "nobody"
+     }
+    ],
+    "sources": [
+     {
+      "outcome": "read",
+      "path": "etc/group",
+      "source": "file"
+     },
+     {
+      "outcome": "read",
+      "path": "etc/passwd",
+      "source": "file"
+     },
+     {
+      "outcome": "denied",
+      "path": "etc/shadow",
+      "source": "file"
+     }
+    ],
+    "users": [
+     {
+      "gid": 0,
+      "home": "/root",
+      "locked": null,
+      "name": "root",
+      "shell": "/usr/bin/bash",
+      "uid": 0
+     },
+     {
+      "gid": 1,
+      "home": "/",
+      "locked": null,
+      "name": "bin",
+      "shell": "/usr/bin/nologin",
+      "uid": 1
+     },
+     {
+      "gid": 2,
+      "home": "/",
+      "locked": null,
+      "name": "daemon",
+      "shell": "/usr/bin/nologin",
+      "uid": 2
+     },
+     {
+      "gid": 12,
+      "home": "/var/spool/mail",
+      "locked": null,
+      "name": "mail",
+      "shell": "/usr/bin/nologin",
+      "uid": 8
+     },
+     {
+      "gid": 11,
+      "home": "/srv/ftp",
+      "locked": null,
+      "name": "ftp",
+      "shell": "/usr/bin/nologin",
+      "uid": 14
+     },
+     {
+      "gid": 33,
+      "home": "/srv/http",
+      "locked": null,
+      "name": "http",
+      "shell": "/usr/bin/nologin",
+      "uid": 33
+     },
+     {
+      "gid": 81,
+      "home": "/",
+      "locked": null,
+      "name": "dbus",
+      "shell": "/usr/bin/nologin",
+      "uid": 81
+     },
+     {
+      "gid": 970,
+      "home": "/var/lib/libuuid",
+      "locked": null,
+      "name": "uuidd",
+      "shell": "/usr/bin/nologin",
+      "uid": 970
+     },
+     {
+      "gid": 971,
+      "home": "/",
+      "locked": null,
+      "name": "tss",
+      "shell": "/usr/bin/nologin",
+      "uid": 971
+     },
+     {
+      "gid": 972,
+      "home": "/",
+      "locked": null,
+      "name": "systemd-timesync",
+      "shell": "/usr/bin/nologin",
+      "uid": 972
+     },
+     {
+      "gid": 973,
+      "home": "/",
+      "locked": null,
+      "name": "systemd-resolve",
+      "shell": "/usr/bin/nologin",
+      "uid": 973
+     },
+     {
+      "gid": 974,
+      "home": "/",
+      "locked": null,
+      "name": "systemd-journal-remote",
+      "shell": "/usr/bin/nologin",
+      "uid": 974
+     },
+     {
+      "gid": 975,
+      "home": "/",
+      "locked": null,
+      "name": "systemd-oom",
+      "shell": "/usr/bin/nologin",
+      "uid": 975
+     },
+     {
+      "gid": 976,
+      "home": "/",
+      "locked": null,
+      "name": "systemd-network",
+      "shell": "/usr/bin/nologin",
+      "uid": 976
+     },
+     {
+      "gid": 977,
+      "home": "/",
+      "locked": null,
+      "name": "systemd-imds",
+      "shell": "/usr/bin/nologin",
+      "uid": 977
+     },
+     {
+      "gid": 978,
+      "home": "/",
+      "locked": null,
+      "name": "systemd-coredump",
+      "shell": "/usr/bin/nologin",
+      "uid": 978
+     },
+     {
+      "gid": 979,
+      "home": "/",
+      "locked": null,
+      "name": "alpm",
+      "shell": "/usr/bin/nologin",
+      "uid": 979
+     },
+     {
+      "gid": 65534,
+      "home": "/",
+      "locked": null,
+      "name": "nobody",
+      "shell": "/usr/bin/nologin",
+      "uid": 65534
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "etc/shadow could not be read (permission denied): locked is null on every row"
+   },
+   "status": "partial"
+  },
+  "ansible": {
+   "data": {
+    "confidence": "low",
+    "scan_budget": {
+     "dirs_unreadable": 5,
+     "entries_pruned": 2,
+     "files_scanned": 478,
+     "files_skipped": 15,
+     "matches": 0,
+     "truncated": false
+    },
+    "signals": []
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "some paths are unreadable without root; root-owned Ansible evidence may be invisible to this scan"
+   },
+   "notes": [
+    {
+     "message": "directories that could not be listed: 5"
+    },
+    {
+     "message": "unreadable without root: /etc/.pwd.lock, /etc/crypttab, /etc/default/useradd, /etc/gshadow, /etc/gshadow- and 5 more"
+    }
+   ],
+   "status": "partial"
+  },
+  "apparmor": {
+   "data": {
+    "aa_status": null,
+    "current": null,
+    "enabled": false,
+    "installed": null,
+    "profiles": null,
+    "service": null
+   },
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "apparmor kernel module is not loaded on this host"
+    },
+    {
+     "message": "profile list unavailable (securityfs not mounted or AppArmor not loaded): lstat /sys/kernel/security/apparmor/profiles: no such file or directory"
+    },
+    {
+     "message": "our own confinement context unavailable: read /proc/1/attr/current: invalid argument"
+    },
+    {
+     "message": "service state not queried: init system unknown, systemctl fallback needs the init facts"
+    },
+    {
+     "message": "no /etc/apparmor.d: no profiles are installed on this host"
+    }
+   ],
+   "status": "ok"
+  },
+  "containers": {
+   "data": {
+    "containers": [],
+    "runtimes": [],
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "snap/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/containerd",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/podman",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/containerd",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/podman",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc",
+      "source": "cgroup"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/containerd/containerd.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/crio/crio.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/docker.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/podman/podman.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/user",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/docker.sock",
+      "source": "socket"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "cpu": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "distribution": {
+   "data": {
+    "files": [
+     "/etc/os-release",
+     "/etc/arch-release"
+    ],
+    "id": "arch",
+    "id_like": [],
+    "name": "Arch Linux",
+    "pretty_name": "Arch Linux",
+    "source": "/etc/os-release",
+    "variant_id": null,
+    "version": null,
+    "version_codename": null,
+    "version_id": "20261122.0.629543"
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "init": {
+   "data": {
+    "init_system": "unknown",
+    "is_container": true,
+    "pid1": "perquisition",
+    "pid1_exe": "/usr/local/bin/perquisition",
+    "signals": [
+     "docker:/.dockerenv",
+     "mount:overlay",
+     "no init artifact"
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "ip": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "incomplete_data",
+    "message": "class/net/erspan0/iflink: iflink is not an interface number: \"0\""
+   },
+   "notes": [
+    {
+     "message": "class/net/gre0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/gretap0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/ip6_vti0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/ip6gre0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/ip6tnl0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/ip_vti0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/sit0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "class/net/tunl0/iflink: iflink is not an interface number: \"0\""
+    },
+    {
+     "message": "carrier is null on erspan0, gre0, gretap0, ip6_vti0, ip6gre0, ip6tnl0 and 3 more: the attribute is absent there or the kernel refuses it on that device (EINVAL/EOPNOTSUPP)"
+    }
+   ],
+   "status": "partial"
+  },
+  "kernelmodules": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "parse_error",
+    "message": "/proc/modules could not be understood: none of its 8 lines parsed"
+   },
+   "status": "error"
+  },
+  "load": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "sampling disabled (--sample 0): only since-boot percentages are reported"
+    }
+   ],
+   "status": "ok"
+  },
+  "machine": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "incomplete_data",
+    "message": "class/net/bonding_masters/address could not be read (failed): the NIC OUI check is incomplete"
+   },
+   "notes": [
+    {
+     "message": "systemd-detect-virt reports a container (docker); the machine underneath is left to the DMI, /proc and /sys tiers"
+    }
+   ],
+   "status": "partial"
+  },
+  "network": {
+   "data": {
+    "sockets": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "openrc": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "init system reported as unknown: cannot tell whether OpenRC is in use"
+   },
+   "status": "skipped"
+  },
+  "packages": {
+   "data": {
+    "packages": [
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/acl-2.4.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "acl",
+      "release": null,
+      "source": "acl",
+      "source_version": "2.4.0-1",
+      "status": "installed",
+      "version": "2.4.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/archlinux-keyring-20260909-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "archlinux-keyring",
+      "release": null,
+      "source": "archlinux-keyring",
+      "source_version": "20260909-1",
+      "status": "installed",
+      "version": "20260909-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/attr-2.6.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "attr",
+      "release": null,
+      "source": "attr",
+      "source_version": "2.6.0-1",
+      "status": "installed",
+      "version": "2.6.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/audit-4.2.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "audit",
+      "release": null,
+      "source": "audit",
+      "source_version": "4.2.1-1",
+      "status": "installed",
+      "version": "4.2.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/base-3-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "base",
+      "release": null,
+      "source": "base",
+      "source_version": "3-3",
+      "status": "installed",
+      "version": "3-3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/bash-5.3.20-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "bash",
+      "release": null,
+      "source": "bash",
+      "source_version": "5.3.20-1",
+      "status": "installed",
+      "version": "5.3.20-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/binutils-2.47-4/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "binutils",
+      "release": null,
+      "source": "binutils",
+      "source_version": "2.47-4",
+      "status": "installed",
+      "version": "2.47-4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/brotli-1.2.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "brotli",
+      "release": null,
+      "source": "brotli",
+      "source_version": "1.2.1-1",
+      "status": "installed",
+      "version": "1.2.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/bzip2-1.0.8-6/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "bzip2",
+      "release": null,
+      "source": "bzip2",
+      "source_version": "1.0.8-6",
+      "status": "installed",
+      "version": "1.0.8-6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/ca-certificates-20240618-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "ca-certificates",
+      "release": null,
+      "source": "ca-certificates",
+      "source_version": "20240618-1",
+      "status": "installed",
+      "version": "20240618-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/ca-certificates-mozilla-3.134-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "ca-certificates-mozilla",
+      "release": null,
+      "source": "ca-certificates-mozilla",
+      "source_version": "3.134-1",
+      "status": "installed",
+      "version": "3.134-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/ca-certificates-utils-20240618-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "ca-certificates-utils",
+      "release": null,
+      "source": "ca-certificates-utils",
+      "source_version": "20240618-1",
+      "status": "installed",
+      "version": "20240618-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/coreutils-9.12-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "coreutils",
+      "release": null,
+      "source": "coreutils",
+      "source_version": "9.12-3",
+      "status": "installed",
+      "version": "9.12-3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/cryptsetup-2.8.8-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "cryptsetup",
+      "release": null,
+      "source": "cryptsetup",
+      "source_version": "2.8.8-2",
+      "status": "installed",
+      "version": "2.8.8-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/curl-8.23.0-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "curl",
+      "release": null,
+      "source": "curl",
+      "source_version": "8.23.0-2",
+      "status": "installed",
+      "version": "8.23.0-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/dbus-1.16.4-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "dbus",
+      "release": null,
+      "source": "dbus",
+      "source_version": "1.16.4-1",
+      "status": "installed",
+      "version": "1.16.4-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/dbus-broker-37-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "dbus-broker",
+      "release": null,
+      "source": "dbus-broker",
+      "source_version": "37-3",
+      "status": "installed",
+      "version": "37-3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/dbus-broker-units-37-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "dbus-broker-units",
+      "release": null,
+      "source": "dbus-broker-units",
+      "source_version": "37-3",
+      "status": "installed",
+      "version": "37-3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/dbus-units-37-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "dbus-units",
+      "release": null,
+      "source": "dbus-units",
+      "source_version": "37-3",
+      "status": "installed",
+      "version": "37-3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/device-mapper-2.03.44-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "device-mapper",
+      "release": null,
+      "source": "device-mapper",
+      "source_version": "2.03.44-1",
+      "status": "installed",
+      "version": "2.03.44-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/e2fsprogs-1.47.4-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "e2fsprogs",
+      "release": null,
+      "source": "e2fsprogs",
+      "source_version": "1.47.4-1",
+      "status": "installed",
+      "version": "1.47.4-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/expat-2.10.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "expat",
+      "release": null,
+      "source": "expat",
+      "source_version": "2.10.0-1",
+      "status": "installed",
+      "version": "2.10.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/file-5.48-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "file",
+      "release": null,
+      "source": "file",
+      "source_version": "5.48-1",
+      "status": "installed",
+      "version": "5.48-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/filesystem-2025.10.12-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "filesystem",
+      "release": null,
+      "source": "filesystem",
+      "source_version": "2025.10.12-1",
+      "status": "installed",
+      "version": "2025.10.12-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/findutils-4.11.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "findutils",
+      "release": null,
+      "source": "findutils",
+      "source_version": "4.11.0-1",
+      "status": "installed",
+      "version": "4.11.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gawk-5.4.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gawk",
+      "release": null,
+      "source": "gawk",
+      "source_version": "5.4.1-1",
+      "status": "installed",
+      "version": "5.4.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gcc-libs-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gcc-libs",
+      "release": null,
+      "source": "gcc-libs",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gdbm-1.26-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gdbm",
+      "release": null,
+      "source": "gdbm",
+      "source_version": "1.26-2",
+      "status": "installed",
+      "version": "1.26-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gettext-1.0-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gettext",
+      "release": null,
+      "source": "gettext",
+      "source_version": "1.0-2",
+      "status": "installed",
+      "version": "1.0-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/glib2-2.90.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "glib2",
+      "release": null,
+      "source": "glib2",
+      "source_version": "2.90.1-1",
+      "status": "installed",
+      "version": "2.90.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/glibc-2.44+r78+gfcfb867c58ab-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "glibc",
+      "release": null,
+      "source": "glibc",
+      "source_version": "2.44+r78+gfcfb867c58ab-1",
+      "status": "installed",
+      "version": "2.44+r78+gfcfb867c58ab-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gmp-6.3.0-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gmp",
+      "release": null,
+      "source": "gmp",
+      "source_version": "6.3.0-3",
+      "status": "installed",
+      "version": "6.3.0-3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gnulib-l10n-20241231-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gnulib-l10n",
+      "release": null,
+      "source": "gnulib-l10n",
+      "source_version": "20241231-1",
+      "status": "installed",
+      "version": "20241231-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gnupg-2.4.9-4/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gnupg",
+      "release": null,
+      "source": "gnupg",
+      "source_version": "2.4.9-4",
+      "status": "installed",
+      "version": "2.4.9-4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gnutls-3.8.14-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gnutls",
+      "release": null,
+      "source": "gnutls",
+      "source_version": "3.8.14-1",
+      "status": "installed",
+      "version": "3.8.14-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gpgme-2.2.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gpgme",
+      "release": null,
+      "source": "gpgme",
+      "source_version": "2.2.0-1",
+      "status": "installed",
+      "version": "2.2.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/grep-3.12-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "grep",
+      "release": null,
+      "source": "grep",
+      "source_version": "3.12-2",
+      "status": "installed",
+      "version": "3.12-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/gzip-1.15-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "gzip",
+      "release": null,
+      "source": "gzip",
+      "source_version": "1.15-1",
+      "status": "installed",
+      "version": "1.15-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/hwdata-0.412-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "hwdata",
+      "release": null,
+      "source": "hwdata",
+      "source_version": "0.412-1",
+      "status": "installed",
+      "version": "0.412-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/iana-etc-20260617-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "iana-etc",
+      "release": null,
+      "source": "iana-etc",
+      "source_version": "20260617-1",
+      "status": "installed",
+      "version": "20260617-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/icu-78.3-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "icu",
+      "release": null,
+      "source": "icu",
+      "source_version": "78.3-1",
+      "status": "installed",
+      "version": "78.3-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/iproute2-7.3.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "iproute2",
+      "release": null,
+      "source": "iproute2",
+      "source_version": "7.3.0-1",
+      "status": "installed",
+      "version": "7.3.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/iptables-1:1.8.13-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "iptables",
+      "release": null,
+      "source": "iptables",
+      "source_version": "1:1.8.13-1",
+      "status": "installed",
+      "version": "1:1.8.13-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/iputils-20250605-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "iputils",
+      "release": null,
+      "source": "iputils",
+      "source_version": "20250605-1",
+      "status": "installed",
+      "version": "20250605-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/jansson-2.15.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "jansson",
+      "release": null,
+      "source": "jansson",
+      "source_version": "2.15.1-1",
+      "status": "installed",
+      "version": "2.15.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/json-c-0.19-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "json-c",
+      "release": null,
+      "source": "json-c",
+      "source_version": "0.19-1",
+      "status": "installed",
+      "version": "0.19-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/kbd-2.10.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "kbd",
+      "release": null,
+      "source": "kbd",
+      "source_version": "2.10.0-1",
+      "status": "installed",
+      "version": "2.10.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/keyutils-1.6.3-4/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "keyutils",
+      "release": null,
+      "source": "keyutils",
+      "source_version": "1.6.3-4",
+      "status": "installed",
+      "version": "1.6.3-4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/kmod-34.3-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "kmod",
+      "release": null,
+      "source": "kmod",
+      "source_version": "34.3-2",
+      "status": "installed",
+      "version": "34.3-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/krb5-1.22.2-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "krb5",
+      "release": null,
+      "source": "krb5",
+      "source_version": "1.22.2-2",
+      "status": "installed",
+      "version": "1.22.2-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/leancrypto-1.9.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "leancrypto",
+      "release": null,
+      "source": "leancrypto",
+      "source_version": "1.9.1-1",
+      "status": "installed",
+      "version": "1.9.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libarchive-3.8.11-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libarchive",
+      "release": null,
+      "source": "libarchive",
+      "source_version": "3.8.11-2",
+      "status": "installed",
+      "version": "3.8.11-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libasan-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libasan",
+      "release": null,
+      "source": "libasan",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libassuan-3.0.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libassuan",
+      "release": null,
+      "source": "libassuan",
+      "source_version": "3.0.0-1",
+      "status": "installed",
+      "version": "3.0.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libatomic-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libatomic",
+      "release": null,
+      "source": "libatomic",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libbpf-1.8.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libbpf",
+      "release": null,
+      "source": "libbpf",
+      "source_version": "1.8.0-1",
+      "status": "installed",
+      "version": "1.8.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libcap-2.78-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libcap",
+      "release": null,
+      "source": "libcap",
+      "source_version": "2.78-1",
+      "status": "installed",
+      "version": "2.78-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libcap-ng-0.9.6-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libcap-ng",
+      "release": null,
+      "source": "libcap-ng",
+      "source_version": "0.9.6-1",
+      "status": "installed",
+      "version": "0.9.6-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libelf-0.197-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libelf",
+      "release": null,
+      "source": "libelf",
+      "source_version": "0.197-1",
+      "status": "installed",
+      "version": "0.197-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libevent-2.1.13-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libevent",
+      "release": null,
+      "source": "libevent",
+      "source_version": "2.1.13-3",
+      "status": "installed",
+      "version": "2.1.13-3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libffi-3.8.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libffi",
+      "release": null,
+      "source": "libffi",
+      "source_version": "3.8.1-1",
+      "status": "installed",
+      "version": "3.8.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libgcc-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libgcc",
+      "release": null,
+      "source": "libgcc",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libgcrypt-1.12.4-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libgcrypt",
+      "release": null,
+      "source": "libgcrypt",
+      "source_version": "1.12.4-1",
+      "status": "installed",
+      "version": "1.12.4-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libgfortran-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libgfortran",
+      "release": null,
+      "source": "libgfortran",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libgomp-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libgomp",
+      "release": null,
+      "source": "libgomp",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libgpg-error-1.61-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libgpg-error",
+      "release": null,
+      "source": "libgpg-error",
+      "source_version": "1.61-1",
+      "status": "installed",
+      "version": "1.61-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libhwasan-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libhwasan",
+      "release": null,
+      "source": "libhwasan",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libidn2-2.3.8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libidn2",
+      "release": null,
+      "source": "libidn2",
+      "source_version": "2.3.8-1",
+      "status": "installed",
+      "version": "2.3.8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libksba-1.8.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libksba",
+      "release": null,
+      "source": "libksba",
+      "source_version": "1.8.1-1",
+      "status": "installed",
+      "version": "1.8.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libldap-2.7.2-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libldap",
+      "release": null,
+      "source": "libldap",
+      "source_version": "2.7.2-3",
+      "status": "installed",
+      "version": "2.7.2-3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/liblsan-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "liblsan",
+      "release": null,
+      "source": "liblsan",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libmakepkg-dropins-20-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libmakepkg-dropins",
+      "release": null,
+      "source": "libmakepkg-dropins",
+      "source_version": "20-2",
+      "status": "installed",
+      "version": "20-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libmnl-1.0.5-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libmnl",
+      "release": null,
+      "source": "libmnl",
+      "source_version": "1.0.5-2",
+      "status": "installed",
+      "version": "1.0.5-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libnetfilter_conntrack-1.1.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libnetfilter_conntrack",
+      "release": null,
+      "source": "libnetfilter_conntrack",
+      "source_version": "1.1.1-1",
+      "status": "installed",
+      "version": "1.1.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libnfnetlink-1.0.2-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libnfnetlink",
+      "release": null,
+      "source": "libnfnetlink",
+      "source_version": "1.0.2-2",
+      "status": "installed",
+      "version": "1.0.2-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libnftnl-1.3.2-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libnftnl",
+      "release": null,
+      "source": "libnftnl",
+      "source_version": "1.3.2-1",
+      "status": "installed",
+      "version": "1.3.2-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libnghttp2-1.71.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libnghttp2",
+      "release": null,
+      "source": "libnghttp2",
+      "source_version": "1.71.0-1",
+      "status": "installed",
+      "version": "1.71.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libnghttp3-1.19.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libnghttp3",
+      "release": null,
+      "source": "libnghttp3",
+      "source_version": "1.19.0-1",
+      "status": "installed",
+      "version": "1.19.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libngtcp2-1.26.0-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libngtcp2",
+      "release": null,
+      "source": "libngtcp2",
+      "source_version": "1.26.0-2",
+      "status": "installed",
+      "version": "1.26.0-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libnl-3.12.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libnl",
+      "release": null,
+      "source": "libnl",
+      "source_version": "3.12.0-1",
+      "status": "installed",
+      "version": "3.12.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libnsl-2.0.1-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libnsl",
+      "release": null,
+      "source": "libnsl",
+      "source_version": "2.0.1-2",
+      "status": "installed",
+      "version": "2.0.1-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libobjc-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libobjc",
+      "release": null,
+      "source": "libobjc",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libp11-kit-0.26.6-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libp11-kit",
+      "release": null,
+      "source": "libp11-kit",
+      "source_version": "0.26.6-1",
+      "status": "installed",
+      "version": "0.26.6-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libpcap-1.11.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libpcap",
+      "release": null,
+      "source": "libpcap",
+      "source_version": "1.11.0-1",
+      "status": "installed",
+      "version": "1.11.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libpsl-0.21.5-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libpsl",
+      "release": null,
+      "source": "libpsl",
+      "source_version": "0.21.5-2",
+      "status": "installed",
+      "version": "0.21.5-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libquadmath-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libquadmath",
+      "release": null,
+      "source": "libquadmath",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libsasl-2.1.28-6/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libsasl",
+      "release": null,
+      "source": "libsasl",
+      "source_version": "2.1.28-6",
+      "status": "installed",
+      "version": "2.1.28-6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libseccomp-2.6.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libseccomp",
+      "release": null,
+      "source": "libseccomp",
+      "source_version": "2.6.0-1",
+      "status": "installed",
+      "version": "2.6.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libsecret-0.21.8.2-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libsecret",
+      "release": null,
+      "source": "libsecret",
+      "source_version": "0.21.8.2-1",
+      "status": "installed",
+      "version": "0.21.8.2-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libssh2-1.11.1-8/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libssh2",
+      "release": null,
+      "source": "libssh2",
+      "source_version": "1.11.1-8",
+      "status": "installed",
+      "version": "1.11.1-8"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libstdc++-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libstdc++",
+      "release": null,
+      "source": "libstdc++",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libsysprof-capture-51.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libsysprof-capture",
+      "release": null,
+      "source": "libsysprof-capture",
+      "source_version": "51.0-1",
+      "status": "installed",
+      "version": "51.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libtasn1-4.21.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libtasn1",
+      "release": null,
+      "source": "libtasn1",
+      "source_version": "4.21.0-1",
+      "status": "installed",
+      "version": "4.21.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libtirpc-1.3.8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libtirpc",
+      "release": null,
+      "source": "libtirpc",
+      "source_version": "1.3.8-1",
+      "status": "installed",
+      "version": "1.3.8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libtsan-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libtsan",
+      "release": null,
+      "source": "libtsan",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libubsan-16.2.1+r23+gd564253eb6c8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libubsan",
+      "release": null,
+      "source": "libubsan",
+      "source_version": "16.2.1+r23+gd564253eb6c8-1",
+      "status": "installed",
+      "version": "16.2.1+r23+gd564253eb6c8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libunistring-1.4.2-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libunistring",
+      "release": null,
+      "source": "libunistring",
+      "source_version": "1.4.2-1",
+      "status": "installed",
+      "version": "1.4.2-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libusb-1.0.30-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libusb",
+      "release": null,
+      "source": "libusb",
+      "source_version": "1.0.30-1",
+      "status": "installed",
+      "version": "1.0.30-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libverto-0.3.2-6/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libverto",
+      "release": null,
+      "source": "libverto",
+      "source_version": "0.3.2-6",
+      "status": "installed",
+      "version": "0.3.2-6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libxcrypt-4.5.2-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libxcrypt",
+      "release": null,
+      "source": "libxcrypt",
+      "source_version": "4.5.2-1",
+      "status": "installed",
+      "version": "4.5.2-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/libxml2-2.15.4-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "libxml2",
+      "release": null,
+      "source": "libxml2",
+      "source_version": "2.15.4-1",
+      "status": "installed",
+      "version": "2.15.4-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/licenses-20240728-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "licenses",
+      "release": null,
+      "source": "licenses",
+      "source_version": "20240728-1",
+      "status": "installed",
+      "version": "20240728-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/linux-api-headers-7.3-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "linux-api-headers",
+      "release": null,
+      "source": "linux-api-headers",
+      "source_version": "7.3-1",
+      "status": "installed",
+      "version": "7.3-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/lmdb-0.9.35-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "lmdb",
+      "release": null,
+      "source": "lmdb",
+      "source_version": "0.9.35-1",
+      "status": "installed",
+      "version": "0.9.35-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/lz4-1:1.11.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "lz4",
+      "release": null,
+      "source": "lz4",
+      "source_version": "1:1.11.1-1",
+      "status": "installed",
+      "version": "1:1.11.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/mpfr-4.2.2-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "mpfr",
+      "release": null,
+      "source": "mpfr",
+      "source_version": "4.2.2-1",
+      "status": "installed",
+      "version": "4.2.2-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/ncurses-6.6-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "ncurses",
+      "release": null,
+      "source": "ncurses",
+      "source_version": "6.6-2",
+      "status": "installed",
+      "version": "6.6-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/nettle-4.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "nettle",
+      "release": null,
+      "source": "nettle",
+      "source_version": "4.0-1",
+      "status": "installed",
+      "version": "4.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/nftables-1:1.1.7-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "nftables",
+      "release": null,
+      "source": "nftables",
+      "source_version": "1:1.1.7-3",
+      "status": "installed",
+      "version": "1:1.1.7-3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/npth-1.8-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "npth",
+      "release": null,
+      "source": "npth",
+      "source_version": "1.8-1",
+      "status": "installed",
+      "version": "1.8-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/openssl-4.1.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "openssl",
+      "release": null,
+      "source": "openssl",
+      "source_version": "4.1.0-1",
+      "status": "installed",
+      "version": "4.1.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/p11-kit-0.26.6-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "p11-kit",
+      "release": null,
+      "source": "p11-kit",
+      "source_version": "0.26.6-1",
+      "status": "installed",
+      "version": "0.26.6-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/pacman-7.1.0.r9.g54d9411-4/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "pacman",
+      "release": null,
+      "source": "pacman",
+      "source_version": "7.1.0.r9.g54d9411-4",
+      "status": "installed",
+      "version": "7.1.0.r9.g54d9411-4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/pacman-mirrorlist-20260610-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "pacman-mirrorlist",
+      "release": null,
+      "source": "pacman-mirrorlist",
+      "source_version": "20260610-1",
+      "status": "installed",
+      "version": "20260610-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/pam-1.7.3-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "pam",
+      "release": null,
+      "source": "pam",
+      "source_version": "1.7.3-1",
+      "status": "installed",
+      "version": "1.7.3-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/pambase-20260616-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "pambase",
+      "release": null,
+      "source": "pambase",
+      "source_version": "20260616-1",
+      "status": "installed",
+      "version": "20260616-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/pciutils-3.15.0-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "pciutils",
+      "release": null,
+      "source": "pciutils",
+      "source_version": "3.15.0-1",
+      "status": "installed",
+      "version": "3.15.0-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/pcre2-10.49-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "pcre2",
+      "release": null,
+      "source": "pcre2",
+      "source_version": "10.49-1",
+      "status": "installed",
+      "version": "10.49-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/pinentry-1.3.3-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "pinentry",
+      "release": null,
+      "source": "pinentry",
+      "source_version": "1.3.3-1",
+      "status": "installed",
+      "version": "1.3.3-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/popt-1.19-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "popt",
+      "release": null,
+      "source": "popt",
+      "source_version": "1.19-2",
+      "status": "installed",
+      "version": "1.19-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/procps-ng-4.0.7-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "procps-ng",
+      "release": null,
+      "source": "procps-ng",
+      "source_version": "4.0.7-1",
+      "status": "installed",
+      "version": "4.0.7-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/psmisc-23.7-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "psmisc",
+      "release": null,
+      "source": "psmisc",
+      "source_version": "23.7-2",
+      "status": "installed",
+      "version": "23.7-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/readline-8.3.6-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "readline",
+      "release": null,
+      "source": "readline",
+      "source_version": "8.3.6-1",
+      "status": "installed",
+      "version": "8.3.6-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/sed-4.10-2/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "sed",
+      "release": null,
+      "source": "sed",
+      "source_version": "4.10-2",
+      "status": "installed",
+      "version": "4.10-2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/shadow-4.20.0.arch1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "shadow",
+      "release": null,
+      "source": "shadow",
+      "source_version": "4.20.0.arch1-1",
+      "status": "installed",
+      "version": "4.20.0.arch1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/sqlite-3.54.1-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "sqlite",
+      "release": null,
+      "source": "sqlite",
+      "source_version": "3.54.1-1",
+      "status": "installed",
+      "version": "3.54.1-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/systemd-262.2-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "systemd",
+      "release": null,
+      "source": "systemd",
+      "source_version": "262.2-1",
+      "status": "installed",
+      "version": "262.2-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/systemd-libs-262.2-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "systemd-libs",
+      "release": null,
+      "source": "systemd-libs",
+      "source_version": "262.2-1",
+      "status": "installed",
+      "version": "262.2-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/systemd-sysvcompat-262.2-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "systemd-sysvcompat",
+      "release": null,
+      "source": "systemd-sysvcompat",
+      "source_version": "262.2-1",
+      "status": "installed",
+      "version": "262.2-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/tar-1.35-5/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "tar",
+      "release": null,
+      "source": "tar",
+      "source_version": "1.35-5",
+      "status": "installed",
+      "version": "1.35-5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/tpm2-tss-4.2.2s-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "tpm2-tss",
+      "release": null,
+      "source": "tpm2-tss",
+      "source_version": "4.2.2s-1",
+      "status": "installed",
+      "version": "4.2.2s-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/tzdata-2026f-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "tzdata",
+      "release": null,
+      "source": "tzdata",
+      "source_version": "2026f-1",
+      "status": "installed",
+      "version": "2026f-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/util-linux-2.42.4-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "util-linux",
+      "release": null,
+      "source": "util-linux",
+      "source_version": "2.42.4-1",
+      "status": "installed",
+      "version": "2.42.4-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/util-linux-libs-2.42.4-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "util-linux-libs",
+      "release": null,
+      "source": "util-linux-libs",
+      "source_version": "2.42.4-1",
+      "status": "installed",
+      "version": "2.42.4-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/xz-5.8.4-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "xz",
+      "release": null,
+      "source": "xz",
+      "source_version": "5.8.4-1",
+      "status": "installed",
+      "version": "5.8.4-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/zlib-1:1.4-1/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "zlib",
+      "release": null,
+      "source": "zlib",
+      "source_version": "1:1.4-1",
+      "status": "installed",
+      "version": "1:1.4-1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/pacman/local/zstd-1.5.7-3/desc",
+      "epoch": null,
+      "manager": "pacman",
+      "name": "zstd",
+      "release": null,
+      "source": "zstd",
+      "source_version": "1.5.7-3",
+      "status": "installed",
+      "version": "1.5.7-3"
+     }
+    ],
+    "sources": [
+     {
+      "count": 0,
+      "db": "/var/lib/dpkg/status",
+      "found": false,
+      "manager": "dpkg",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/lib/apk/db/installed",
+      "found": false,
+      "manager": "apk",
+      "tally": null
+     },
+     {
+      "count": 137,
+      "db": "/var/lib/pacman/local",
+      "found": true,
+      "manager": "pacman",
+      "tally": 137
+     },
+     {
+      "count": 0,
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "found": false,
+      "manager": "rpm",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/var/db/pkg",
+      "found": false,
+      "manager": "gentoo",
+      "tally": null
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "processes": {
+   "data": {
+    "boot_time_unix": 0,
+    "cgroup_version": 2,
+    "clock_ticks": 100,
+    "kernel_threads": 0,
+    "processes": [
+     {
+      "cgroup": "/",
+      "cgroup_v1": null,
+      "cmdline": [
+       "/usr/local/bin/perquisition"
+      ],
+      "comm": "perquisition",
+      "euid": 65534,
+      "exe": "/usr/local/bin/perquisition",
+      "ns_pids": [
+       1
+      ],
+      "pgid": 1,
+      "pid": 1,
+      "ppid": 0,
+      "sid": 1,
+      "start_ticks": null,
+      "state": null,
+      "uid": 65534
+     }
+    ],
+    "truncated": false
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "provenance": {
+   "data": {
+    "coverage": {
+     "kernel_threads": 0,
+     "managers": [
+      {
+       "db": "/var/lib/dpkg/status",
+       "files": 0,
+       "manager": "dpkg",
+       "note": "no dpkg status file",
+       "read": false
+      },
+      {
+       "db": "/lib/apk/db/installed",
+       "files": 0,
+       "manager": "apk",
+       "note": "no apk database",
+       "read": false
+      },
+      {
+       "db": "/var/lib/pacman/local",
+       "files": 137,
+       "manager": "pacman",
+       "note": null,
+       "read": true
+      },
+      {
+       "db": "/var/db/pkg",
+       "files": 0,
+       "manager": "gentoo",
+       "note": "no gentoo package database",
+       "read": false
+      },
+      {
+       "db": "/var/lib/rpm/rpmdb.sqlite",
+       "files": 0,
+       "manager": "rpm",
+       "note": "no rpm database",
+       "read": false
+      }
+     ],
+     "owned": 0,
+     "paths": 1,
+     "processes_denied": 0,
+     "processes_scanned": 1,
+     "surface": "proc",
+     "unowned": 1
+    },
+    "history": [],
+    "paths": [
+     {
+      "location": "usr_local",
+      "managed_by_alternatives": false,
+      "owner": null,
+      "path": "/usr/local/bin/perquisition",
+      "state": "ok",
+      "target": "/usr/local/bin/perquisition"
+     }
+    ],
+    "repos": [
+     {
+      "enabled": true,
+      "file": "/etc/pacman.d/mirrorlist",
+      "gpg_check": null,
+      "id": "core",
+      "line": 1,
+      "manager": "pacman",
+      "suite": null,
+      "url": "https://fastly.mirror.pkgbuild.com/$repo/os/$arch"
+     },
+     {
+      "enabled": true,
+      "file": "/etc/pacman.d/mirrorlist",
+      "gpg_check": null,
+      "id": "extra",
+      "line": 1,
+      "manager": "pacman",
+      "suite": null,
+      "url": "https://fastly.mirror.pkgbuild.com/$repo/os/$arch"
+     },
+     {
+      "enabled": true,
+      "file": "/etc/pacman.d/mirrorlist",
+      "gpg_check": null,
+      "id": "core",
+      "line": 2,
+      "manager": "pacman",
+      "suite": null,
+      "url": "https://geo.mirror.pkgbuild.com/$repo/os/$arch"
+     },
+     {
+      "enabled": true,
+      "file": "/etc/pacman.d/mirrorlist",
+      "gpg_check": null,
+      "id": "extra",
+      "line": 2,
+      "manager": "pacman",
+      "suite": null,
+      "url": "https://geo.mirror.pkgbuild.com/$repo/os/$arch"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "selinux": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no SELinux on this host: no selinuxfs, no /etc/selinux/config, no selinux kernel parameter"
+   },
+   "status": "skipped"
+  },
+  "sudo": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no sudoers file found (checked /etc/sudoers, /etc/sudoers.d)"
+   },
+   "status": "skipped"
+  },
+  "supervisors": {
+   "data": {
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/cron.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/crontab",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/dinit.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/s6-overlay/s6-rc.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/service",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisor/conf.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisor/supervisord.conf",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisord.conf",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisord.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/sv",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/spool/cron",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/runit/runsvdir",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/crond.pid",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/dinit",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/runit",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/s6",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/screen",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/service",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/supervisor.sock",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/supervisord.pid",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "tmp",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/screen",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/supervisord.sock",
+      "source": "runtime"
+     }
+    ],
+    "supervisors": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "systemd": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "init system reported as unknown: cannot tell whether systemd is in use"
+   },
+   "status": "skipped"
+  },
+  "vhosts": {
+   "data": {
+    "providers": [],
+    "servers": [
+     {
+      "config_paths": [],
+      "declarations": 0,
+      "engine": "caddy",
+      "id": "caddy:system",
+      "instance": "system",
+      "layout": null,
+      "outcome": "denied"
+     }
+    ],
+    "sources": [
+     {
+      "outcome": "absent",
+      "path": "etc/apache2/apache2.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/caddy/Caddyfile",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/haproxy/conf.d",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/haproxy/haproxy.cfg",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/httpd/conf/httpd.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/nginx/nginx.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.toml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.yaml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.yml",
+      "source": "config"
+     },
+     {
+      "outcome": "denied",
+      "path": "root/.config/caddy/autosave.json",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "var/lib/caddy/.config/caddy/autosave.json",
+      "source": "config"
+     }
+    ],
+    "virtual_hosts": []
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "1 instance refused a configuration path; those declarations are missing (see sources[])"
+   },
+   "status": "partial"
+  },
+  "vpn": {
+   "data": {
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/default/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.d",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.secrets",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn/client.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn/server.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/strongswan.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/strongswan.d",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/sysconfig/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/wireguard",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/tailscale",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/sbin/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/lib/tailscale/tailscaled.state",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc/net/dev",
+      "source": "proc",
+      "value": "10 interfaces"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc/net/xfrm_stat",
+      "source": "proc",
+      "value": "zero"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "sys/module/wireguard",
+      "source": "sysfs",
+      "value": "present"
+     }
+    ],
+    "technologies": [
+     {
+      "configured": false,
+      "implementation": null,
+      "installed": true,
+      "instances": [],
+      "product": "wireguard"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "IPsec SAs require `ip xfrm state` (exec) \u2014 deferred (\u00a712); xfrm counters show activity, not which tunnel"
+    }
+   ],
+   "status": "ok"
+  }
+ },
+ "schema_version": "1.0.0"
+}
