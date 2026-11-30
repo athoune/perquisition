@@ -1,0 +1,1462 @@
+{
+ "audit": {
+  "arch": "<arch>",
+  "boot_id": null,
+  "container": true,
+  "duration_ms": 0,
+  "excluded": [],
+  "finished_at": "2000-01-01T00:00:00Z",
+  "hostname": "container",
+  "id": "00000000-0000-4000-8000-<id>",
+  "implicit": [],
+  "init_system": "sysvinit",
+  "kernel": "golden",
+  "machine_id": null,
+  "mode": "live",
+  "peak_rss_bytes": null,
+  "privileges": {
+   "cap_eff": "0000000000000000",
+   "egid": 65534,
+   "euid": 65534,
+   "gid": 65534,
+   "groups": [
+    65534
+   ],
+   "is_root": false,
+   "uid": 65534
+  },
+  "requested": [
+   "accounts",
+   "ansible",
+   "apparmor",
+   "containers",
+   "cpu",
+   "distribution",
+   "init",
+   "ip",
+   "kernelmodules",
+   "load",
+   "machine",
+   "network",
+   "openrc",
+   "packages",
+   "processes",
+   "provenance",
+   "selinux",
+   "sudo",
+   "supervisors",
+   "systemd",
+   "vhosts",
+   "vpn"
+  ],
+  "root": null,
+  "sample_window_ms": 0,
+  "started_at": "2000-01-01T00:00:00Z"
+ },
+ "probe": {
+  "built_at": null,
+  "commit": "golden",
+  "config_sha256": "<id>",
+  "name": "perquisition",
+  "version": "golden"
+ },
+ "results": {
+  "accounts": {
+   "data": {
+    "groups": [
+     {
+      "gid": 0,
+      "members": [
+       "root"
+      ],
+      "name": "root"
+     },
+     {
+      "gid": 1,
+      "members": [
+       "bin",
+       "daemon",
+       "root"
+      ],
+      "name": "bin"
+     },
+     {
+      "gid": 2,
+      "members": [
+       "bin",
+       "daemon",
+       "root"
+      ],
+      "name": "daemon"
+     },
+     {
+      "gid": 3,
+      "members": [
+       "bin",
+       "root"
+      ],
+      "name": "sys"
+     },
+     {
+      "gid": 4,
+      "members": [
+       "daemon",
+       "root"
+      ],
+      "name": "adm"
+     },
+     {
+      "gid": 5,
+      "members": [],
+      "name": "tty"
+     },
+     {
+      "gid": 6,
+      "members": [
+       "root"
+      ],
+      "name": "disk"
+     },
+     {
+      "gid": 7,
+      "members": [
+       "lp"
+      ],
+      "name": "lp"
+     },
+     {
+      "gid": 9,
+      "members": [],
+      "name": "kmem"
+     },
+     {
+      "gid": 10,
+      "members": [
+       "root"
+      ],
+      "name": "wheel"
+     },
+     {
+      "gid": 11,
+      "members": [
+       "root"
+      ],
+      "name": "floppy"
+     },
+     {
+      "gid": 12,
+      "members": [
+       "mail"
+      ],
+      "name": "mail"
+     },
+     {
+      "gid": 13,
+      "members": [
+       "news"
+      ],
+      "name": "news"
+     },
+     {
+      "gid": 14,
+      "members": [
+       "uucp"
+      ],
+      "name": "uucp"
+     },
+     {
+      "gid": 16,
+      "members": [
+       "cron"
+      ],
+      "name": "cron"
+     },
+     {
+      "gid": 18,
+      "members": [],
+      "name": "audio"
+     },
+     {
+      "gid": 19,
+      "members": [],
+      "name": "cdrom"
+     },
+     {
+      "gid": 20,
+      "members": [
+       "root"
+      ],
+      "name": "dialout"
+     },
+     {
+      "gid": 21,
+      "members": [],
+      "name": "ftp"
+     },
+     {
+      "gid": 22,
+      "members": [],
+      "name": "sshd"
+     },
+     {
+      "gid": 23,
+      "members": [],
+      "name": "input"
+     },
+     {
+      "gid": 26,
+      "members": [
+       "root"
+      ],
+      "name": "tape"
+     },
+     {
+      "gid": 27,
+      "members": [
+       "root"
+      ],
+      "name": "video"
+     },
+     {
+      "gid": 28,
+      "members": [],
+      "name": "netdev"
+     },
+     {
+      "gid": 34,
+      "members": [
+       "kvm"
+      ],
+      "name": "kvm"
+     },
+     {
+      "gid": 35,
+      "members": [],
+      "name": "games"
+     },
+     {
+      "gid": 42,
+      "members": [],
+      "name": "shadow"
+     },
+     {
+      "gid": 82,
+      "members": [],
+      "name": "www-data"
+     },
+     {
+      "gid": 100,
+      "members": [
+       "games"
+      ],
+      "name": "users"
+     },
+     {
+      "gid": 123,
+      "members": [],
+      "name": "ntp"
+     },
+     {
+      "gid": 300,
+      "members": [],
+      "name": "abuild"
+     },
+     {
+      "gid": 406,
+      "members": [],
+      "name": "utmp"
+     },
+     {
+      "gid": 999,
+      "members": [],
+      "name": "ping"
+     },
+     {
+      "gid": 65533,
+      "members": [],
+      "name": "nogroup"
+     },
+     {
+      "gid": 65534,
+      "members": [],
+      "name": "nobody"
+     }
+    ],
+    "sources": [
+     {
+      "outcome": "read",
+      "path": "etc/group",
+      "source": "file"
+     },
+     {
+      "outcome": "read",
+      "path": "etc/passwd",
+      "source": "file"
+     },
+     {
+      "outcome": "denied",
+      "path": "etc/shadow",
+      "source": "file"
+     }
+    ],
+    "users": [
+     {
+      "gid": 0,
+      "home": "/root",
+      "locked": null,
+      "name": "root",
+      "shell": "/bin/sh",
+      "uid": 0
+     },
+     {
+      "gid": 1,
+      "home": "/bin",
+      "locked": null,
+      "name": "bin",
+      "shell": "/sbin/nologin",
+      "uid": 1
+     },
+     {
+      "gid": 2,
+      "home": "/sbin",
+      "locked": null,
+      "name": "daemon",
+      "shell": "/sbin/nologin",
+      "uid": 2
+     },
+     {
+      "gid": 7,
+      "home": "/var/spool/lpd",
+      "locked": null,
+      "name": "lp",
+      "shell": "/sbin/nologin",
+      "uid": 4
+     },
+     {
+      "gid": 0,
+      "home": "/sbin",
+      "locked": null,
+      "name": "sync",
+      "shell": "/bin/sync",
+      "uid": 5
+     },
+     {
+      "gid": 0,
+      "home": "/sbin",
+      "locked": null,
+      "name": "shutdown",
+      "shell": "/sbin/shutdown",
+      "uid": 6
+     },
+     {
+      "gid": 0,
+      "home": "/sbin",
+      "locked": null,
+      "name": "halt",
+      "shell": "/sbin/halt",
+      "uid": 7
+     },
+     {
+      "gid": 12,
+      "home": "/var/mail",
+      "locked": null,
+      "name": "mail",
+      "shell": "/sbin/nologin",
+      "uid": 8
+     },
+     {
+      "gid": 13,
+      "home": "/usr/lib/news",
+      "locked": null,
+      "name": "news",
+      "shell": "/sbin/nologin",
+      "uid": 9
+     },
+     {
+      "gid": 14,
+      "home": "/var/spool/uucppublic",
+      "locked": null,
+      "name": "uucp",
+      "shell": "/sbin/nologin",
+      "uid": 10
+     },
+     {
+      "gid": 16,
+      "home": "/var/spool/cron",
+      "locked": null,
+      "name": "cron",
+      "shell": "/sbin/nologin",
+      "uid": 16
+     },
+     {
+      "gid": 21,
+      "home": "/var/lib/ftp",
+      "locked": null,
+      "name": "ftp",
+      "shell": "/sbin/nologin",
+      "uid": 21
+     },
+     {
+      "gid": 22,
+      "home": "/dev/null",
+      "locked": null,
+      "name": "sshd",
+      "shell": "/sbin/nologin",
+      "uid": 22
+     },
+     {
+      "gid": 35,
+      "home": "/usr/games",
+      "locked": null,
+      "name": "games",
+      "shell": "/sbin/nologin",
+      "uid": 35
+     },
+     {
+      "gid": 123,
+      "home": "/var/empty",
+      "locked": null,
+      "name": "ntp",
+      "shell": "/sbin/nologin",
+      "uid": 123
+     },
+     {
+      "gid": 100,
+      "home": "/dev/null",
+      "locked": null,
+      "name": "guest",
+      "shell": "/sbin/nologin",
+      "uid": 405
+     },
+     {
+      "gid": 65534,
+      "home": "/",
+      "locked": null,
+      "name": "nobody",
+      "shell": "/sbin/nologin",
+      "uid": 65534
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "etc/shadow could not be read (permission denied): locked is null on every row"
+   },
+   "status": "partial"
+  },
+  "ansible": {
+   "data": {
+    "confidence": "low",
+    "scan_budget": {
+     "dirs_unreadable": 0,
+     "entries_pruned": 2,
+     "files_scanned": 40,
+     "files_skipped": 2,
+     "matches": 0,
+     "truncated": false
+    },
+    "signals": []
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "some paths are unreadable without root; root-owned Ansible evidence may be invisible to this scan"
+   },
+   "notes": [
+    {
+     "message": "unreadable without root: /etc/crontabs/root, /etc/shadow, /root/.ansible"
+    }
+   ],
+   "status": "partial"
+  },
+  "apparmor": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "apparmor is not part of this golden: the host's LSM (/sys/module/apparmor, /sys/kernel/security, /proc/self/attr), not the image's confinement. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "containers": {
+   "data": {
+    "containers": [],
+    "runtimes": [],
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "snap/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/containerd",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/podman",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/containerd",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/podman",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc",
+      "source": "cgroup"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/containerd/containerd.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/crio/crio.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/docker.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/podman/podman.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/user",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/docker.sock",
+      "source": "socket"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "cpu": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "cpu is not part of this golden: the host's CPU model, topology and features. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "distribution": {
+   "data": {
+    "corroboration": {
+     "/etc/alpine-release": "3.22.8"
+    },
+    "files": [
+     "/etc/os-release",
+     "/etc/alpine-release"
+    ],
+    "id": "alpine",
+    "id_like": [],
+    "name": "Alpine Linux",
+    "pretty_name": "Alpine Linux v3.22",
+    "source": "/etc/os-release",
+    "variant_id": null,
+    "version": null,
+    "version_codename": null,
+    "version_id": "3.22.8"
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "init": {
+   "data": {
+    "init_system": "sysvinit",
+    "is_container": true,
+    "pid1": "perquisition",
+    "pid1_exe": "/usr/local/bin/perquisition",
+    "signals": [
+     "docker:/.dockerenv",
+     "mount:overlay",
+     "/etc/inittab"
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "ip": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "ip is not part of this golden: the host's /sys/class/net. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "kernelmodules": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "kernelmodules is not part of this golden: the host's /proc/modules and /sys/module. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "load": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "load is not part of this golden: the host's uptime, load average and PSI. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "machine": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "machine is not part of this golden: the host's DMI and /sys entries. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "network": {
+   "data": {
+    "sockets": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "openrc": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "openrc is not the init system on this host (init_system=sysvinit)"
+   },
+   "status": "skipped"
+  },
+  "packages": {
+   "data": {
+    "packages": [
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "alpine-baselayout",
+      "release": null,
+      "source": "alpine-baselayout",
+      "source_version": "3.7.0-r0",
+      "status": "present",
+      "version": "3.7.0-r0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "alpine-baselayout-data",
+      "release": null,
+      "source": "alpine-baselayout",
+      "source_version": "3.7.0-r0",
+      "status": "present",
+      "version": "3.7.0-r0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "alpine-keys",
+      "release": null,
+      "source": "alpine-keys",
+      "source_version": "2.5-r0",
+      "status": "present",
+      "version": "2.5-r0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "alpine-release",
+      "release": null,
+      "source": "alpine-base",
+      "source_version": "3.22.8-r0",
+      "status": "present",
+      "version": "3.22.8-r0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "apk-tools",
+      "release": null,
+      "source": "apk-tools",
+      "source_version": "2.14.13-r0",
+      "status": "present",
+      "version": "2.14.13-r0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "busybox",
+      "release": null,
+      "source": "busybox",
+      "source_version": "1.37.0-r20",
+      "status": "present",
+      "version": "1.37.0-r20"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "busybox-binsh",
+      "release": null,
+      "source": "busybox",
+      "source_version": "1.37.0-r20",
+      "status": "present",
+      "version": "1.37.0-r20"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "ca-certificates-bundle",
+      "release": null,
+      "source": "ca-certificates",
+      "source_version": "20261020-r0",
+      "status": "present",
+      "version": "20261020-r0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "libapk2",
+      "release": null,
+      "source": "apk-tools",
+      "source_version": "2.14.13-r0",
+      "status": "present",
+      "version": "2.14.13-r0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "libcrypto3",
+      "release": null,
+      "source": "openssl",
+      "source_version": "3.5.9-r0",
+      "status": "present",
+      "version": "3.5.9-r0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "libssl3",
+      "release": null,
+      "source": "openssl",
+      "source_version": "3.5.9-r0",
+      "status": "present",
+      "version": "3.5.9-r0"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "musl",
+      "release": null,
+      "source": "musl",
+      "source_version": "1.2.5-r13",
+      "status": "present",
+      "version": "1.2.5-r13"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "musl-utils",
+      "release": null,
+      "source": "musl",
+      "source_version": "1.2.5-r13",
+      "status": "present",
+      "version": "1.2.5-r13"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "scanelf",
+      "release": null,
+      "source": "pax-utils",
+      "source_version": "1.3.8-r1",
+      "status": "present",
+      "version": "1.3.8-r1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "ssl_client",
+      "release": null,
+      "source": "busybox",
+      "source_version": "1.37.0-r20",
+      "status": "present",
+      "version": "1.37.0-r20"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/lib/apk/db/installed",
+      "epoch": null,
+      "manager": "apk",
+      "name": "zlib",
+      "release": null,
+      "source": "zlib",
+      "source_version": "1.3.2-r1",
+      "status": "present",
+      "version": "1.3.2-r1"
+     }
+    ],
+    "sources": [
+     {
+      "count": 0,
+      "db": "/var/lib/dpkg/status",
+      "found": false,
+      "manager": "dpkg",
+      "tally": null
+     },
+     {
+      "count": 16,
+      "db": "/lib/apk/db/installed",
+      "found": true,
+      "manager": "apk",
+      "tally": 16
+     },
+     {
+      "count": 0,
+      "db": "/var/lib/pacman/local",
+      "found": false,
+      "manager": "pacman",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "found": false,
+      "manager": "rpm",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/var/db/pkg",
+      "found": false,
+      "manager": "gentoo",
+      "tally": null
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "processes": {
+   "data": {
+    "boot_time_unix": 0,
+    "cgroup_version": 2,
+    "clock_ticks": 100,
+    "kernel_threads": 0,
+    "processes": [
+     {
+      "cgroup": "/",
+      "cgroup_v1": null,
+      "cmdline": [
+       "/usr/local/bin/perquisition"
+      ],
+      "comm": "perquisition",
+      "euid": 65534,
+      "exe": "/usr/local/bin/perquisition",
+      "ns_pids": [
+       1
+      ],
+      "pgid": 1,
+      "pid": 1,
+      "ppid": 0,
+      "sid": 1,
+      "start_ticks": null,
+      "state": null,
+      "uid": 65534
+     }
+    ],
+    "truncated": false
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "provenance": {
+   "data": {
+    "coverage": {
+     "kernel_threads": 0,
+     "managers": [
+      {
+       "db": "/var/lib/dpkg/status",
+       "files": 0,
+       "manager": "dpkg",
+       "note": "no dpkg status file",
+       "read": false
+      },
+      {
+       "db": "/lib/apk/db/installed",
+       "files": 1,
+       "manager": "apk",
+       "note": null,
+       "read": true
+      },
+      {
+       "db": "/var/lib/pacman/local",
+       "files": 0,
+       "manager": "pacman",
+       "note": "no pacman database",
+       "read": false
+      },
+      {
+       "db": "/var/db/pkg",
+       "files": 0,
+       "manager": "gentoo",
+       "note": "no gentoo package database",
+       "read": false
+      },
+      {
+       "db": "/var/lib/rpm/rpmdb.sqlite",
+       "files": 0,
+       "manager": "rpm",
+       "note": "no rpm database",
+       "read": false
+      }
+     ],
+     "owned": 0,
+     "paths": 1,
+     "processes_denied": 0,
+     "processes_scanned": 1,
+     "surface": "proc",
+     "unowned": 1
+    },
+    "history": [],
+    "paths": [
+     {
+      "location": "usr_local",
+      "managed_by_alternatives": false,
+      "owner": null,
+      "path": "/usr/local/bin/perquisition",
+      "state": "ok",
+      "target": "/usr/local/bin/perquisition"
+     }
+    ],
+    "repos": [
+     {
+      "enabled": true,
+      "file": "/etc/apk/repositories",
+      "gpg_check": null,
+      "id": null,
+      "line": 1,
+      "manager": "apk",
+      "suite": null,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main"
+     },
+     {
+      "enabled": true,
+      "file": "/etc/apk/repositories",
+      "gpg_check": null,
+      "id": null,
+      "line": 2,
+      "manager": "apk",
+      "suite": null,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/community"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "selinux": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no SELinux on this host: no selinuxfs, no /etc/selinux/config, no selinux kernel parameter"
+   },
+   "status": "skipped"
+  },
+  "sudo": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no sudoers file found (checked /etc/sudoers, /etc/sudoers.d)"
+   },
+   "status": "skipped"
+  },
+  "supervisors": {
+   "data": {
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/cron.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/crontab",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/dinit.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/s6-overlay/s6-rc.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/service",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisor/conf.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisor/supervisord.conf",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisord.conf",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisord.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/sv",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "var/spool/cron",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "failed",
+      "path": "var/spool/cron/crontabs",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/runit/runsvdir",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/crond.pid",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/dinit",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/runit",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/s6",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/screen",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/service",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/supervisor.sock",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/supervisord.pid",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "tmp",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/screen",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/supervisord.sock",
+      "source": "runtime"
+     }
+    ],
+    "supervisors": [
+     {
+      "config_paths": [
+       "var/spool/cron",
+       "var/spool/cron/crontabs"
+      ],
+      "declared": [],
+      "instance": "default",
+      "kind": "cron",
+      "markers": [],
+      "observed": "down",
+      "outcome": "failed",
+      "sessions": null
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "incomplete_data",
+    "message": "1 supervisor declaration(s) are incomplete: cron/default (failed) \u2014 the notes name the reason"
+   },
+   "status": "partial"
+  },
+  "systemd": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "systemd is not the init system on this host (init_system=sysvinit)"
+   },
+   "status": "skipped"
+  },
+  "vhosts": {
+   "data": {
+    "providers": [],
+    "servers": [
+     {
+      "config_paths": [],
+      "declarations": 0,
+      "engine": "caddy",
+      "id": "caddy:system",
+      "instance": "system",
+      "layout": null,
+      "outcome": "denied"
+     }
+    ],
+    "sources": [
+     {
+      "outcome": "absent",
+      "path": "etc/apache2/apache2.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/caddy/Caddyfile",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/haproxy/conf.d",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/haproxy/haproxy.cfg",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/httpd/conf/httpd.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/nginx/nginx.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.toml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.yaml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.yml",
+      "source": "config"
+     },
+     {
+      "outcome": "denied",
+      "path": "root/.config/caddy/autosave.json",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "var/lib/caddy/.config/caddy/autosave.json",
+      "source": "config"
+     }
+    ],
+    "virtual_hosts": []
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "1 instance refused a configuration path; those declarations are missing (see sources[])"
+   },
+   "status": "partial"
+  },
+  "vpn": {
+   "data": {
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/default/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.d",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.secrets",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn/client.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn/server.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/strongswan.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/strongswan.d",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/sysconfig/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/wireguard",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/tailscale",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/sbin/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/lib/tailscale/tailscaled.state",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc/net/dev",
+      "source": "proc",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc/net/xfrm_stat",
+      "source": "proc",
+      "value": "zero"
+     }
+    ],
+    "technologies": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "IPsec SAs require `ip xfrm state` (exec) \u2014 deferred (\u00a712); xfrm counters show activity, not which tunnel"
+    }
+   ],
+   "status": "ok"
+  }
+ },
+ "schema_version": "1.0.0"
+}

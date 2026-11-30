@@ -149,6 +149,18 @@ fixture: build
 	mv schema/fixtures/audit-offline.json.tmp schema/fixtures/audit-offline.json
 	@python3 -c "import json; p = json.load(open('schema/fixtures/audit-offline.json'))['probe']; print('fixture: probe %s (%s)' % (p['version'], p['commit']))"
 
+# Golden integration runs (SPECS.md §11): one audit per image, as root and as an
+# unprivileged user, compared to a baseline under testdata/golden/<arch>/.
+# Docker is required, and the harness builds its own linux/<arch> binary.
+# `golden-update` rewrites the baselines — review the diff, it is the gate's
+# evidence. A machine with no baseline for its architecture prints `skipped`;
+# CI should pass STRICT=1 so a missing baseline fails instead.
+golden:
+	@python3 scripts/golden.py $(if $(STRICT),--strict,)
+
+golden-update:
+	@python3 scripts/golden.py --update
+
 # The write and socket contract of SPECS.md §1.2/§11 runs inside a pinned
 # container: strace needs SYS_PTRACE, and the audit must not inherit the CI
 # runner's toolset. The repository is mounted read-only there, so a write that

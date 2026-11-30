@@ -1,0 +1,2453 @@
+{
+ "audit": {
+  "arch": "<arch>",
+  "boot_id": null,
+  "container": true,
+  "duration_ms": 0,
+  "excluded": [],
+  "finished_at": "2000-01-01T00:00:00Z",
+  "hostname": "container",
+  "id": "00000000-0000-4000-8000-<id>",
+  "implicit": [],
+  "init_system": "unknown",
+  "kernel": "golden",
+  "machine_id": null,
+  "mode": "live",
+  "peak_rss_bytes": null,
+  "privileges": {
+   "cap_eff": "00000000a80425fb",
+   "cap_eff_names": [
+    "CAP_AUDIT_WRITE",
+    "CAP_CHOWN",
+    "CAP_DAC_OVERRIDE",
+    "CAP_FOWNER",
+    "CAP_FSETID",
+    "CAP_KILL",
+    "CAP_MKNOD",
+    "CAP_NET_BIND_SERVICE",
+    "CAP_NET_RAW",
+    "CAP_SETFCAP",
+    "CAP_SETGID",
+    "CAP_SETPCAP",
+    "CAP_SETUID",
+    "CAP_SYS_CHROOT"
+   ],
+   "egid": 0,
+   "euid": 0,
+   "gid": 0,
+   "groups": [
+    0
+   ],
+   "is_root": true,
+   "uid": 0
+  },
+  "requested": [
+   "accounts",
+   "ansible",
+   "apparmor",
+   "containers",
+   "cpu",
+   "distribution",
+   "init",
+   "ip",
+   "kernelmodules",
+   "load",
+   "machine",
+   "network",
+   "openrc",
+   "packages",
+   "processes",
+   "provenance",
+   "selinux",
+   "sudo",
+   "supervisors",
+   "systemd",
+   "vhosts",
+   "vpn"
+  ],
+  "root": null,
+  "sample_window_ms": 0,
+  "started_at": "2000-01-01T00:00:00Z"
+ },
+ "probe": {
+  "built_at": null,
+  "commit": "golden",
+  "config_sha256": "<id>",
+  "name": "perquisition",
+  "version": "golden"
+ },
+ "results": {
+  "accounts": {
+   "data": {
+    "groups": [
+     {
+      "gid": 0,
+      "members": [],
+      "name": "root"
+     },
+     {
+      "gid": 1,
+      "members": [],
+      "name": "daemon"
+     },
+     {
+      "gid": 2,
+      "members": [],
+      "name": "bin"
+     },
+     {
+      "gid": 3,
+      "members": [],
+      "name": "sys"
+     },
+     {
+      "gid": 4,
+      "members": [
+       "ubuntu"
+      ],
+      "name": "adm"
+     },
+     {
+      "gid": 5,
+      "members": [],
+      "name": "tty"
+     },
+     {
+      "gid": 6,
+      "members": [],
+      "name": "disk"
+     },
+     {
+      "gid": 7,
+      "members": [],
+      "name": "lp"
+     },
+     {
+      "gid": 8,
+      "members": [],
+      "name": "mail"
+     },
+     {
+      "gid": 9,
+      "members": [],
+      "name": "news"
+     },
+     {
+      "gid": 10,
+      "members": [],
+      "name": "uucp"
+     },
+     {
+      "gid": 12,
+      "members": [],
+      "name": "man"
+     },
+     {
+      "gid": 13,
+      "members": [],
+      "name": "proxy"
+     },
+     {
+      "gid": 15,
+      "members": [],
+      "name": "kmem"
+     },
+     {
+      "gid": 20,
+      "members": [
+       "ubuntu"
+      ],
+      "name": "dialout"
+     },
+     {
+      "gid": 21,
+      "members": [],
+      "name": "fax"
+     },
+     {
+      "gid": 22,
+      "members": [],
+      "name": "voice"
+     },
+     {
+      "gid": 24,
+      "members": [
+       "ubuntu"
+      ],
+      "name": "cdrom"
+     },
+     {
+      "gid": 25,
+      "members": [
+       "ubuntu"
+      ],
+      "name": "floppy"
+     },
+     {
+      "gid": 26,
+      "members": [],
+      "name": "tape"
+     },
+     {
+      "gid": 27,
+      "members": [
+       "ubuntu"
+      ],
+      "name": "sudo"
+     },
+     {
+      "gid": 29,
+      "members": [
+       "ubuntu"
+      ],
+      "name": "audio"
+     },
+     {
+      "gid": 30,
+      "members": [
+       "ubuntu"
+      ],
+      "name": "dip"
+     },
+     {
+      "gid": 33,
+      "members": [],
+      "name": "www-data"
+     },
+     {
+      "gid": 34,
+      "members": [],
+      "name": "backup"
+     },
+     {
+      "gid": 37,
+      "members": [],
+      "name": "operator"
+     },
+     {
+      "gid": 38,
+      "members": [],
+      "name": "list"
+     },
+     {
+      "gid": 39,
+      "members": [],
+      "name": "irc"
+     },
+     {
+      "gid": 40,
+      "members": [],
+      "name": "src"
+     },
+     {
+      "gid": 42,
+      "members": [],
+      "name": "shadow"
+     },
+     {
+      "gid": 43,
+      "members": [],
+      "name": "utmp"
+     },
+     {
+      "gid": 44,
+      "members": [
+       "ubuntu"
+      ],
+      "name": "video"
+     },
+     {
+      "gid": 45,
+      "members": [],
+      "name": "sasl"
+     },
+     {
+      "gid": 46,
+      "members": [
+       "ubuntu"
+      ],
+      "name": "plugdev"
+     },
+     {
+      "gid": 50,
+      "members": [],
+      "name": "staff"
+     },
+     {
+      "gid": 60,
+      "members": [],
+      "name": "games"
+     },
+     {
+      "gid": 100,
+      "members": [],
+      "name": "users"
+     },
+     {
+      "gid": 1000,
+      "members": [],
+      "name": "ubuntu"
+     },
+     {
+      "gid": 65534,
+      "members": [],
+      "name": "nogroup"
+     }
+    ],
+    "sources": [
+     {
+      "outcome": "read",
+      "path": "etc/group",
+      "source": "file"
+     },
+     {
+      "outcome": "read",
+      "path": "etc/passwd",
+      "source": "file"
+     },
+     {
+      "outcome": "read",
+      "path": "etc/shadow",
+      "source": "file"
+     }
+    ],
+    "users": [
+     {
+      "gid": 0,
+      "home": "/root",
+      "locked": true,
+      "name": "root",
+      "shell": "/bin/bash",
+      "uid": 0
+     },
+     {
+      "gid": 1,
+      "home": "/usr/sbin",
+      "locked": true,
+      "name": "daemon",
+      "shell": "/usr/sbin/nologin",
+      "uid": 1
+     },
+     {
+      "gid": 2,
+      "home": "/bin",
+      "locked": true,
+      "name": "bin",
+      "shell": "/usr/sbin/nologin",
+      "uid": 2
+     },
+     {
+      "gid": 3,
+      "home": "/dev",
+      "locked": true,
+      "name": "sys",
+      "shell": "/usr/sbin/nologin",
+      "uid": 3
+     },
+     {
+      "gid": 65534,
+      "home": "/bin",
+      "locked": true,
+      "name": "sync",
+      "shell": "/bin/sync",
+      "uid": 4
+     },
+     {
+      "gid": 60,
+      "home": "/usr/games",
+      "locked": true,
+      "name": "games",
+      "shell": "/usr/sbin/nologin",
+      "uid": 5
+     },
+     {
+      "gid": 12,
+      "home": "/var/cache/man",
+      "locked": true,
+      "name": "man",
+      "shell": "/usr/sbin/nologin",
+      "uid": 6
+     },
+     {
+      "gid": 7,
+      "home": "/var/spool/lpd",
+      "locked": true,
+      "name": "lp",
+      "shell": "/usr/sbin/nologin",
+      "uid": 7
+     },
+     {
+      "gid": 8,
+      "home": "/var/mail",
+      "locked": true,
+      "name": "mail",
+      "shell": "/usr/sbin/nologin",
+      "uid": 8
+     },
+     {
+      "gid": 9,
+      "home": "/var/spool/news",
+      "locked": true,
+      "name": "news",
+      "shell": "/usr/sbin/nologin",
+      "uid": 9
+     },
+     {
+      "gid": 10,
+      "home": "/var/spool/uucp",
+      "locked": true,
+      "name": "uucp",
+      "shell": "/usr/sbin/nologin",
+      "uid": 10
+     },
+     {
+      "gid": 13,
+      "home": "/bin",
+      "locked": true,
+      "name": "proxy",
+      "shell": "/usr/sbin/nologin",
+      "uid": 13
+     },
+     {
+      "gid": 33,
+      "home": "/var/www",
+      "locked": true,
+      "name": "www-data",
+      "shell": "/usr/sbin/nologin",
+      "uid": 33
+     },
+     {
+      "gid": 34,
+      "home": "/var/backups",
+      "locked": true,
+      "name": "backup",
+      "shell": "/usr/sbin/nologin",
+      "uid": 34
+     },
+     {
+      "gid": 38,
+      "home": "/var/list",
+      "locked": true,
+      "name": "list",
+      "shell": "/usr/sbin/nologin",
+      "uid": 38
+     },
+     {
+      "gid": 39,
+      "home": "/run/ircd",
+      "locked": true,
+      "name": "irc",
+      "shell": "/usr/sbin/nologin",
+      "uid": 39
+     },
+     {
+      "gid": 65534,
+      "home": "/nonexistent",
+      "locked": true,
+      "name": "_apt",
+      "shell": "/usr/sbin/nologin",
+      "uid": 42
+     },
+     {
+      "gid": 1000,
+      "home": "/home/ubuntu",
+      "locked": true,
+      "name": "ubuntu",
+      "shell": "/bin/bash",
+      "uid": 1000
+     },
+     {
+      "gid": 65534,
+      "home": "/nonexistent",
+      "locked": true,
+      "name": "nobody",
+      "shell": "/usr/sbin/nologin",
+      "uid": 65534
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "ansible": {
+   "data": {
+    "confidence": "none",
+    "scan_budget": {
+     "dirs_unreadable": 0,
+     "entries_pruned": 2,
+     "files_scanned": 126,
+     "files_skipped": 4,
+     "matches": 0,
+     "truncated": false
+    },
+    "signals": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "apparmor": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "apparmor is not part of this golden: the host's LSM (/sys/module/apparmor, /sys/kernel/security, /proc/self/attr), not the image's confinement. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "containers": {
+   "data": {
+    "containers": [],
+    "runtimes": [],
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "snap/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/containerd",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/podman",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/containerd",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/docker",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/podman",
+      "source": "binary"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc",
+      "source": "cgroup"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/containerd/containerd.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/crio/crio.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/docker.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/podman/podman.sock",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/user",
+      "source": "socket"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/docker.sock",
+      "source": "socket"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "cpu": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "cpu is not part of this golden: the host's CPU model, topology and features. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "distribution": {
+   "data": {
+    "corroboration": {
+     "/etc/debian_version": "trixie/sid"
+    },
+    "files": [
+     "/etc/os-release",
+     "/etc/debian_version"
+    ],
+    "id": "ubuntu",
+    "id_like": [
+     "debian"
+    ],
+    "name": "Ubuntu",
+    "pretty_name": "Ubuntu 24.04.5 LTS",
+    "source": "/etc/os-release",
+    "variant_id": null,
+    "version": "24.04.5 LTS (Noble Numbat)",
+    "version_codename": "noble",
+    "version_id": "24.04"
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "init": {
+   "data": {
+    "init_system": "unknown",
+    "is_container": true,
+    "pid1": "perquisition",
+    "pid1_exe": "/usr/local/bin/perquisition",
+    "signals": [
+     "container:/run/systemd/container",
+     "docker:/.dockerenv",
+     "mount:overlay",
+     "no init artifact"
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "ip": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "ip is not part of this golden: the host's /sys/class/net. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "kernelmodules": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "kernelmodules is not part of this golden: the host's /proc/modules and /sys/module. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "load": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "load is not part of this golden: the host's uptime, load average and PSI. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "machine": {
+   "data": null,
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "machine is not part of this golden: the host's DMI and /sys entries. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
+  },
+  "network": {
+   "data": {
+    "sockets": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "openrc": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "init system reported as unknown: cannot tell whether OpenRC is in use"
+   },
+   "status": "skipped"
+  },
+  "packages": {
+   "data": {
+    "packages": [
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "apt",
+      "release": null,
+      "source": "apt",
+      "source_version": "2.8.4ubuntu0.1",
+      "status": "install ok installed",
+      "version": "2.8.4ubuntu0.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "base-files",
+      "release": null,
+      "source": "base-files",
+      "source_version": "13ubuntu10.5",
+      "status": "install ok installed",
+      "version": "13ubuntu10.5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "base-passwd",
+      "release": null,
+      "source": "base-passwd",
+      "source_version": "3.6.3build1",
+      "status": "install ok installed",
+      "version": "3.6.3build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "bash",
+      "release": null,
+      "source": "bash",
+      "source_version": "5.2.21-2ubuntu4",
+      "status": "install ok installed",
+      "version": "5.2.21-2ubuntu4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "bsdutils",
+      "release": null,
+      "source": "util-linux",
+      "source_version": "2.39.3-9ubuntu6.6",
+      "status": "install ok installed",
+      "version": "1:2.39.3-9ubuntu6.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "coreutils",
+      "release": null,
+      "source": "coreutils",
+      "source_version": "9.4-3ubuntu6.3",
+      "status": "install ok installed",
+      "version": "9.4-3ubuntu6.3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "dash",
+      "release": null,
+      "source": "dash",
+      "source_version": "0.5.12-6ubuntu5",
+      "status": "install ok installed",
+      "version": "0.5.12-6ubuntu5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "debconf",
+      "release": null,
+      "source": "debconf",
+      "source_version": "1.5.86ubuntu1",
+      "status": "install ok installed",
+      "version": "1.5.86ubuntu1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "debianutils",
+      "release": null,
+      "source": "debianutils",
+      "source_version": "5.17build1",
+      "status": "install ok installed",
+      "version": "5.17build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "diffutils",
+      "release": null,
+      "source": "diffutils",
+      "source_version": "1:3.10-1ubuntu0.1",
+      "status": "install ok installed",
+      "version": "1:3.10-1ubuntu0.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "dpkg",
+      "release": null,
+      "source": "dpkg",
+      "source_version": "1.22.6ubuntu6.6",
+      "status": "install ok installed",
+      "version": "1.22.6ubuntu6.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "e2fsprogs",
+      "release": null,
+      "source": "e2fsprogs",
+      "source_version": "1.47.0-2.4~exp1ubuntu4.1",
+      "status": "install ok installed",
+      "version": "1.47.0-2.4~exp1ubuntu4.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "findutils",
+      "release": null,
+      "source": "findutils",
+      "source_version": "4.9.0-5build1",
+      "status": "install ok installed",
+      "version": "4.9.0-5build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "gcc-14-base",
+      "release": null,
+      "source": "gcc-14",
+      "source_version": "14.2.0-4ubuntu2~24.04.1",
+      "status": "install ok installed",
+      "version": "14.2.0-4ubuntu2~24.04.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "gpgv",
+      "release": null,
+      "source": "gnupg2",
+      "source_version": "2.4.4-2ubuntu17.6",
+      "status": "install ok installed",
+      "version": "2.4.4-2ubuntu17.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "grep",
+      "release": null,
+      "source": "grep",
+      "source_version": "3.11-4build1",
+      "status": "install ok installed",
+      "version": "3.11-4build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "gzip",
+      "release": null,
+      "source": "gzip",
+      "source_version": "1.12-1ubuntu3.2",
+      "status": "install ok installed",
+      "version": "1.12-1ubuntu3.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "hostname",
+      "release": null,
+      "source": "hostname",
+      "source_version": "3.23+nmu2ubuntu2",
+      "status": "install ok installed",
+      "version": "3.23+nmu2ubuntu2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "init-system-helpers",
+      "release": null,
+      "source": "init-system-helpers",
+      "source_version": "1.66ubuntu1",
+      "status": "install ok installed",
+      "version": "1.66ubuntu1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libacl1",
+      "release": null,
+      "source": "acl",
+      "source_version": "2.3.2-1build1.1",
+      "status": "install ok installed",
+      "version": "2.3.2-1build1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libapt-pkg6.0t64",
+      "release": null,
+      "source": "apt",
+      "source_version": "2.8.4ubuntu0.1",
+      "status": "install ok installed",
+      "version": "2.8.4ubuntu0.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libassuan0",
+      "release": null,
+      "source": "libassuan",
+      "source_version": "2.5.6-1build1",
+      "status": "install ok installed",
+      "version": "2.5.6-1build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libattr1",
+      "release": null,
+      "source": "attr",
+      "source_version": "1:2.5.2-1ubuntu0.1",
+      "status": "install ok installed",
+      "version": "1:2.5.2-1ubuntu0.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libaudit-common",
+      "release": null,
+      "source": "audit",
+      "source_version": "1:3.1.2-2.1ubuntu0.1",
+      "status": "install ok installed",
+      "version": "1:3.1.2-2.1ubuntu0.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libaudit1",
+      "release": null,
+      "source": "audit",
+      "source_version": "1:3.1.2-2.1ubuntu0.1",
+      "status": "install ok installed",
+      "version": "1:3.1.2-2.1ubuntu0.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libblkid1",
+      "release": null,
+      "source": "util-linux",
+      "source_version": "2.39.3-9ubuntu6.6",
+      "status": "install ok installed",
+      "version": "2.39.3-9ubuntu6.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libbz2-1.0",
+      "release": null,
+      "source": "bzip2",
+      "source_version": "1.0.8-5.1ubuntu0.1",
+      "status": "install ok installed",
+      "version": "1.0.8-5.1ubuntu0.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libc-bin",
+      "release": null,
+      "source": "glibc",
+      "source_version": "2.39-0ubuntu8.9",
+      "status": "install ok installed",
+      "version": "2.39-0ubuntu8.9"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libc6",
+      "release": null,
+      "source": "glibc",
+      "source_version": "2.39-0ubuntu8.9",
+      "status": "install ok installed",
+      "version": "2.39-0ubuntu8.9"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libcap-ng0",
+      "release": null,
+      "source": "libcap-ng",
+      "source_version": "0.8.4-2build2",
+      "status": "install ok installed",
+      "version": "0.8.4-2build2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libcap2",
+      "release": null,
+      "source": "libcap2",
+      "source_version": "1:2.66-5ubuntu2.4",
+      "status": "install ok installed",
+      "version": "1:2.66-5ubuntu2.4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libcom-err2",
+      "release": null,
+      "source": "e2fsprogs",
+      "source_version": "1.47.0-2.4~exp1ubuntu4.1",
+      "status": "install ok installed",
+      "version": "1.47.0-2.4~exp1ubuntu4.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libcrypt1",
+      "release": null,
+      "source": "libxcrypt",
+      "source_version": "1:4.4.36-4build1",
+      "status": "install ok installed",
+      "version": "1:4.4.36-4build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libdb5.3t64",
+      "release": null,
+      "source": "db5.3",
+      "source_version": "5.3.28+dfsg2-7",
+      "status": "install ok installed",
+      "version": "5.3.28+dfsg2-7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libdebconfclient0",
+      "release": null,
+      "source": "cdebconf",
+      "source_version": "0.271ubuntu3",
+      "status": "install ok installed",
+      "version": "0.271ubuntu3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libext2fs2t64",
+      "release": null,
+      "source": "e2fsprogs",
+      "source_version": "1.47.0-2.4~exp1ubuntu4.1",
+      "status": "install ok installed",
+      "version": "1.47.0-2.4~exp1ubuntu4.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libffi8",
+      "release": null,
+      "source": "libffi",
+      "source_version": "3.4.6-1build1",
+      "status": "install ok installed",
+      "version": "3.4.6-1build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libgcc-s1",
+      "release": null,
+      "source": "gcc-14",
+      "source_version": "14.2.0-4ubuntu2~24.04.1",
+      "status": "install ok installed",
+      "version": "14.2.0-4ubuntu2~24.04.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libgcrypt20",
+      "release": null,
+      "source": "libgcrypt20",
+      "source_version": "1.10.3-2ubuntu0.2",
+      "status": "install ok installed",
+      "version": "1.10.3-2ubuntu0.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libgmp10",
+      "release": null,
+      "source": "gmp",
+      "source_version": "2:6.3.0+dfsg-2ubuntu6.1",
+      "status": "install ok installed",
+      "version": "2:6.3.0+dfsg-2ubuntu6.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libgnutls30t64",
+      "release": null,
+      "source": "gnutls28",
+      "source_version": "3.8.3-1.1ubuntu3.6",
+      "status": "install ok installed",
+      "version": "3.8.3-1.1ubuntu3.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libgpg-error0",
+      "release": null,
+      "source": "libgpg-error",
+      "source_version": "1.47-3build2.1",
+      "status": "install ok installed",
+      "version": "1.47-3build2.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libhogweed6t64",
+      "release": null,
+      "source": "nettle",
+      "source_version": "3.9.1-2.2build1.1",
+      "status": "install ok installed",
+      "version": "3.9.1-2.2build1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libidn2-0",
+      "release": null,
+      "source": "libidn2",
+      "source_version": "2.3.7-2build1.1",
+      "status": "install ok installed",
+      "version": "2.3.7-2build1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "liblz4-1",
+      "release": null,
+      "source": "lz4",
+      "source_version": "1.9.4-1build1.1",
+      "status": "install ok installed",
+      "version": "1.9.4-1build1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "liblzma5",
+      "release": null,
+      "source": "xz-utils",
+      "source_version": "5.6.1+really5.4.5-1ubuntu0.4",
+      "status": "install ok installed",
+      "version": "5.6.1+really5.4.5-1ubuntu0.4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libmd0",
+      "release": null,
+      "source": "libmd",
+      "source_version": "1.1.0-2build1.1",
+      "status": "install ok installed",
+      "version": "1.1.0-2build1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libmount1",
+      "release": null,
+      "source": "util-linux",
+      "source_version": "2.39.3-9ubuntu6.6",
+      "status": "install ok installed",
+      "version": "2.39.3-9ubuntu6.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libncursesw6",
+      "release": null,
+      "source": "ncurses",
+      "source_version": "6.4+20240113-1ubuntu2.2",
+      "status": "install ok installed",
+      "version": "6.4+20240113-1ubuntu2.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libnettle8t64",
+      "release": null,
+      "source": "nettle",
+      "source_version": "3.9.1-2.2build1.1",
+      "status": "install ok installed",
+      "version": "3.9.1-2.2build1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libnpth0t64",
+      "release": null,
+      "source": "npth",
+      "source_version": "1.6-3.1build1",
+      "status": "install ok installed",
+      "version": "1.6-3.1build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libp11-kit0",
+      "release": null,
+      "source": "p11-kit",
+      "source_version": "0.25.3-4ubuntu2.2",
+      "status": "install ok installed",
+      "version": "0.25.3-4ubuntu2.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libpam-modules",
+      "release": null,
+      "source": "pam",
+      "source_version": "1.5.3-5ubuntu5.7",
+      "status": "install ok installed",
+      "version": "1.5.3-5ubuntu5.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libpam-modules-bin",
+      "release": null,
+      "source": "pam",
+      "source_version": "1.5.3-5ubuntu5.7",
+      "status": "install ok installed",
+      "version": "1.5.3-5ubuntu5.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libpam-runtime",
+      "release": null,
+      "source": "pam",
+      "source_version": "1.5.3-5ubuntu5.7",
+      "status": "install ok installed",
+      "version": "1.5.3-5ubuntu5.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libpam0g",
+      "release": null,
+      "source": "pam",
+      "source_version": "1.5.3-5ubuntu5.7",
+      "status": "install ok installed",
+      "version": "1.5.3-5ubuntu5.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libpcre2-8-0",
+      "release": null,
+      "source": "pcre2",
+      "source_version": "10.42-4ubuntu2.2",
+      "status": "install ok installed",
+      "version": "10.42-4ubuntu2.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libproc2-0",
+      "release": null,
+      "source": "procps",
+      "source_version": "2:4.0.4-4ubuntu3.3",
+      "status": "install ok installed",
+      "version": "2:4.0.4-4ubuntu3.3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libseccomp2",
+      "release": null,
+      "source": "libseccomp",
+      "source_version": "2.5.5-1ubuntu3.1",
+      "status": "install ok installed",
+      "version": "2.5.5-1ubuntu3.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libselinux1",
+      "release": null,
+      "source": "libselinux",
+      "source_version": "3.5-2ubuntu2.1",
+      "status": "install ok installed",
+      "version": "3.5-2ubuntu2.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libsemanage-common",
+      "release": null,
+      "source": "libsemanage",
+      "source_version": "3.5-1build5",
+      "status": "install ok installed",
+      "version": "3.5-1build5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libsemanage2",
+      "release": null,
+      "source": "libsemanage",
+      "source_version": "3.5-1build5",
+      "status": "install ok installed",
+      "version": "3.5-1build5"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libsepol2",
+      "release": null,
+      "source": "libsepol",
+      "source_version": "3.5-2build1",
+      "status": "install ok installed",
+      "version": "3.5-2build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libsmartcols1",
+      "release": null,
+      "source": "util-linux",
+      "source_version": "2.39.3-9ubuntu6.6",
+      "status": "install ok installed",
+      "version": "2.39.3-9ubuntu6.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libss2",
+      "release": null,
+      "source": "e2fsprogs",
+      "source_version": "1.47.0-2.4~exp1ubuntu4.1",
+      "status": "install ok installed",
+      "version": "1.47.0-2.4~exp1ubuntu4.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libssl3t64",
+      "release": null,
+      "source": "openssl",
+      "source_version": "3.0.13-0ubuntu3.16",
+      "status": "install ok installed",
+      "version": "3.0.13-0ubuntu3.16"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libstdc++6",
+      "release": null,
+      "source": "gcc-14",
+      "source_version": "14.2.0-4ubuntu2~24.04.1",
+      "status": "install ok installed",
+      "version": "14.2.0-4ubuntu2~24.04.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libsystemd0",
+      "release": null,
+      "source": "systemd",
+      "source_version": "255.4-1ubuntu8.18",
+      "status": "install ok installed",
+      "version": "255.4-1ubuntu8.18"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libtasn1-6",
+      "release": null,
+      "source": "libtasn1-6",
+      "source_version": "4.19.0-3ubuntu0.24.04.2",
+      "status": "install ok installed",
+      "version": "4.19.0-3ubuntu0.24.04.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libtinfo6",
+      "release": null,
+      "source": "ncurses",
+      "source_version": "6.4+20240113-1ubuntu2.2",
+      "status": "install ok installed",
+      "version": "6.4+20240113-1ubuntu2.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libudev1",
+      "release": null,
+      "source": "systemd",
+      "source_version": "255.4-1ubuntu8.18",
+      "status": "install ok installed",
+      "version": "255.4-1ubuntu8.18"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libunistring5",
+      "release": null,
+      "source": "libunistring",
+      "source_version": "1.1-2build1.1",
+      "status": "install ok installed",
+      "version": "1.1-2build1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libuuid1",
+      "release": null,
+      "source": "util-linux",
+      "source_version": "2.39.3-9ubuntu6.6",
+      "status": "install ok installed",
+      "version": "2.39.3-9ubuntu6.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libxxhash0",
+      "release": null,
+      "source": "xxhash",
+      "source_version": "0.8.2-2build1",
+      "status": "install ok installed",
+      "version": "0.8.2-2build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "libzstd1",
+      "release": null,
+      "source": "libzstd",
+      "source_version": "1.5.5+dfsg2-2build1.1",
+      "status": "install ok installed",
+      "version": "1.5.5+dfsg2-2build1.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "login",
+      "release": null,
+      "source": "shadow",
+      "source_version": "1:4.13+dfsg1-4ubuntu3.2",
+      "status": "install ok installed",
+      "version": "1:4.13+dfsg1-4ubuntu3.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "logsave",
+      "release": null,
+      "source": "e2fsprogs",
+      "source_version": "1.47.0-2.4~exp1ubuntu4.1",
+      "status": "install ok installed",
+      "version": "1.47.0-2.4~exp1ubuntu4.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "mawk",
+      "release": null,
+      "source": "mawk",
+      "source_version": "1.3.4.20240123-1build1",
+      "status": "install ok installed",
+      "version": "1.3.4.20240123-1build1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "mount",
+      "release": null,
+      "source": "util-linux",
+      "source_version": "2.39.3-9ubuntu6.6",
+      "status": "install ok installed",
+      "version": "2.39.3-9ubuntu6.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "ncurses-base",
+      "release": null,
+      "source": "ncurses",
+      "source_version": "6.4+20240113-1ubuntu2.2",
+      "status": "install ok installed",
+      "version": "6.4+20240113-1ubuntu2.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "ncurses-bin",
+      "release": null,
+      "source": "ncurses",
+      "source_version": "6.4+20240113-1ubuntu2.2",
+      "status": "install ok installed",
+      "version": "6.4+20240113-1ubuntu2.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "passwd",
+      "release": null,
+      "source": "shadow",
+      "source_version": "1:4.13+dfsg1-4ubuntu3.2",
+      "status": "install ok installed",
+      "version": "1:4.13+dfsg1-4ubuntu3.2"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "perl-base",
+      "release": null,
+      "source": "perl",
+      "source_version": "5.38.2-3.2ubuntu0.7",
+      "status": "install ok installed",
+      "version": "5.38.2-3.2ubuntu0.7"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "procps",
+      "release": null,
+      "source": "procps",
+      "source_version": "2:4.0.4-4ubuntu3.3",
+      "status": "install ok installed",
+      "version": "2:4.0.4-4ubuntu3.3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "sed",
+      "release": null,
+      "source": "sed",
+      "source_version": "4.9-2ubuntu0.24.04.1",
+      "status": "install ok installed",
+      "version": "4.9-2ubuntu0.24.04.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "sensible-utils",
+      "release": null,
+      "source": "sensible-utils",
+      "source_version": "0.0.22",
+      "status": "install ok installed",
+      "version": "0.0.22"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "sysvinit-utils",
+      "release": null,
+      "source": "sysvinit",
+      "source_version": "3.08-6ubuntu3",
+      "status": "install ok installed",
+      "version": "3.08-6ubuntu3"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "tar",
+      "release": null,
+      "source": "tar",
+      "source_version": "1.35+dfsg-3ubuntu0.4",
+      "status": "install ok installed",
+      "version": "1.35+dfsg-3ubuntu0.4"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "ubuntu-keyring",
+      "release": null,
+      "source": "ubuntu-keyring",
+      "source_version": "2023.11.28.1",
+      "status": "install ok installed",
+      "version": "2023.11.28.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "unminimize",
+      "release": null,
+      "source": "unminimize",
+      "source_version": "0.2.1",
+      "status": "install ok installed",
+      "version": "0.2.1"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "util-linux",
+      "release": null,
+      "source": "util-linux",
+      "source_version": "2.39.3-9ubuntu6.6",
+      "status": "install ok installed",
+      "version": "2.39.3-9ubuntu6.6"
+     },
+     {
+      "arch": "<arch>",
+      "db": "/var/lib/dpkg/status",
+      "epoch": null,
+      "manager": "dpkg",
+      "name": "zlib1g",
+      "release": null,
+      "source": "zlib",
+      "source_version": "1:1.3.dfsg-3.1ubuntu2.3",
+      "status": "install ok installed",
+      "version": "1:1.3.dfsg-3.1ubuntu2.3"
+     }
+    ],
+    "sources": [
+     {
+      "count": 92,
+      "db": "/var/lib/dpkg/status",
+      "found": true,
+      "manager": "dpkg",
+      "tally": 92
+     },
+     {
+      "count": 0,
+      "db": "/lib/apk/db/installed",
+      "found": false,
+      "manager": "apk",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/var/lib/pacman/local",
+      "found": false,
+      "manager": "pacman",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/var/lib/rpm/rpmdb.sqlite",
+      "found": false,
+      "manager": "rpm",
+      "tally": null
+     },
+     {
+      "count": 0,
+      "db": "/var/db/pkg",
+      "found": false,
+      "manager": "gentoo",
+      "tally": null
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "processes": {
+   "data": {
+    "boot_time_unix": 0,
+    "cgroup_version": 2,
+    "clock_ticks": 100,
+    "kernel_threads": 0,
+    "processes": [
+     {
+      "cgroup": "/",
+      "cgroup_v1": null,
+      "cmdline": [
+       "/usr/local/bin/perquisition"
+      ],
+      "comm": "perquisition",
+      "euid": 0,
+      "exe": "/usr/local/bin/perquisition",
+      "ns_pids": [
+       1
+      ],
+      "pgid": 1,
+      "pid": 1,
+      "ppid": 0,
+      "sid": 1,
+      "start_ticks": null,
+      "state": null,
+      "uid": 0
+     }
+    ],
+    "truncated": false
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "provenance": {
+   "data": {
+    "coverage": {
+     "kernel_threads": 0,
+     "managers": [
+      {
+       "db": "/var/lib/dpkg/status",
+       "files": 92,
+       "manager": "dpkg",
+       "note": null,
+       "read": true
+      },
+      {
+       "db": "/lib/apk/db/installed",
+       "files": 0,
+       "manager": "apk",
+       "note": "no apk database",
+       "read": false
+      },
+      {
+       "db": "/var/lib/pacman/local",
+       "files": 0,
+       "manager": "pacman",
+       "note": "no pacman database",
+       "read": false
+      },
+      {
+       "db": "/var/db/pkg",
+       "files": 0,
+       "manager": "gentoo",
+       "note": "no gentoo package database",
+       "read": false
+      },
+      {
+       "db": "/var/lib/rpm/rpmdb.sqlite",
+       "files": 0,
+       "manager": "rpm",
+       "note": "no rpm database",
+       "read": false
+      }
+     ],
+     "owned": 0,
+     "paths": 1,
+     "processes_denied": 0,
+     "processes_scanned": 1,
+     "surface": "proc",
+     "unowned": 1
+    },
+    "history": [
+     {
+      "at": "2026-11-10  14:55:29",
+      "command": "apt-get --yes -oDebug::pkgDepCache::AutoInstall=yes --no-install-recommends --force-yes dist-upgrade",
+      "manager": "apt",
+      "packages": [
+       "libdb5.3t64:amd64 (5.3.28+dfsg2-7, automatic)"
+      ],
+      "repo": null
+     },
+     {
+      "at": "2026-11-10  14:55:30",
+      "command": "apt-get --yes -oDebug::pkgDepCache::AutoInstall=yes --no-install-recommends install unminimize",
+      "manager": "apt",
+      "packages": [
+       "unminimize:amd64 (0.2.1)"
+      ],
+      "repo": null
+     }
+    ],
+    "paths": [
+     {
+      "location": "usr_local",
+      "managed_by_alternatives": false,
+      "owner": null,
+      "path": "/usr/local/bin/perquisition",
+      "state": "ok",
+      "target": "/usr/local/bin/perquisition"
+     }
+    ],
+    "repos": [
+     {
+      "components": [
+       "main",
+       "universe",
+       "restricted",
+       "multiverse"
+      ],
+      "enabled": true,
+      "file": "/etc/apt/sources.list.d/ubuntu.sources",
+      "gpg_check": null,
+      "id": null,
+      "line": 4,
+      "manager": "apt",
+      "signed_by": [
+       "/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+      ],
+      "suite": "noble",
+      "url": "http://archive.ubuntu.com/ubuntu/"
+     },
+     {
+      "components": [
+       "main",
+       "universe",
+       "restricted",
+       "multiverse"
+      ],
+      "enabled": true,
+      "file": "/etc/apt/sources.list.d/ubuntu.sources",
+      "gpg_check": null,
+      "id": null,
+      "line": 4,
+      "manager": "apt",
+      "signed_by": [
+       "/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+      ],
+      "suite": "noble-updates",
+      "url": "http://archive.ubuntu.com/ubuntu/"
+     },
+     {
+      "components": [
+       "main",
+       "universe",
+       "restricted",
+       "multiverse"
+      ],
+      "enabled": true,
+      "file": "/etc/apt/sources.list.d/ubuntu.sources",
+      "gpg_check": null,
+      "id": null,
+      "line": 4,
+      "manager": "apt",
+      "signed_by": [
+       "/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+      ],
+      "suite": "noble-backports",
+      "url": "http://archive.ubuntu.com/ubuntu/"
+     },
+     {
+      "components": [
+       "main",
+       "universe",
+       "restricted",
+       "multiverse"
+      ],
+      "enabled": true,
+      "file": "/etc/apt/sources.list.d/ubuntu.sources",
+      "gpg_check": null,
+      "id": null,
+      "line": 38,
+      "manager": "apt",
+      "signed_by": [
+       "/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+      ],
+      "suite": "noble-security",
+      "url": "http://security.ubuntu.com/ubuntu/"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "selinux": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no SELinux on this host: no selinuxfs, no /etc/selinux/config, no selinux kernel parameter"
+   },
+   "status": "skipped"
+  },
+  "sudo": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no sudoers file found (checked /etc/sudoers, /etc/sudoers.d)"
+   },
+   "status": "skipped"
+  },
+  "supervisors": {
+   "data": {
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "etc/cron.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "etc/cron.d/e2scrub_all",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/crontab",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/dinit.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/s6-overlay/s6-rc.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/service",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisor/conf.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisor/supervisord.conf",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisord.conf",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/supervisord.d",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/sv",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/spool/cron",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/runit/runsvdir",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/crond.pid",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/dinit",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/runit",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/s6",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/screen",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/service",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/supervisor.sock",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "run/supervisord.pid",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "tmp",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/screen",
+      "source": "runtime"
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/run/supervisord.sock",
+      "source": "runtime"
+     }
+    ],
+    "supervisors": [
+     {
+      "config_paths": [
+       "etc/cron.d",
+       "etc/cron.d/e2scrub_all"
+      ],
+      "declared": [],
+      "instance": "default",
+      "kind": "cron",
+      "markers": [],
+      "observed": "down",
+      "outcome": "read",
+      "sessions": null
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "systemd": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "init system reported as unknown: cannot tell whether systemd is in use"
+   },
+   "status": "skipped"
+  },
+  "vhosts": {
+   "data": {
+    "providers": [],
+    "servers": [],
+    "sources": [
+     {
+      "outcome": "absent",
+      "path": "etc/apache2/apache2.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/caddy/Caddyfile",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/haproxy/conf.d",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/haproxy/haproxy.cfg",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/httpd/conf/httpd.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/nginx/nginx.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.toml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.yaml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/traefik/traefik.yml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "root/.config/caddy/autosave.json",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "var/lib/caddy/.config/caddy/autosave.json",
+      "source": "config"
+     }
+    ],
+    "virtual_hosts": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
+  "vpn": {
+   "data": {
+    "sources": [
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/default/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.d",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/ipsec.secrets",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn/client.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/openvpn/server.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/strongswan.conf",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/strongswan.d",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/sysconfig/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "etc/wireguard",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/bin/tailscale",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/local/bin/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "usr/sbin/tailscaled",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "absent",
+      "path": "var/lib/tailscale/tailscaled.state",
+      "source": "config",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc/net/dev",
+      "source": "proc",
+      "value": null
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "proc/net/xfrm_stat",
+      "source": "proc",
+      "value": "zero"
+     }
+    ],
+    "technologies": []
+   },
+   "duration_ms": 0,
+   "error": null,
+   "notes": [
+    {
+     "message": "IPsec SAs require `ip xfrm state` (exec) \u2014 deferred (\u00a712); xfrm counters show activity, not which tunnel"
+    }
+   ],
+   "status": "ok"
+  }
+ },
+ "schema_version": "1.0.0"
+}
