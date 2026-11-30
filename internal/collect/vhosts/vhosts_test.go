@@ -205,3 +205,100 @@ http {
 		t.Fatalf("backend = %+v", b)
 	}
 }
+
+// A stat that refuses says nothing about the file: it refuses when an
+// *ancestor* denies traversal. /root/.config/caddy/autosave.json is on every
+// caddy ladder, /root is 0700 on every stock host, and the old code took that
+// refusal for presence — so a non-root audit of Debian without caddy published
+// a caddy instance nobody could verify and reported `partial` for it. The row
+// keeps the refusal; the instance does not get built from it.
+func TestUnreachableHomeIsNotAPresentEngine(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root walks every directory; the refusal needs an unprivileged probe")
+	}
+	dir := enginetest.Tree(t, map[string]string{
+		"/root/.config/caddy/autosave.json": "{}",
+	})
+	if err := os.Chmod(dir+"/root", 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	// Restore before TempDir cleanup: RemoveAll needs to read the directory,
+	// and a 000 mode would fail the *cleanup*, not the assertion.
+	t.Cleanup(func() { _ = os.Chmod(dir+"/root", 0o755) })
+
+	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v): nothing here says caddy is installed — a home "+
+			"we may not enter is not an engine", res.Status, res.Error)
+	}
+	data := dataOf(t, res)
+
+	for _, srv := range data.Servers {
+		if srv.Engine == vhosts.EngineCaddy {
+			t.Fatalf("servers = %+v: an instance was built from a refusal that proves nothing",
+				data.Servers)
+		}
+	}
+
+	row := sourceAt(t, data, "root/.config/caddy/autosave.json")
+	if row.Outcome != vhosts.OutcomeDenied {
+		t.Errorf("outcome = %s, want %s: we were refused, and sources[] says so",
+			row.Outcome, vhosts.OutcomeDenied)
+	}
+	if !strings.Contains(row.Detail, "could not be stat'ed either") {
+		t.Errorf("detail = %q, want what the refusal does not prove", row.Detail)
+	}
+}
+
+// The other half of the same rule, so the fix cannot over-correct: a caddy
+// whose *directory* answers is a caddy that exists, and §7's row says that
+// refusal is `partial`.
+func TestEngineDirectoryThatAnswersIsStillDenied(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root walks every directory; the refusal needs an unprivileged probe")
+	}
+	dir := enginetest.Tree(t, map[string]string{
+		"/var/lib/caddy/.config/caddy/autosave.json": `{"apps":{}}`,
+	})
+	if err := os.Chmod(dir+"/var/lib/caddy", 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir+"/var/lib/caddy", 0o755) })
+
+	res := enginetest.Run(t, &collector{}, dir, enginetest.Options{Offline: true})
+	if res.Status != engine.StatusPartial || res.Error == nil ||
+		res.Error.Code != engine.CodePermission {
+		t.Fatalf("got %s/%v, want partial/permission_denied: /var/lib/caddy exists, "+
+			"we may not enter it, so the engine is present", res.Status, res.Error)
+	}
+
+	data := dataOf(t, res)
+	found := false
+	for _, srv := range data.Servers {
+		if srv.Engine == vhosts.EngineCaddy {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("servers = %+v, want the caddy instance", data.Servers)
+	}
+
+	row := sourceAt(t, data, "var/lib/caddy/.config/caddy/autosave.json")
+	if strings.Contains(row.Detail, "could not be stat'ed either") {
+		t.Errorf("detail = %q: that directory *was* stat'ed", row.Detail)
+	}
+}
+
+// sourceAt returns one row of sources[] by path, failing the test when it is
+// missing — every assertion below is about a path the collector must have
+// recorded, whatever it decided about it.
+func sourceAt(t *testing.T, d vhosts.Data, path string) *vhosts.Source {
+	t.Helper()
+	for i := range d.Sources {
+		if d.Sources[i].Path == path {
+			return &d.Sources[i]
+		}
+	}
+	t.Fatalf("sources = %+v, want %q", d.Sources, path)
+	return nil
+}

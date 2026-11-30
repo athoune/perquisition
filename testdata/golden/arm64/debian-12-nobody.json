@@ -2116,17 +2116,7 @@
   "vhosts": {
    "data": {
     "providers": [],
-    "servers": [
-     {
-      "config_paths": [],
-      "declarations": 0,
-      "engine": "caddy",
-      "id": "caddy:system",
-      "instance": "system",
-      "layout": null,
-      "outcome": "denied"
-     }
-    ],
+    "servers": [],
     "sources": [
      {
       "outcome": "absent",
@@ -2174,6 +2164,7 @@
       "source": "config"
      },
      {
+      "detail": "permission denied; /root/.config/caddy could not be stat'ed either, so this path says nothing about whether caddy is installed",
       "outcome": "denied",
       "path": "root/.config/caddy/autosave.json",
       "source": "config"
@@ -2187,11 +2178,8 @@
     "virtual_hosts": []
    },
    "duration_ms": 0,
-   "error": {
-    "code": "permission_denied",
-    "message": "1 instance refused a configuration path; those declarations are missing (see sources[])"
-   },
-   "status": "partial"
+   "error": null,
+   "status": "ok"
   },
   "vpn": {
    "data": {
