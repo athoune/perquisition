@@ -585,7 +585,7 @@
   "distribution": {
    "data": {
     "corroboration": {
-     "/etc/debian_version": "12.13"
+     "/etc/debian_version": "12.15"
     },
     "files": [
      "/etc/os-release",
@@ -728,9 +728,9 @@
       "name": "apt",
       "release": null,
       "source": "apt",
-      "source_version": "2.6.1",
+      "source_version": "2.6.2",
       "status": "install ok installed",
-      "version": "2.6.1"
+      "version": "2.6.2"
      },
      {
       "arch": "<arch>",
@@ -740,9 +740,9 @@
       "name": "base-files",
       "release": null,
       "source": "base-files",
-      "source_version": "12.4+deb12u13",
+      "source_version": "12.4+deb12u15",
       "status": "install ok installed",
-      "version": "12.4+deb12u13"
+      "version": "12.4+deb12u15"
      },
      {
       "arch": "<arch>",
@@ -766,7 +766,7 @@
       "source": "bash",
       "source_version": "5.2.15-2",
       "status": "install ok installed",
-      "version": "5.2.15-2+b10"
+      "version": "5.2.15-2+b13"
      },
      {
       "arch": "<arch>",
@@ -860,9 +860,9 @@
       "name": "dpkg",
       "release": null,
       "source": "dpkg",
-      "source_version": "1.21.22",
+      "source_version": "1.21.23",
       "status": "install ok installed",
-      "version": "1.21.22"
+      "version": "1.21.23"
      },
      {
       "arch": "<arch>",
@@ -980,9 +980,9 @@
       "name": "libapt-pkg6.0",
       "release": null,
       "source": "apt",
-      "source_version": "2.6.1",
+      "source_version": "2.6.2",
       "status": "install ok installed",
-      "version": "2.6.1"
+      "version": "2.6.2"
      },
      {
       "arch": "<arch>",
@@ -1052,9 +1052,9 @@
       "name": "libc-bin",
       "release": null,
       "source": "glibc",
-      "source_version": "2.36-9+deb12u13",
+      "source_version": "2.36-9+deb12u14",
       "status": "install ok installed",
-      "version": "2.36-9+deb12u13"
+      "version": "2.36-9+deb12u14"
      },
      {
       "arch": "<arch>",
@@ -1064,9 +1064,9 @@
       "name": "libc6",
       "release": null,
       "source": "glibc",
-      "source_version": "2.36-9+deb12u13",
+      "source_version": "2.36-9+deb12u14",
       "status": "install ok installed",
-      "version": "2.36-9+deb12u13"
+      "version": "2.36-9+deb12u14"
      },
      {
       "arch": "<arch>",
@@ -1088,9 +1088,9 @@
       "name": "libcap2",
       "release": null,
       "source": "libcap2",
-      "source_version": "1:2.66-4+deb12u2",
+      "source_version": "1:2.66-4+deb12u3",
       "status": "install ok installed",
-      "version": "1:2.66-4+deb12u2+b2"
+      "version": "1:2.66-4+deb12u3+b1"
      },
      {
       "arch": "<arch>",
@@ -1184,9 +1184,9 @@
       "name": "libgcrypt20",
       "release": null,
       "source": "libgcrypt20",
-      "source_version": "1.10.1-3",
+      "source_version": "1.10.1-3+deb12u1",
       "status": "install ok installed",
-      "version": "1.10.1-3"
+      "version": "1.10.1-3+deb12u1"
      },
      {
       "arch": "<arch>",
@@ -1208,9 +1208,9 @@
       "name": "libgnutls30",
       "release": null,
       "source": "gnutls28",
-      "source_version": "3.7.9-2+deb12u6",
+      "source_version": "3.7.9-2+deb12u7",
       "status": "install ok installed",
-      "version": "3.7.9-2+deb12u6"
+      "version": "3.7.9-2+deb12u7"
      },
      {
       "arch": "<arch>",
@@ -1268,9 +1268,9 @@
       "name": "liblzma5",
       "release": null,
       "source": "xz-utils",
-      "source_version": "5.4.1-1",
+      "source_version": "5.4.1-1+deb12u2",
       "status": "install ok installed",
-      "version": "5.4.1-1"
+      "version": "5.4.1-1+deb12u2"
      },
      {
       "arch": "<arch>",
@@ -1376,9 +1376,9 @@
       "name": "libpcre2-8-0",
       "release": null,
       "source": "pcre2",
-      "source_version": "10.42-1",
+      "source_version": "10.42-1+deb12u2",
       "status": "install ok installed",
-      "version": "10.42-1"
+      "version": "10.42-1+deb12u2"
      },
      {
       "arch": "<arch>",
@@ -1484,9 +1484,9 @@
       "name": "libsystemd0",
       "release": null,
       "source": "systemd",
-      "source_version": "252.39-1~deb12u1",
+      "source_version": "252.39-1~deb12u2",
       "status": "install ok installed",
-      "version": "252.39-1~deb12u1"
+      "version": "252.39-1~deb12u2"
      },
      {
       "arch": "<arch>",
@@ -1520,9 +1520,9 @@
       "name": "libudev1",
       "release": null,
       "source": "systemd",
-      "source_version": "252.39-1~deb12u1",
+      "source_version": "252.39-1~deb12u2",
       "status": "install ok installed",
-      "version": "252.39-1~deb12u1"
+      "version": "252.39-1~deb12u2"
      },
      {
       "arch": "<arch>",
@@ -1664,9 +1664,9 @@
       "name": "perl-base",
       "release": null,
       "source": "perl",
-      "source_version": "5.36.0-7+deb12u3",
+      "source_version": "5.36.0-7+deb12u4",
       "status": "install ok installed",
-      "version": "5.36.0-7+deb12u3"
+      "version": "5.36.0-7+deb12u4"
      },
      {
       "arch": "<arch>",
@@ -1676,9 +1676,9 @@
       "name": "sed",
       "release": null,
       "source": "sed",
-      "source_version": "4.9-1",
+      "source_version": "4.9-1+deb12u1",
       "status": "install ok installed",
-      "version": "4.9-1"
+      "version": "4.9-1+deb12u1"
      },
      {
       "arch": "<arch>",
@@ -1712,9 +1712,9 @@
       "name": "tzdata",
       "release": null,
       "source": "tzdata",
-      "source_version": "2025b-0+deb12u2",
+      "source_version": "2026f-0+deb12u1",
       "status": "install ok installed",
-      "version": "2025b-0+deb12u2"
+      "version": "2026f-0+deb12u1"
      },
      {
       "arch": "<arch>",
