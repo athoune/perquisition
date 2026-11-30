@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"github.com/athoune/perquisition/internal/dockerapi"
 	"github.com/athoune/perquisition/internal/engine"
@@ -19,20 +18,19 @@ import (
 // (§6.18) so the two cannot disagree about what "the API budget" means.
 const maxContainers = 1000
 
-// dockerListEntry is the subset of GET /containers/json this collector reads.
+// dockerListEntry is the subset of GET /containers/json this collector reads:
+// the id, and nothing else. This collector needs to know *which* merged roots to
+// open, not what the container is called — the inventory, the name and the
+// image belong to §6.18, which asks the same daemon the same question.
 type dockerListEntry struct {
-	ID    string   `json:"Id"`
-	Names []string `json:"Names"`
-	Image string   `json:"Image"`
-	State string   `json:"State"`
+	ID string `json:"Id"`
 }
 
-// dockerInspect is the subset of GET /containers/{id}/json: the name and the
-// overlay MergedDir, which is where the container's package databases live.
-// No GraphDriver means no merged root (btrfs, zfs, containerd-only), and then
-// the container is metadata only (SPECS.md §6.10).
+// dockerInspect is the subset of GET /containers/{id}/json this collector
+// reads: the overlay MergedDir, which is where the container's package
+// databases live. No GraphDriver means no merged root (btrfs, zfs,
+// containerd-only), and then the container contributes no packages.
 type dockerInspect struct {
-	Name        string `json:"Name"`
 	GraphDriver struct {
 		Data map[string]string `json:"Data"`
 	} `json:"GraphDriver"`
@@ -44,8 +42,13 @@ type dockerInspect struct {
 // host inventory: every way it can degrade (no socket, no permission, no
 // daemon, no merged dir) becomes a problem or a note with a machine-readable
 // reason, and the host records stay in the result.
+//
+// It publishes no container inventory (§6.18 took it): what stays here is
+// `packages[].container`, the id that attributes a package record to a
+// container. Two lists of containers with different membership is the
+// two-truths bug the project exists to avoid.
 func scanContainers(ctx *engine.Context, out *data, probs *[]problem, notes *[]string) {
-	sockets := ctx.Config.Packages.DockerSockets
+	sockets := ctx.Config.Containers.Sockets
 	if len(sockets) == 0 {
 		return
 	}
@@ -72,7 +75,10 @@ func scanContainers(ctx *engine.Context, out *data, probs *[]problem, notes *[]s
 	// The socket path is rooted like everything else: on the live host
 	// Root.Dir() is "/", so this is the configured absolute path.
 	addr := filepath.Join(ctx.Root.Dir(), filepath.FromSlash(sock))
-	client := dockerapi.Dial(addr, dockerapi.TimeoutFor(ctx, 0))
+	client := dockerapi.Dial(addr, dockerapi.Options{
+		Timeout:     dockerapi.TimeoutFor(ctx, 0),
+		MaxResponse: ctx.Config.Containers.Budget.MaxResponseBytes,
+	})
 	defer client.Close()
 
 	body, err := client.Get(ctx, "/containers/json?all=true")
@@ -89,23 +95,17 @@ func scanContainers(ctx *engine.Context, out *data, probs *[]problem, notes *[]s
 		return
 	}
 	// The daemon's order is its own business, so sort before anything else:
-	// the records, the problems and the notes must all come out the same way
-	// twice (SPECS.md §1.6), and the budget below must keep the same subset
-	// rather than whatever the daemon felt like returning first.
+	// the problems and the notes must all come out the same way twice
+	// (SPECS.md §1.6), and the budget below must keep the same subset rather
+	// than whatever the daemon felt like returning first.
 	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
 	if len(list) > maxContainers {
 		*probs = append(*probs, problem{
 			code: engine.CodeBudget,
-			message: fmt.Sprintf("%s: %d containers, only the first %d inventoried",
+			message: fmt.Sprintf("%s: %d containers, only the first %d scanned for packages",
 				sock, len(list), maxContainers),
 		})
 		list = list[:maxContainers]
-	}
-	// Probed and empty is a different answer from never probed: keep the key
-	// so the local phase can tell them apart (omitempty then means "no
-	// Docker here", not "no containers here").
-	if out.Containers == nil {
-		out.Containers = []container{}
 	}
 
 	for _, entry := range list {
@@ -113,72 +113,51 @@ func scanContainers(ctx *engine.Context, out *data, probs *[]problem, notes *[]s
 			*notes = append(*notes, "container inspection stopped: collector deadline reached")
 			break
 		}
-		out.Containers = append(out.Containers,
-			scanContainer(ctx, client, entry, out, probs))
+		scanContainer(ctx, client, entry, out, probs)
 	}
 }
 
 // scanContainer inspects one container and, when it has a readable merged
 // root, runs the same five managers inside it.
 func scanContainer(ctx *engine.Context, client *dockerapi.Client, entry dockerListEntry,
-	out *data, probs *[]problem) container {
+	out *data, probs *[]problem) {
 	id := entry.ID
 	if len(id) > 12 {
 		id = id[:12]
 	}
-	c := container{
-		ID:    id,
-		Name:  firstName(entry.Names),
-		Image: entry.Image,
-		State: entry.State,
-	}
 
 	body, err := client.Get(ctx, "/containers/"+url.PathEscape(entry.ID)+"/json")
 	if err != nil {
-		c.Reason = "inspect failed"
 		*probs = append(*probs, problem{
 			code:    engine.CodeIncomplete,
 			message: fmt.Sprintf("container %s: %s", id, errText(err)),
 		})
-		return c
+		return
 	}
 	var info dockerInspect
 	if err := json.Unmarshal(body, &info); err != nil {
-		c.Reason = "inspect failed"
 		*probs = append(*probs, problem{
 			code:    engine.CodeParseFailed,
 			message: fmt.Sprintf("container %s: cannot decode the inspect response: %s", id, err),
 		})
-		return c
-	}
-	if c.Name == "" {
-		c.Name = strings.TrimPrefix(info.Name, "/")
+		return
 	}
 
 	merged := info.GraphDriver.Data["MergedDir"]
 	if merged == "" {
-		// Metadata only. The reason is on the container entry, and the audit
-		// must see it: a container we could not inventory is missing data.
-		c.Reason = "no readable merged dir"
+		// Metadata only. §6.18 publishes the container with interior.outcome
+		// naming this same cause; here, it means the container's packages are
+		// missing from this inventory, which is incomplete package data.
 		*probs = append(*probs, problem{
 			code: engine.CodeIncomplete,
 			message: fmt.Sprintf(
 				"container %s: no readable merged dir; its packages were not inventoried", id),
 		})
-		return c
+		return
 	}
-	c.MergedDir = merged
 
-	// The container's own distribution, before anything else in its root:
-	// phase 2 namespaces this container's SBOM with it, and a missing answer
-	// (distroless) is a null to report rather than a gap to fill with the
-	// host's identity.
-	c.Distro = readContainerDistro(ctx, merged)
-
-	found := false
 	for _, scan := range scans {
 		res := scan(ctx, merged)
-		found = found || res.src.Found
 		for _, p := range res.probs {
 			*probs = append(*probs, problem{
 				code:    p.code,
@@ -188,31 +167,17 @@ func scanContainer(ctx *engine.Context, client *dockerapi.Client, entry dockerLi
 		for _, rec := range res.pkgs {
 			rec.Container = id
 			out.Packages = append(out.Packages, rec)
-			c.Packages++
 		}
 	}
-
-	if c.Packages == 0 && c.Reason == "" {
-		// A distroless image has a merged root and no package database:
-		// nothing to inventory, and nothing wrong either. When a database was
-		// there and yielded nothing, the problems above already say why — this
-		// only has to stop claiming there was no database.
-		if found {
-			c.Reason = "no packages read"
-		} else {
-			c.Reason = "no package database"
-		}
-	}
-	return c
 }
 
-// reachableSocket returns the first configured Docker socket that can be
-// dialed, or "" when none can. A missing socket is the normal case on a host
-// without Docker and costs no status; a socket with no daemon behind it
-// becomes a note; a denial is the coverage-matrix case (SPECS.md §7) and is
-// reported as a problem.
+// reachableSocket returns the first configured socket that can be dialed, or ""
+// when none can. A missing socket is the normal case on a host without a
+// runtime and costs no status; a socket with no daemon behind it becomes a note;
+// a denial is the coverage-matrix case (SPECS.md §7) and is reported as a
+// problem.
 func reachableSocket(ctx *engine.Context, probs *[]problem, notes *[]string) string {
-	for _, sock := range ctx.Config.Packages.DockerSockets {
+	for _, sock := range ctx.Config.Containers.Sockets {
 		addr := filepath.Join(ctx.Root.Dir(), filepath.FromSlash(sock))
 		err := dockerapi.Probe(addr)
 		if err == nil {
@@ -249,14 +214,4 @@ func dockerProblem(sock string, err error) problem {
 		code:    engine.CodeIncomplete,
 		message: fmt.Sprintf("docker socket %s: %s", sock, errText(err)),
 	}
-}
-
-// firstName is the container's primary name as Docker lists it ("/web" →
-// "web"). An unnamed container keeps an empty name rather than an id, which
-// the entry already carries.
-func firstName(names []string) string {
-	for _, n := range names {
-		return strings.TrimPrefix(n, "/")
-	}
-	return ""
 }

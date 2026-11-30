@@ -52,7 +52,7 @@ func TestGetAndGetJSON(t *testing.T) {
 		}
 	}))
 
-	client := Dial(sock, time.Second)
+	client := Dial(sock, Options{Timeout: time.Second})
 	defer client.Close()
 	ctx := context.Background()
 
@@ -83,7 +83,7 @@ func TestRefusalIsNotAFailure(t *testing.T) {
 		_, _ = w.Write([]byte(`{"message":"permission denied while trying to connect"}`))
 	}))
 
-	client := Dial(sock, time.Second)
+	client := Dial(sock, Options{Timeout: time.Second})
 	defer client.Close()
 
 	_, err := client.Get(context.Background(), "/info")
@@ -113,7 +113,7 @@ func TestServerErrorIsNotARefusal(t *testing.T) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	}))
 
-	client := Dial(sock, time.Second)
+	client := Dial(sock, Options{Timeout: time.Second})
 	defer client.Close()
 
 	_, err := client.Get(context.Background(), "/info")

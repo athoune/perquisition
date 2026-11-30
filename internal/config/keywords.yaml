@@ -119,10 +119,79 @@ ansible:
     - /root/.ansible
     - /home
 
-packages:
-  docker_sockets:
+# The container inventory (SPECS.md §6.18). `packages` reads the socket list
+# too: it opens a container's merged directory with the same daemon, and a path
+# list in two blocks would be two truths about one host.
+containers:
+  # Tried in order, first reachable wins for the inventory. Everything here is
+  # a unix socket the daemon itself created; nothing is a TCP endpoint, and the
+  # client never dials anything but the socket it was given (SPECS.md §8).
+  sockets:
     - /var/run/docker.sock
     - /run/docker.sock
+    - /run/podman/podman.sock
+  # Rootless podman is per-user: /run/user/<uid>/podman/podman.sock. Enumerated
+  # one level, capped, because one account cannot read another's socket and
+  # that refusal is a fact to publish rather than a reason to stop.
+  user_socket_dirs:
+    - /run/user
+  user_socket_path: podman/podman.sock
+  # Presence evidence for a runtime that has no container right now: a binary
+  # under these paths is enough to publish `detected: true`. Stat only, never
+  # resolved against the auditor's PATH.
+  binaries:
+    - runtime: docker
+      paths:
+        - /usr/bin/docker
+        - /usr/local/bin/docker
+        - /snap/bin/docker
+    - runtime: podman
+      paths:
+        - /usr/bin/podman
+        - /usr/local/bin/podman
+    - runtime: containerd
+      paths:
+        - /usr/bin/containerd
+        - /usr/local/bin/containerd
+  # APIs this version does not speak (SPECS.md §12): containerd's and cri-o's
+  # are gRPC, and one dependency family for one runtime is not a trade this
+  # project makes. Published as `not_attempted` with the reason, never as an
+  # absence.
+  unsupported_sockets:
+    - runtime: containerd
+      paths:
+        - /run/containerd/containerd.sock
+    - runtime: crio
+      paths:
+        - /run/crio/crio.sock
+  # The allowlist of label keys that may reach the audit. An entry ending in
+  # `*` is a prefix match. Container labels routinely carry secrets — a bcrypt
+  # hash per basic-auth user, config file paths, build metadata — so a key
+  # nobody listed is dropped with its value.
+  publish_labels:
+    - com.docker.compose.project
+    - com.docker.compose.service
+    - com.docker.compose.working_dir
+    - com.docker.compose.version
+    - org.opencontainers.image.source
+    - org.opencontainers.image.revision
+    - org.opencontainers.image.version
+  budget:
+    # 1000 containers is the same cap `packages` applies to the same daemon.
+    max_containers: 1000
+    max_labels: 64
+    max_ports: 64
+    max_mounts: 64
+    max_declared: 256
+    max_warnings: 16
+    # The client's hard ceiling is 8 MiB; a larger value here is clamped by
+    # internal/dockerapi rather than trusted.
+    max_response_bytes: 8388608
+    request_timeout: 10s
+    # The /proc walk behind the cgroup tier, bounded like the process table.
+    max_proc_scan: 8192
+
+packages:
   raw_db:
     # --collect-raw-pkgdb budgets (SPECS.md §6.10). Over budget means omitted
     # and reported in raw_dbs_skipped, never silently dropped.

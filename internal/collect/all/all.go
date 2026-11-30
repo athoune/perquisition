@@ -11,6 +11,7 @@ import (
 	_ "github.com/athoune/perquisition/internal/collect/accounts"
 	_ "github.com/athoune/perquisition/internal/collect/ansible"
 	_ "github.com/athoune/perquisition/internal/collect/apparmor"
+	_ "github.com/athoune/perquisition/internal/collect/containers"
 	_ "github.com/athoune/perquisition/internal/collect/cpu"
 	_ "github.com/athoune/perquisition/internal/collect/distribution"
 	_ "github.com/athoune/perquisition/internal/collect/init"

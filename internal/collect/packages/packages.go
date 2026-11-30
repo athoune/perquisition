@@ -61,31 +61,6 @@ type source struct {
 	Tally *int `json:"tally"`
 }
 
-// container is the Docker metadata of one container, plus what its package
-// databases yielded. Reason explains a zero count; it is never implicit.
-type container struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Image string `json:"image"`
-	State string `json:"state"`
-	// MergedDir is the overlay upper/lower merge the API reported. Empty when
-	// the runtime does not expose one (btrfs, zfs, containerd-only).
-	MergedDir string `json:"merged_dir,omitempty"`
-	Packages  int    `json:"packages"`
-	// Distro is the container's own os-release: ID and VERSION_ID read from
-	// *its* root, not the host's. Phase 2 namespaces each container's SBOM
-	// with it (one SBOM per container — an Alpine container stamped with the
-	// host's Ubuntu would be matched against the wrong advisory database).
-	// null when no readable os-release exists (distroless, scratch, no merged
-	// dir): an answer, not a gap — a scanner must refuse rather than borrow
-	// the host's identity.
-	Distro *containerDistro `json:"distro"`
-	// Reason is why Packages is 0: "inspect failed", "no readable merged dir",
-	// "no package database" or "no packages read". It is never implicit — a
-	// container that could not be inventoried must be visible as such.
-	Reason string `json:"reason,omitempty"`
-}
-
 // rawSkip is a database that --collect-raw-pkgdb refused to embed. Omitted
 // silently would defeat the whole point of the flag (SPECS.md §6.10).
 type rawSkip struct {
@@ -100,8 +75,6 @@ type data struct {
 	Packages []pkgdb.Record `json:"packages"`
 	// Sources is one entry per manager probed, in spec order.
 	Sources []source `json:"sources"`
-	// Containers is empty when no Docker socket answered.
-	Containers []container `json:"containers,omitempty"`
 	// RawDBs and RawDBsSkipped are only populated by --collect-raw-pkgdb.
 	RawDBs        map[string]string `json:"raw_dbs,omitempty"`
 	RawDBsSkipped []rawSkip         `json:"raw_dbs_skipped,omitempty"`
@@ -199,14 +172,14 @@ func withNotes(res *engine.Result, notes []string) *engine.Result {
 }
 
 // anySourceFound reports whether the probe saw anything at all: a host
-// database, or a container worth inventorying.
+// database that answered, or packages read inside a container.
 func anySourceFound(out *data) bool {
 	for _, s := range out.Sources {
 		if s.Found {
 			return true
 		}
 	}
-	return len(out.Containers) > 0
+	return len(out.Packages) > 0
 }
 
 // sortRecords orders the inventory by (manager, name, version, db, container).

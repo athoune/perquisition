@@ -44,18 +44,36 @@ const DefaultTimeout = 10 * time.Second
 
 // Client talks to one runtime's unix socket.
 type Client struct {
-	socket   string
 	http     *http.Client
+	max      int64
 	closeFn  func()
 	requests int
+}
+
+// Options tunes one client. Zero values are the safe ones: the default timeout
+// and the hard response cap.
+type Options struct {
+	// Timeout bounds one request. Both collectors cap it further at whatever
+	// is left of their own deadline with TimeoutFor.
+	Timeout time.Duration
+	// MaxResponse overrides the hard cap. A caller may lower it; a value above
+	// [MaxResponse] is clamped, because the cap is a safety bound and not a
+	// tuning knob, and silently reading more than the bound would be worse
+	// than ignoring a configuration error.
+	MaxResponse int64
 }
 
 // Dial returns a client for the socket at addr, an absolute host path (the
 // caller joins the audited root's directory itself; this package opens a path,
 // it does not resolve one).
-func Dial(addr string, timeout time.Duration) *Client {
+func Dial(addr string, opt Options) *Client {
+	timeout := opt.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
+	}
+	max := opt.MaxResponse
+	if max <= 0 || max > MaxResponse {
+		max = MaxResponse
 	}
 	transport := &http.Transport{
 		DialContext: func(dialCtx context.Context, _, _ string) (net.Conn, error) {
@@ -64,8 +82,8 @@ func Dial(addr string, timeout time.Duration) *Client {
 		},
 	}
 	return &Client{
-		socket:  addr,
 		http:    &http.Client{Transport: transport, Timeout: timeout},
+		max:     max,
 		closeFn: transport.CloseIdleConnections,
 	}
 }
@@ -127,12 +145,12 @@ func (c *Client) Get(ctx context.Context, path string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponse+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, c.max+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(body) > MaxResponse {
-		return nil, fmt.Errorf("response larger than %d bytes", MaxResponse)
+	if int64(len(body)) > c.max {
+		return nil, fmt.Errorf("response larger than %d bytes", c.max)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, &StatusError{Status: resp.StatusCode, Body: bodyExcerpt(body)}
