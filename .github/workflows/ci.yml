@@ -4,6 +4,13 @@
 # asks a server owner to verify exactly what runs, and a tag that can move
 # answers that question with "whatever the maintainer pushed today". The version
 # is in the trailing comment for Dependabot to bump.
+#
+# setup-go's module cache is a speed optimisation here, not a dependency: every
+# build in this workflow reads `vendor/`. The two jobs that genuinely need it
+# are static-analysis (`go run staticcheck@version`) and supply-chain
+# (`mod-verify`, `go mod download`); the other six say `cache: false`, because
+# the account is metered on Actions cache egress (run 46486368246 lost a 218 MB
+# restore mid-way and every job still passed).
 name: ci
 
 on:
@@ -72,6 +79,12 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: false
+          # vendor/ carries every dependency the build reads, so
+          # setup-go's module cache is ~218 MB of Actions egress
+          # per job that is never consulted — and the account is
+          # metered on it (run 46486368246 lost the restore and
+          # every job still passed).
+          cache: false
       - name: tests, race detector
         run: make test-race
       # Both shipped targets, the norpm variant, and the reproducibility check:
@@ -111,6 +124,12 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: false
+          # vendor/ carries every dependency the build reads, so
+          # setup-go's module cache is ~218 MB of Actions egress
+          # per job that is never consulted — and the account is
+          # metered on it (run 46486368246 lost the restore and
+          # every job still passed).
+          cache: false
       - name: six distributions, root and unprivileged
         run: make golden STRICT=1
 
@@ -207,5 +226,11 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: false
+          # vendor/ carries every dependency the build reads, so
+          # setup-go's module cache is ~218 MB of Actions egress
+          # per job that is never consulted — and the account is
+          # metered on it (run 46486368246 lost the restore and
+          # every job still passed).
+          cache: false
       - name: no writes, only AF_UNIX/AF_NETLINK, no shell
         run: make write-contract
