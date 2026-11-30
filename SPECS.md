@@ -3757,10 +3757,11 @@ the contract; these are the trade-offs behind it.
   half promises (it greps for `"triggers"` and finds nothing), which meant one
   half of the test bullet checked a field nobody owes at runtime. The bullet
   was amended to assert what the payload carries — `disabled` + `active` +
-  `main_pid: null`, and `control_group` as a slice — and §6.1's promise stands:
-  the field is still owed by `collect/systemd`. A test that cannot fail for a
-  missing field does not test it, and saying so out loud is cheaper than a
-  check that quietly skips.
+  `main_pid: null`, and `control_group` as a slice — and §6.1's promise stands,
+  paid the same day: `collect/systemd` publishes `triggers[]`, and the gate
+  asserts the socket's row, its decoded listeners, and that a timer carries
+  none. A test that cannot fail for a missing field does not test it, and
+  saying so out loud is cheaper than a check that quietly skips.
 
 ### Still open
 
