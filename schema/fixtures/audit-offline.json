@@ -2,17 +2,17 @@
   "schema_version": "1.0.0",
   "probe": {
     "name": "perquisition",
-    "version": "0.6.0+2.ge2e64e3",
-    "commit": "e2e64e3",
-    "built_at": "2026-11-29T20:07:49Z",
-    "config_sha256": "711e87fc887bbb70e3c5927bd3f64998628f6dfede29bcc909eb99d250b87080"
+    "version": "0.7.1",
+    "commit": "5ae3c32",
+    "built_at": "2026-11-30T21:01:56Z",
+    "config_sha256": "6a2497fd701637879d903312dcaaa99e329c70de6845b80105a17364e381ade8"
   },
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-11-29T20:07:51.334Z",
-    "finished_at": "2026-11-29T20:07:51.338Z",
-    "duration_ms": 3,
+    "started_at": "2026-11-30T21:01:58.185Z",
+    "finished_at": "2026-11-30T21:01:58.189Z",
+    "duration_ms": 4,
     "hostname": "fixture",
     "machine_id": null,
     "boot_id": null,
@@ -53,6 +53,7 @@
       "accounts",
       "ansible",
       "apparmor",
+      "containers",
       "cpu",
       "distribution",
       "init",
@@ -248,6 +249,21 @@
       ],
       "duration_ms": 0,
       "data": null
+    },
+    "containers": {
+      "status": "ok",
+      "error": null,
+      "notes": [
+        {
+          "message": "--root audits a mounted tree: an image carries no running container, so the inventory and the runtime list are empty by construction, not by absence"
+        }
+      ],
+      "duration_ms": 0,
+      "data": {
+        "containers": [],
+        "runtimes": [],
+        "sources": []
+      }
     },
     "cpu": {
       "status": "skipped",
