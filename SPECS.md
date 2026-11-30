@@ -3185,10 +3185,20 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   not "within budget". It was null on every Linux host until 2026-11-27,
   because `VmHWM` is printed as `12345 kB` and the unit suffix made the parse
   fail — a gate that passed by measuring nothing.
-- **No network** (§8): a `DialContext` that panics on TCP dial, exercised by a
-  full audit — **plus** the `socket()` trace above, because a netlink socket
-  never goes through `DialContext` and would otherwise be invisible to the
-  gate that is supposed to forbid it.
+- **No network** (§8): `make no-network` runs the full audit under a seccomp
+  profile that refuses `socket(AF_INET)`, `AF_INET6` and `AF_PACKET` — and a
+  stdlib-only control proves the refusal bites in both directions: without the
+  profile the same helper reports the socket was *allowed*, with it the call
+  returns `EPERM`. A gate that could pass with an inert filter would be
+  measuring nothing. The audit then has to be unchanged: exit 0, a parseable
+  envelope, no collector in `error`. The `socket()` trace of the write contract
+  stays, and the two do different jobs: that one proves no inet socket is ever
+  *created*, this one proves the audit does not *need* one. (Amended
+  2026-11-30: this bullet used to ask for a `DialContext` that panics on TCP
+  dial. There is no dialer to install it into — the two socket users hold a
+  constant unix path and a netlink call — and a hook invented for the test would
+  only assert that the hook is not called. The claim moved one layer down, where
+  the kernel applies it to the whole process tree, execs included.)
 - **systemd in CI**: privileged container with systemd, or a VM — assert
   `should_run_violations` logic on a deliberately failed unit, plus a
   crash-looping unit (`Restart=always`, `NRestarts>0`) and a timer-triggered

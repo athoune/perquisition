@@ -208,6 +208,27 @@ jobs:
       - name: the rule, its exceptions and the inventory cells
         run: make systemd-contract
 
+  # SPECS.md §11/§8: the full audit with a kernel that refuses AF_INET, AF_INET6
+  # and AF_PACKET at socket(2). A stdlib-only control asserts the refusal bites in
+  # both directions — allowed without the profile, EPERM with it — so a pass
+  # cannot mean the filter was inert. The audit must then be unchanged: no
+  # collector in `error`. The write contract keeps its `socket()` trace: that one
+  # proves no inet socket is ever created, this one proves nothing needs one.
+  no-network:
+    name: no network
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          # vendor/ carries every dependency (see the header).
+          cache: false
+      - name: the audit under a kernel that refuses AF_INET
+        run: make no-network
+
   # SPECS.md §11: a full live audit under strace, inside a pinned container.
   # Three properties the unit tests cannot see — no write-capable syscall on the
   # host filesystem, no socket family besides AF_UNIX (the Docker socket) and
