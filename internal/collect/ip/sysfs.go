@@ -229,12 +229,23 @@ func (r *run) applyAttr(in *iface, a attrRead) {
 
 	case "iflink":
 		iflink, err := strconv.Atoi(a.content)
-		if err != nil || iflink <= 0 {
+		if err != nil || iflink < 0 {
 			unparsable("iflink is not an interface number: " + strconv.Quote(a.content))
 			return
 		}
+		// Recorded before the semantic decision: the kernel answered, so the
+		// value is evidence whatever we make of it.
 		r.addSource(srcSysfs, a.path, outcomeRead, &a.content, nil)
-		in.iflink = intPtr(iflink)
+		// 0 is the kernel saying this device has no peer link. Every fallback
+		// tunnel reports it — tunl0, gre0, gretap0, erspan0, ip_vti0, sit0,
+		// ip6tnl0, ip6gre0 — which is every host with those modules loaded, so
+		// treating 0 as an unparsable *index* made `ip` partial on ordinary
+		// servers. It is not published as peer_index either: 0 is not an
+		// interface index, and a consumer joining on it would join nothing.
+		// The read stays in sources[], the peer stays null.
+		if iflink > 0 {
+			in.iflink = intPtr(iflink)
+		}
 	}
 }
 

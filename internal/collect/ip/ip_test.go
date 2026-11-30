@@ -704,3 +704,64 @@ func TestAddressesAreSortedWithNullDevFirst(t *testing.T) {
 		}
 	}
 }
+
+// A fallback tunnel reports iflink 0 — the kernel's "this device has no peer"
+// — and every host with the ipip/gre/sit modules loaded carries them: tunl0,
+// gre0, gretap0, erspan0, ip_vti0, sit0, ip6tnl0, ip6gre0. Reading 0 as an
+// unparsable *index* is what made `ip` report `partial` on ordinary servers
+// (§7 promises "complete" without root): the kernel's answer is evidence, a
+// null peer is the answer, and neither is a gap.
+func TestIflinkZeroIsANoPeerNotAGap(t *testing.T) {
+	files := fixtureMap()
+	files["/sys/class/net/gre0/address"] = ""
+	files["/sys/class/net/gre0/addr_len"] = "6"
+	files["/sys/class/net/gre0/mtu"] = "1476"
+	files["/sys/class/net/gre0/type"] = "778" // ARPHRD_IPGRE
+	files["/sys/class/net/gre0/operstate"] = "down"
+	files["/sys/class/net/gre0/flags"] = "0x80"
+	files["/sys/class/net/gre0/iflink"] = "0\n"
+	dir := enginetest.Tree(t, files)
+	enginetest.Symlink(t, dir, "../../../pci0000:00/0000:00:03.0", "sys/class/net/eth0/device")
+
+	res := collect(t, dir, enginetest.Options{}, nil)
+	d := dataOf(t, res)
+
+	gre, ok := ifaceNamed(d, "gre0")
+	if !ok {
+		t.Fatal("gre0 not published")
+	}
+	if gre.PeerIndex != nil {
+		t.Errorf("peer_index = %d: 0 is not an interface index, so there is no peer to publish",
+			*gre.PeerIndex)
+	}
+
+	// The kernel answered, and sources[] is where that answer stays: a null
+	// peer with the read behind it is not a silent gap (§1.3).
+	var row *source
+	for i := range d.Sources {
+		if p := d.Sources[i].Path; p != nil && *p == "class/net/gre0/iflink" {
+			row = &d.Sources[i]
+		}
+	}
+	if row == nil {
+		t.Fatalf("sources = %+v, want the gre0 iflink row", d.Sources)
+	}
+	if row.Outcome != outcomeRead {
+		t.Errorf("outcome = %s, want %s", row.Outcome, outcomeRead)
+	}
+	if row.Value == nil || *row.Value != "0" {
+		t.Errorf("value = %v, want \"0\" — the value the kernel printed", row.Value)
+	}
+
+	// And nothing in the result blames the file: this gap was the whole bug.
+	all := ""
+	if res.Error != nil {
+		all = res.Error.Message
+	}
+	for _, n := range res.Notes {
+		all += "\n" + n.Message
+	}
+	if strings.Contains(all, "iflink") {
+		t.Errorf("iflink is still reported as a gap: %s", all)
+	}
+}
