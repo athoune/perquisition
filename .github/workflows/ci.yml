@@ -78,6 +78,35 @@ jobs:
       - name: reproducible
         run: make repro-check
 
+  # SPECS.md §11: one audit per distribution, as root and as an unprivileged
+  # user, compared to the committed baselines under testdata/golden/amd64/.
+  #
+  # Baselines are per architecture (fedora's amd64 and arm64 images do not ship
+  # the same package set), and this runner is amd64: the arm64 baselines are
+  # checked the same way from an arm64 host, by whoever has one. The harness
+  # pulls its six images itself, builds a static linux/amd64 binary from this
+  # checkout, runs every audit with --network=none --read-only, and asserts
+  # beside the diff that our package count equals the image's own tally
+  # (dpkg-query/apk/rpm/pacman) and that no collector is `error` — the
+  # host-readers that read the runner's own kernel through the container are
+  # the one documented exception (testdata/golden/README.md).
+  #
+  # A failure here means a fact changed. Read the diff it prints and run
+  # `make golden-update` on an amd64 machine to re-baseline it; a green build
+  # is not worth a regenerated baseline nobody read.
+  golden:
+    name: golden integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: six distributions, root and unprivileged
+        run: make golden STRICT=1
+
   # SPECS.md §11: a full live audit under strace, inside a pinned container.
   # Three properties the unit tests cannot see — no write-capable syscall on the
   # host filesystem, no socket family besides AF_UNIX (the Docker socket) and
