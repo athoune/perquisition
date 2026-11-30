@@ -831,6 +831,27 @@ func buildViews(list listResult) map[string]*unitView {
 	for _, name := range sortedKeys(list.unitFiles) {
 		get(name).ufs = list.unitFiles[name]
 	}
+	// An instance has no unit file of its own: `list-unit-files` lists the
+	// template (`modprobe@.service`), never `modprobe@configfs.service`, and
+	// systemd answers for the instance with the template's unit-file state.
+	// §6.1 judges instances from `list-units`, so leaving the state empty made
+	// them neither candidates nor judged: on a real host the eight
+	// `modprobe@*` and `sshd@sshd-keygen` instances were counted as unjudged
+	// for that reason alone. Resolving the template is a fact the manager
+	// states, not a guess; an instance that has its own file is left alone.
+	for _, name := range sortedKeys(views) {
+		u := views[name]
+		if u.ufs != "" {
+			continue
+		}
+		tpl, ok := templateOf(name)
+		if !ok {
+			continue
+		}
+		if st, found := list.unitFiles[tpl]; found {
+			u.ufs = st
+		}
+	}
 	return views
 }
 
@@ -919,6 +940,25 @@ type showResult struct {
 // real instance puts its characters between the `@` and the dot.
 func isTemplate(name string) bool {
 	return strings.Contains(name, "@.")
+}
+
+// templateOf returns the template a unit name is an instance of. The instance
+// sits between `@` and the type suffix: `modprobe@configfs.service` is an
+// instance of `modprobe@.service`, and a template itself (`modprobe@.service`)
+// has no instance part, so it is not one.
+func templateOf(name string) (string, bool) {
+	at := strings.Index(name, "@")
+	if at < 0 {
+		return "", false
+	}
+	rest := name[at+1:]
+	dot := strings.LastIndex(rest, ".")
+	if dot <= 0 {
+		// No suffix, or an empty instance (`foo@.service`): that is the
+		// template, not an instance of one.
+		return "", false
+	}
+	return name[:at+1] + "." + rest[dot+1:], true
 }
 
 // templateNames lists the non-instantiated templates in a view set, sorted.
