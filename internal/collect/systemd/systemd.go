@@ -1982,13 +1982,20 @@ func triggersOf(ctx *engine.Context, activators map[string]row, files map[string
 	// the ones this host declares — an enabled timer nobody started yet is in
 	// the second and not the first, and it is still a timer.
 	union := map[string]bool{}
-	for name := range activators {
-		if activationKind(name) != "" {
-			union[name] = true
+	// A template (`pg_dump@.timer`) is a unit *file*, never a unit: systemd
+	// refuses it to `systemctl show`, and one refused name takes the whole
+	// batch's properties with it — measured on a real host, where five
+	// templates cost every socket its `listens[]`. The service half filters
+	// them for the same reason (§6.1.2's template note).
+	for _, table := range []map[string]row{activators} {
+		for name := range table {
+			if activationKind(name) != "" && !isTemplate(name) {
+				union[name] = true
+			}
 		}
 	}
 	for name := range files {
-		if activationKind(name) != "" {
+		if activationKind(name) != "" && !isTemplate(name) {
 			union[name] = true
 		}
 	}
