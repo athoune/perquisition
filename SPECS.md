@@ -485,7 +485,10 @@ Sources, in order:
 - candidate = `UnitFileState ∈ {enabled, linked}` **and**
   `ActiveState ∈ {inactive, failed}` **and**
   NOT (`Type = oneshot` AND `RemainAfterExit ≠ true`) — completed oneshots are
-  legitimately inactive;
+  legitimately inactive. The exception is deliberately written against both
+  states: a oneshot that *ran and failed* is still excused from
+  `should_run_violations`, and it is in `failed[]` with its cause — that array,
+  not this one, is where a oneshot's verdict is read (§13 finding 8);
 - `masked`, `static`, `indirect`, `alias`, `generated`, `transient` excluded;
 - a non-instantiated template (`getty@.service` — `@` with an empty instance) is
   never a candidate: it has no runtime state of its own, and systemd refuses it
@@ -3762,12 +3765,17 @@ the contract; these are the trade-offs behind it.
   asserts the socket's row, its decoded listeners, and that a timer carries
   none. A test that cannot fail for a missing field does not test it, and
   saying so out loud is cheaper than a check that quietly skips.
+- **`--pretty` is not the default on a TTY, in v1.** The binary's job is one
+  JSON document on STDOUT, handed to a local phase that parses it; a default
+  that changed the bytes depending on where they landed is the opposite of what
+  §3 asks of an audit. `--pretty` stays opt-in, and an operator who wants it
+  types it. Revisit only if a real workflow needs it — the audit is not a
+  terminal UI, it is an input.
 
 ### Still open
 
-1. Should `--pretty` be the default when STDOUT is a TTY (it never is over
-   SSH — probably not worth it)? Deferred on 2026-11-25: decide when a real
-   operator workflow needs it.
+Nothing. The last item — `--pretty` on a TTY — was decided on 2026-11-30 (see
+"Decided (2026-11-30)" above).
 
 ### Collector findings still to arbitrate
 
@@ -3804,13 +3812,14 @@ correctness gap in a v1 collector, not a feature.
    `Meta.Exclusive` gives the collector a wave of its own before the fan-out,
    so the window measures the host and not the audit. The scheduling mechanism
    is generic; `load` is currently its only user.
-8. **A failed oneshot is not a should-run violation.** §6.1's oneshot
-   exception is written against `ActiveState ∈ {inactive, failed}`, so a
-   oneshot that *ran and failed* is excused from `should_run_violations`. It
-   still appears in `failed[]` with its cause, so nothing is hidden, but the
-   classification is arguably wrong: an inactive oneshot completed, a failed
-   one did not. Either narrow the exception to `inactive`, or document that
-   `failed[]` is the array to read for oneshots.
+8. ~~**A failed oneshot is not a should-run violation.**~~ **Resolved by
+   decision, in the documentation.** The exception stays as written —
+   `ActiveState ∈ {inactive, failed}` — and §6.1 now says where the difference
+   is read: `failed[]` carries the cause, `should_run_violations` carries the
+   rule. Narrowing the exception to `inactive` would have moved a oneshot the
+   operator has to look at into the second array *and* left the first one
+   claiming something it had not checked; a reader who wants "ran and failed"
+   has one place to look, and it is the array that names the cause.
 9. **Container detection is a 2016 heuristic.** The skeleton already reads
    `/.dockerenv`, `/run/.containerenv`, `/run/systemd/container`,
    `/proc/1/cgroup` (including cgroup v2 spellings), `/proc/1/sched` (the
