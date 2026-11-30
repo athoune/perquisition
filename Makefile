@@ -35,7 +35,7 @@ CONTAINER_IMAGE ?= debian:bookworm-slim
 export CONTAINER_IMAGE
 
 .PHONY: all build build-norpm run test test-race cover vet lint ruff staticcheck \
-        equivalence mem-budget \
+        equivalence mem-budget systemd-contract \
         govulncheck mod-verify vendor-sync fmt check ci repro-check \
         check-schema fixture write-contract print-version release stubs vendor \
         tidy clean
@@ -118,7 +118,7 @@ vendor-sync:
 	fi
 
 # Every gate this repository promises, in the order CI runs them.
-ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema write-contract equivalence mem-budget
+ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema write-contract equivalence mem-budget systemd-contract
 	@echo "ci: all gates green"
 
 fmt:
@@ -185,6 +185,17 @@ golden-update:
 # non-root audit read a /etc/shadow a real image refuses.
 equivalence:
 	@python3 scripts/equivalence.py $(EQUIV_ARGS)
+
+# systemd contract (SPECS.md §11): a real systemd as PID 1 (privileged,
+# cgroup writable), seven fixture units named pq-* that exist to be judged one
+# way or another, and the cells §11 names — the rule, §13 finding 1 and 2's
+# exceptions, the socket-activated cell, and control_group as a slice. Two of
+# them double as the parseShow attribution regression (a unit keeps its own pid
+# and cgroup). It prints a NOTICE every run: §6.1 promises triggers[] and this
+# build does not publish it, so one half of §11's socket cell is asserted
+# nowhere until collect/systemd implements it.
+systemd-contract:
+	@python3 scripts/systemd-contract.py
 
 # Memory budget (SPECS.md §11, §4): the full audit under `docker run
 # --memory=256m`. The gate asserts that the measurement *exists* — a null peak

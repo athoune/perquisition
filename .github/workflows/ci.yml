@@ -154,6 +154,26 @@ jobs:
       - name: full audit under 256 MiB
         run: make mem-budget
 
+  # SPECS.md §11: a real systemd as PID 1 in a privileged container, seven
+  # fixture units, and the cells the rule must produce: the deliberately failed
+  # unit (violation + failed[]), §13 finding 1's crash loop (a violation),
+  # finding 2's timer-activated oneshot (not a violation), the socket-activated
+  # service (disabled + active + main_pid null), and control_group as the
+  # unit's own slice. The job also prints, on every run, the one cell it cannot
+  # assert: §6.1 promises triggers[] and this build does not publish it.
+  systemd-contract:
+    name: systemd contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: the rule, its exceptions and the inventory cells
+        run: make systemd-contract
+
   # SPECS.md §11: a full live audit under strace, inside a pinned container.
   # Three properties the unit tests cannot see — no write-capable syscall on the
   # host filesystem, no socket family besides AF_UNIX (the Docker socket) and
