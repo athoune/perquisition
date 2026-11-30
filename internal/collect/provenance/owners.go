@@ -66,9 +66,11 @@ type ownersLookup struct {
 func lookupOwners(ctx *engine.Context, wanted map[string]bool) ownersLookup {
 	out := ownersLookup{owners: map[string]*owner{}}
 	if len(wanted) == 0 {
-		// Nothing to attribute is not "nothing to read": the databases are
-		// still probed so the coverage says whether they would have answered.
-		// A caller with no paths gets an honest empty index, not a blind one.
+		// No path to attribute: no database is opened, and none is claimed to
+		// have been. The empty coverage block is what tells the caller (and the
+		// note it writes) that nothing was consulted — a caller that announced
+		// "no database was readable" from this would be reporting on files it
+		// never opened.
 		return out
 	}
 

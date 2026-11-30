@@ -397,3 +397,59 @@ func pathAt(t *testing.T, res *engine.Result, p string) pathEntry {
 	t.Fatalf("%s is not in the attribution: %v", p, paths)
 	return pathEntry{}
 }
+
+// A surface entirely inside an image never reaches the lookup: no database is
+// opened, so "no package database was readable" would be a claim about files
+// this run never touched — and this fixture has a perfectly readable dpkg.
+// The note has to say what the surface was instead.
+func TestImageOnlySurfaceDoesNotBlameTheDatabases(t *testing.T) {
+	overlay := "/var/lib/docker/overlay2/abc/merged/usr/sbin/nginx"
+	dir := dpkgFixture(t, map[string]string{overlay: "binary"})
+	enginetest.Symlink(t, dir, overlay, "/proc/600/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+
+	var said string
+	for _, n := range res.Notes {
+		if strings.Contains(n.Message, "no package database") {
+			said = n.Message
+		}
+	}
+	if strings.Contains(said, "was readable") {
+		t.Errorf("the note blames the databases for a surface of ours: %q", said)
+	}
+	if !strings.Contains(said, "no package database was consulted") {
+		t.Errorf("notes = %v; want what was not consulted, and why", res.Notes)
+	}
+	if !strings.Contains(said, "container image") {
+		t.Errorf("the note must name the cause: %q", said)
+	}
+
+	out := res.Data.(data)
+	if len(out.Coverage.Managers) != 0 {
+		t.Errorf("managers = %+v, want none: no lookup ran, so none may be reported",
+			out.Coverage.Managers)
+	}
+}
+
+// Same for a path that resolves to nothing: ownership was never asked, and a
+// null target is a reason of ours, not an unreadable database.
+func TestUnresolvedPathDoesNotBlameTheDatabases(t *testing.T) {
+	dir := dpkgFixture(t, map[string]string{"/usr/local/bin/app": "binary"})
+	enginetest.Symlink(t, dir, "/usr/bin/gone", "/proc/700/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+
+	var said string
+	for _, n := range res.Notes {
+		if strings.Contains(n.Message, "no package database") {
+			said = n.Message
+		}
+	}
+	if strings.Contains(said, "was readable") {
+		t.Errorf("the note blames the databases for a surface of ours: %q", said)
+	}
+	if !strings.Contains(said, "no resolvable target") {
+		t.Errorf("the note must name the cause: %q (notes: %v)", said, res.Notes)
+	}
+}
