@@ -57,6 +57,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -134,6 +135,16 @@ class Failure(Exception):
     pass
 
 
+# Progress goes to STDERR and is flushed as it is written: the harness runs on
+# slow machines (a pull over a thin link, an emulated container) and a command
+# that prints nothing for four minutes is indistinguishable from a hung one.
+VERBOSE = False
+
+
+def say(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
 def sh(cmd: list[str], stdin: str | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, input=stdin)
 
@@ -154,6 +165,7 @@ def build_binary(goarch: str) -> Path:
     """
     BIN_DIR.mkdir(exist_ok=True)
     out = BIN_DIR / f"perquisition-linux-{goarch}"
+    say(f"  building linux/{goarch} — this is `go build`, and the first one is slow")
     env = dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH=goarch)
     p = subprocess.run(
         ["go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w",
@@ -162,7 +174,24 @@ def build_binary(goarch: str) -> Path:
     )
     if p.returncode != 0:
         raise Failure("go build failed:\n" + p.stderr)
+    say(f"  built {out.relative_to(ROOT)} ({out.stat().st_size // 1024} KiB)")
     return out
+
+
+def ensure_image(case: Case) -> None:
+    """Pull the image if it is not local, with docker's own progress on STDERR.
+
+    Without this, the first `docker run` of a cold case is a multi-minute silence
+    — the exact shape of a hung command.
+    """
+    platform = case.platform or f"linux/{case.goarch}"
+    if sh(["docker", "image", "inspect", "--format", "{{.Id}}", case.image]).returncode == 0:
+        return
+    say(f"  pulling {case.image} ({platform}) — docker's progress follows")
+    p = subprocess.run(["docker", "pull", "--platform", platform, case.image],
+                       stdout=sys.stderr, stderr=sys.stderr)
+    if p.returncode != 0:
+        raise Failure(f"cannot pull {case.image} for {platform}")
 
 
 def run_audit(binary: Path, case: Case, mode: Mode) -> dict:
@@ -184,9 +213,15 @@ def run_audit(binary: Path, case: Case, mode: Mode) -> dict:
         case.image,
         "/usr/local/bin/perquisition", "--sample", "0",
     ]
-    p = sh(cmd)
+    if VERBOSE:
+        # The probe's per-collector progress goes straight to our stderr: on a
+        # slow host the question is "which collector is it on", and a captured
+        # pipe answers it only after the fact.
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+    else:
+        p = sh(cmd)
     if p.returncode != 0:
-        tail = "\n".join(p.stderr.strip().splitlines()[-12:])
+        tail = "\n".join((p.stderr or "").strip().splitlines()[-12:])
         raise Failure(f"audit failed in {case.image} as {mode.name}:\n{tail}")
     try:
         return json.loads(p.stdout)
@@ -434,12 +469,17 @@ def main() -> int:
                         help="comma-separated case names (default: all)")
     parser.add_argument("--mode", help="comma-separated modes: root,nobody")
     parser.add_argument("--keep", action="store_true", help="keep the raw runs in bin/golden-raw/")
+    parser.add_argument("--verbose", action="store_true",
+                        help="stream the probe's own per-collector progress on stderr")
     parser.add_argument("--strict", action="store_true",
                         help="a case with no baseline for this architecture fails instead of "
                              "being skipped (what CI should pass)")
     parser.add_argument("--platform", help="run every case on this platform "
                         "(e.g. linux/amd64, to check that the goldens are architecture-portable)")
     args = parser.parse_args()
+
+    global VERBOSE
+    VERBOSE = args.verbose
 
     try:
         cases = parse_cases(args.case)
@@ -462,19 +502,42 @@ def main() -> int:
                 binaries[arch] = build_binary(arch)
             return binaries[arch]
 
-        print(f"golden: linux/{NATIVE_ARCH}, {len(cases)} case(s) x {len(modes)} mode(s)",
-              file=sys.stderr)
+        say(f"golden: linux/{NATIVE_ARCH}, {len(cases)} case(s) x {len(modes)} mode(s)")
+
+        # Comparing against nothing is not a gate, it is a green run that measured
+        # nothing. Fail before pulling a single image, and name the fix.
+        baseline_dir = GOLDEN_DIR / NATIVE_ARCH
+        if not args.update and not baseline_dir.is_dir():
+            raise Failure(
+                f"no linux/{NATIVE_ARCH} baseline under {baseline_dir.relative_to(ROOT)}: "
+                f"there is nothing to compare against.\n"
+                f"  Run `make golden-update` on this machine to create it, review the diff, "
+                f"and commit {baseline_dir.relative_to(ROOT)}/.\n"
+                f"  (A baseline generated elsewhere or emulated is not this host's; the "
+                f"harness refuses to write one and would compare the wrong facts.)")
 
         GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
+        if args.update:
+            say(f"golden: writing baselines under {baseline_dir.relative_to(ROOT)} — "
+                f"review the diff before committing")
         raw_dir = BIN_DIR / "golden-raw"
         failures: list[str] = []
         diffs: list[tuple[str, str]] = []
 
         for case in cases:
+            platform = case.platform or f"linux/{case.goarch}"
+            say(f"  {case.name}: {case.image} ({platform})")
+            ensure_image(case)
             tally = image_tally(case)
+            if tally is not None:
+                say(f"  {case.name}: the image reports {tally} package(s) of its own")
+            binary = binary_for(case)
             for mode in modes:
                 label = f"{case.name}/{mode.name}"
-                env = run_audit(binary_for(case), case, mode)
+                say(f"  {label:24} running as {mode.user} …")
+                started = time.monotonic()
+                env = run_audit(binary, case, mode)
+                elapsed = time.monotonic() - started
                 if args.keep:
                     raw_dir.mkdir(parents=True, exist_ok=True)
                     (raw_dir / f"{case.name}-{mode.name}.json").write_text(
@@ -494,7 +557,7 @@ def main() -> int:
                             f"(generate it there)")
                         continue
                     path.write_text(json.dumps(fresh, indent=1, sort_keys=True) + "\n")
-                    print(f"  {label:24} updated", file=sys.stderr)
+                    say(f"  {label:24} updated in {elapsed:.1f}s")
                     continue
 
                 if not path.exists():
@@ -503,12 +566,12 @@ def main() -> int:
                             f"{label}: no baseline at {path.relative_to(ROOT)} "
                             f"(run `make golden-update` on a linux/{case.goarch} machine)")
                     else:
-                        print(f"  {label:24} skipped: no linux/{case.goarch} baseline",
-                              file=sys.stderr)
+                        say(f"  {label:24} skipped in {elapsed:.1f}s: "
+                            f"no linux/{case.goarch} baseline")
                     continue
                 golden = json.loads(path.read_text())
                 if fresh == golden:
-                    print(f"  {label:24} ok", file=sys.stderr)
+                    say(f"  {label:24} ok in {elapsed:.1f}s")
                     continue
 
                 found: list[str] = []

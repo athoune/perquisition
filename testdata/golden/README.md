@@ -5,15 +5,27 @@ binary half of `SPECS.md` §11. The unit tests pin parsers against fixtures; thi
 pins the whole envelope against a real image.
 
 ```sh
-make golden                 # compare against the baselines for this architecture
-make golden-update          # regenerate them, then review the diff
-python3 scripts/golden.py --case debian-12,alpine-3.22
-python3 scripts/golden.py --strict   # a case without a baseline fails (CI)
+make golden-update          # FIRST, on a machine with no baseline: creates it
+make golden                 # then compare against the baselines for this arch
+python3 scripts/golden.py --case debian-12,alpine-3.22   # iterate quickly
+python3 scripts/golden.py --verbose                      # the probe's own progress
+python3 scripts/golden.py --strict                       # a missing baseline fails (CI)
 ```
 
 Docker is the only requirement; the images are pulled on first use and the
 harness builds a static `linux/<arch>` binary itself (a stale `bin/` would be a
 gate measuring the previous commit).
+
+Progress goes to STDERR as it happens — the case, the platform, a pull with
+docker's own output, a build, then `running …` and `ok in 1.2s` per mode —
+because this runs on slow machines and an emulated container, and a command that
+prints nothing for four minutes is indistinguishable from a hung one.
+`--verbose` additionally streams the probe's per-collector lines.
+
+`make golden` **fails immediately** when there is no baseline for the host's
+architecture: comparing against nothing is a green run that measured nothing,
+and the message names `make golden-update` instead of spending ten minutes on
+pulls to conclude `skipped` twelve times.
 
 ## Layout
 
