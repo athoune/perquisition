@@ -145,6 +145,14 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		reasons = append(reasons, reason{rankParse, engine.CodeParseFailed,
 			fmt.Sprintf("%d malformed lines in /proc/modules were dropped", malformed)})
 	}
+	if n := missingRefcounts(procMods); n > 0 {
+		// The null is the host's fact, not a limit of ours, so it is named
+		// once here instead of leaving a reader to wonder which of the two
+		// produced it.
+		notes = append(notes, fmt.Sprintf(
+			"the kernel printed no refcount for %d loaded module(s) (the `-` column of /proc/modules): refcount is null for them, never 0",
+			n))
+	}
 	if truncated {
 		reasons = append(reasons, reason{rankBudget, engine.CodeBudget,
 			fmt.Sprintf("/proc/modules was cut at the %d-byte read budget: module counts are a lower bound", maxProcModules)})
@@ -284,6 +292,18 @@ func rankReasons(reasons []reason) []reason {
 // ignored: they vary per boot and must not enter the output (SPECS.md §1.6).
 // When maxProcModules cut the read, the trailing fragment of the last line is
 // dropped before parsing: a piece of a line is not a line.
+// missingRefcounts counts loaded modules whose refcount the kernel printed as
+// `-`: null for each of them, and a note's job to explain once.
+func missingRefcounts(mods []module) int {
+	n := 0
+	for _, m := range mods {
+		if m.RefCount == nil {
+			n++
+		}
+	}
+	return n
+}
+
 func readProcModules(ctx *engine.Context) (mods []module, malformed int, truncated bool, err error) {
 	b, truncated, err := ctx.Root.ReadFileLimited("/proc/modules", maxProcModules)
 	if err != nil {
@@ -308,10 +328,26 @@ func readProcModules(ctx *engine.Context) (mods []module, malformed int, truncat
 			continue
 		}
 		size, errSize := strconv.ParseUint(fields[1], 10, 64)
-		refcount, errRef := strconv.ParseInt(fields[2], 10, 64)
-		if errSize != nil || errRef != nil {
+		if errSize != nil {
 			malformed++
 			continue
+		}
+		// A `-` in the refcount column is the kernel's own spelling for "I do
+		// not track references for this module": Docker Desktop's build prints
+		// it for its out-of-tree modules, and a file where *every* line says
+		// it still names five modules with their sizes and their states.
+		// Null, never 0 — 0 would be a claim about references the kernel
+		// declined to state (§1.3), and calling the line malformed threw the
+		// names away instead (AGENTS rule 8: the unparsable fragment is ours
+		// to describe, not the host's file to be judged).
+		var refcount *int64
+		if fields[2] != "-" {
+			v, errRef := strconv.ParseInt(fields[2], 10, 64)
+			if errRef != nil {
+				malformed++
+				continue
+			}
+			refcount = &v
 		}
 		var usedBy []string
 		if fields[3] == "-" {
@@ -324,7 +360,7 @@ func readProcModules(ctx *engine.Context) (mods []module, malformed int, truncat
 		mods = append(mods, module{
 			Name:      fields[0],
 			SizeBytes: &size,
-			RefCount:  &refcount,
+			RefCount:  refcount,
 			State:     &state,
 			UsedBy:    usedBy,
 		})
