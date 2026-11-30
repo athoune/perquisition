@@ -1970,3 +1970,60 @@ func TestUnjudgedUnitsAreNamed(t *testing.T) {
 		t.Errorf("message = %q, want the list introduced as a sample", res.Error.Message)
 	}
 }
+
+// §6.1 judges an instance from `list-units`, and `list-unit-files` only lists
+// the template: `modprobe@configfs.service` has no file of its own, and
+// systemd answers its unit-file state with `modprobe@.service`'s. Leaving that
+// empty made eight instances unjudged on a real host (`modprobe@*` and
+// `sshd@sshd-keygen`) — a gap of ours, not a fact about the host.
+func TestInstanceInheritsTemplateUnitFileState(t *testing.T) {
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units:      "\n  pqmod@configfs.service loaded inactive dead Modprobe configfs\n",
+			unitFiles:  "\npqmod@.service static static\n",
+			activators: "",
+		})}
+	})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), want ok: a static instance is not a gap", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	var got *service
+	for i := range out.Services {
+		if out.Services[i].Name == "pqmod@configfs.service" {
+			got = &out.Services[i]
+		}
+	}
+	if got == nil {
+		t.Fatalf("services = %v, want the instance published", serviceNames(out))
+	}
+	if got.UnitFileState == nil || *got.UnitFileState != "static" {
+		t.Errorf("unit_file_state = %v, want static from pqmod@.service", got.UnitFileState)
+	}
+}
+
+// The same resolution has to reach the rule, not only the row: an instance of
+// an *enabled* template is a candidate like any other unit, which is exactly
+// what §6.1 promises when it says instances are judged from `list-units`.
+func TestInstanceOfEnabledTemplateIsJudged(t *testing.T) {
+	journalArgv := filepath.Join(t.TempDir(), "journalctl-argv.txt")
+	res := collect(t, "", "systemd", enginetest.Options{}, func(ctx *engine.Context) {
+		ctx.Exec.Path = []string{fakeSystemctl(t, scTranscripts{
+			units:     "\n  pqgetty@tty9.service loaded inactive dead Getty on tty9\n",
+			unitFiles: "\npqgetty@.service enabled enabled\n",
+			show: "Id=pqgetty@tty9.service\nActiveState=inactive\nSubState=dead\n" +
+				"UnitFileState=enabled\nType=simple\nConditionResult=yes\nNRestarts=0\n",
+			activators: "",
+		}), fakeJournalctl(t, journalTranscript, false, journalArgv)}
+	})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	out := res.Data.(data)
+	for _, v := range out.Violations {
+		if v.Name == "pqgetty@tty9.service" && v.Reason == reasonEnabledInactive {
+			return
+		}
+	}
+	t.Fatalf("violations = %+v, want pqgetty@tty9.service as enabled_inactive", out.Violations)
+}
