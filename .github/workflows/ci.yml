@@ -134,6 +134,11 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: false
+          # The build reads vendor/: the module cache is ~218 MB of
+          # Actions egress per job that this one never touches, and the
+          # account is metered on it. `make ci` runs this gate locally
+          # with the same vendor tree.
+          cache: false
       - name: live and --root must agree
         run: make equivalence
 
@@ -151,6 +156,11 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: false
+          # The build reads vendor/: the module cache is ~218 MB of
+          # Actions egress per job that this one never touches, and the
+          # account is metered on it. `make ci` runs this gate locally
+          # with the same vendor tree.
+          cache: false
       - name: full audit under 256 MiB
         run: make mem-budget
 
@@ -171,6 +181,11 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: false
+          # The build reads vendor/: the module cache is ~218 MB of
+          # Actions egress per job that this one never touches, and the
+          # account is metered on it. `make ci` runs this gate locally
+          # with the same vendor tree.
+          cache: false
       - name: the rule, its exceptions and the inventory cells
         run: make systemd-contract
 
