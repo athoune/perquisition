@@ -452,34 +452,15 @@
    "status": "partial"
   },
   "apparmor": {
-   "data": {
-    "aa_status": null,
-    "current": null,
-    "enabled": false,
-    "installed": null,
-    "profiles": null,
-    "service": null
-   },
+   "data": null,
    "duration_ms": 0,
    "error": null,
    "notes": [
     {
-     "message": "apparmor kernel module is not loaded on this host"
-    },
-    {
-     "message": "profile list unavailable (securityfs not mounted or AppArmor not loaded): lstat /sys/kernel/security/apparmor/profiles: no such file or directory"
-    },
-    {
-     "message": "our own confinement context unavailable: read /proc/1/attr/current: invalid argument"
-    },
-    {
-     "message": "service state not queried: init system unknown, systemctl fallback needs the init facts"
-    },
-    {
-     "message": "no /etc/apparmor.d: no profiles are installed on this host"
+     "message": "apparmor is not part of this golden: the host's LSM (/sys/module/apparmor, /sys/kernel/security, /proc/self/attr), not the image's confinement. See testdata/golden/README.md."
     }
    ],
-   "status": "ok"
+   "status": "_stripped"
   },
   "containers": {
    "data": {
@@ -580,7 +561,12 @@
    "data": null,
    "duration_ms": 0,
    "error": null,
-   "status": "ok"
+   "notes": [
+    {
+     "message": "cpu is not part of this golden: the host's CPU model, topology and features. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
   },
   "distribution": {
    "data": {
@@ -624,49 +610,24 @@
   "ip": {
    "data": null,
    "duration_ms": 0,
-   "error": {
-    "code": "incomplete_data",
-    "message": "class/net/erspan0/iflink: iflink is not an interface number: \"0\""
-   },
+   "error": null,
    "notes": [
     {
-     "message": "class/net/gre0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/gretap0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/ip6_vti0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/ip6gre0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/ip6tnl0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/ip_vti0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/sit0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/tunl0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "carrier is null on erspan0, gre0, gretap0, ip6_vti0, ip6gre0, ip6tnl0 and 3 more: the attribute is absent there or the kernel refuses it on that device (EINVAL/EOPNOTSUPP)"
+     "message": "ip is not part of this golden: the host's /sys/class/net. See testdata/golden/README.md."
     }
    ],
-   "status": "partial"
+   "status": "_stripped"
   },
   "kernelmodules": {
    "data": null,
    "duration_ms": 0,
-   "error": {
-    "code": "parse_error",
-    "message": "/proc/modules could not be understood: none of its 8 lines parsed"
-   },
-   "status": "error"
+   "error": null,
+   "notes": [
+    {
+     "message": "kernelmodules is not part of this golden: the host's /proc/modules and /sys/module. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
   },
   "load": {
    "data": null,
@@ -674,19 +635,21 @@
    "error": null,
    "notes": [
     {
-     "message": "sampling disabled (--sample 0): only since-boot percentages are reported"
+     "message": "load is not part of this golden: the host's uptime, load average and PSI. See testdata/golden/README.md."
     }
    ],
-   "status": "ok"
+   "status": "_stripped"
   },
   "machine": {
    "data": null,
    "duration_ms": 0,
-   "error": {
-    "code": "incomplete_data",
-    "message": "class/net/bonding_masters/address could not be read (failed): the NIC OUI check is incomplete"
-   },
-   "status": "partial"
+   "error": null,
+   "notes": [
+    {
+     "message": "machine is not part of this golden: the host's DMI and /sys entries. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
   },
   "network": {
    "data": {
@@ -2343,7 +2306,7 @@
       "outcome": "read",
       "path": "proc/net/dev",
       "source": "proc",
-      "value": "10 interfaces"
+      "value": null
      },
      {
       "detail": null,
@@ -2351,24 +2314,9 @@
       "path": "proc/net/xfrm_stat",
       "source": "proc",
       "value": "zero"
-     },
-     {
-      "detail": null,
-      "outcome": "read",
-      "path": "sys/module/wireguard",
-      "source": "sysfs",
-      "value": "present"
      }
     ],
-    "technologies": [
-     {
-      "configured": false,
-      "implementation": null,
-      "installed": true,
-      "instances": [],
-      "product": "wireguard"
-     }
-    ]
+    "technologies": []
    },
    "duration_ms": 0,
    "error": null,

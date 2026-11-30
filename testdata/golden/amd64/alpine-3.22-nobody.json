@@ -471,34 +471,15 @@
    "status": "partial"
   },
   "apparmor": {
-   "data": {
-    "aa_status": null,
-    "current": null,
-    "enabled": false,
-    "installed": null,
-    "profiles": null,
-    "service": null
-   },
+   "data": null,
    "duration_ms": 0,
    "error": null,
    "notes": [
     {
-     "message": "apparmor kernel module is not loaded on this host"
-    },
-    {
-     "message": "profile list unavailable (securityfs not mounted or AppArmor not loaded): lstat /sys/kernel/security/apparmor/profiles: no such file or directory"
-    },
-    {
-     "message": "our own confinement context unavailable: read /proc/1/attr/current: invalid argument"
-    },
-    {
-     "message": "service state not queried: init system is \"sysvinit\", not systemd"
-    },
-    {
-     "message": "no /etc/apparmor.d: no profiles are installed on this host"
+     "message": "apparmor is not part of this golden: the host's LSM (/sys/module/apparmor, /sys/kernel/security, /proc/self/attr), not the image's confinement. See testdata/golden/README.md."
     }
    ],
-   "status": "ok"
+   "status": "_stripped"
   },
   "containers": {
    "data": {
@@ -599,12 +580,17 @@
    "data": null,
    "duration_ms": 0,
    "error": null,
-   "status": "ok"
+   "notes": [
+    {
+     "message": "cpu is not part of this golden: the host's CPU model, topology and features. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
   },
   "distribution": {
    "data": {
     "corroboration": {
-     "/etc/alpine-release": "3.22.2"
+     "/etc/alpine-release": "3.22.8"
     },
     "files": [
      "/etc/os-release",
@@ -618,7 +604,7 @@
     "variant_id": null,
     "version": null,
     "version_codename": null,
-    "version_id": "3.22.2"
+    "version_id": "3.22.8"
    },
    "duration_ms": 0,
    "error": null,
@@ -643,49 +629,24 @@
   "ip": {
    "data": null,
    "duration_ms": 0,
-   "error": {
-    "code": "incomplete_data",
-    "message": "class/net/erspan0/iflink: iflink is not an interface number: \"0\""
-   },
+   "error": null,
    "notes": [
     {
-     "message": "class/net/gre0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/gretap0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/ip6_vti0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/ip6gre0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/ip6tnl0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/ip_vti0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/sit0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "class/net/tunl0/iflink: iflink is not an interface number: \"0\""
-    },
-    {
-     "message": "carrier is null on erspan0, gre0, gretap0, ip6_vti0, ip6gre0, ip6tnl0 and 3 more: the attribute is absent there or the kernel refuses it on that device (EINVAL/EOPNOTSUPP)"
+     "message": "ip is not part of this golden: the host's /sys/class/net. See testdata/golden/README.md."
     }
    ],
-   "status": "partial"
+   "status": "_stripped"
   },
   "kernelmodules": {
    "data": null,
    "duration_ms": 0,
-   "error": {
-    "code": "parse_error",
-    "message": "/proc/modules could not be understood: none of its 8 lines parsed"
-   },
-   "status": "error"
+   "error": null,
+   "notes": [
+    {
+     "message": "kernelmodules is not part of this golden: the host's /proc/modules and /sys/module. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
   },
   "load": {
    "data": null,
@@ -693,19 +654,21 @@
    "error": null,
    "notes": [
     {
-     "message": "sampling disabled (--sample 0): only since-boot percentages are reported"
+     "message": "load is not part of this golden: the host's uptime, load average and PSI. See testdata/golden/README.md."
     }
    ],
-   "status": "ok"
+   "status": "_stripped"
   },
   "machine": {
    "data": null,
    "duration_ms": 0,
-   "error": {
-    "code": "incomplete_data",
-    "message": "class/net/bonding_masters/address could not be read (failed): the NIC OUI check is incomplete"
-   },
-   "status": "partial"
+   "error": null,
+   "notes": [
+    {
+     "message": "machine is not part of this golden: the host's DMI and /sys entries. See testdata/golden/README.md."
+    }
+   ],
+   "status": "_stripped"
   },
   "network": {
    "data": {
@@ -771,9 +734,9 @@
       "name": "alpine-release",
       "release": null,
       "source": "alpine-base",
-      "source_version": "3.22.2-r0",
+      "source_version": "3.22.8-r0",
       "status": "present",
-      "version": "3.22.2-r0"
+      "version": "3.22.8-r0"
      },
      {
       "arch": "<arch>",
@@ -783,9 +746,9 @@
       "name": "apk-tools",
       "release": null,
       "source": "apk-tools",
-      "source_version": "2.14.9-r3",
+      "source_version": "2.14.13-r0",
       "status": "present",
-      "version": "2.14.9-r3"
+      "version": "2.14.13-r0"
      },
      {
       "arch": "<arch>",
@@ -795,9 +758,9 @@
       "name": "busybox",
       "release": null,
       "source": "busybox",
-      "source_version": "1.37.0-r19",
+      "source_version": "1.37.0-r20",
       "status": "present",
-      "version": "1.37.0-r19"
+      "version": "1.37.0-r20"
      },
      {
       "arch": "<arch>",
@@ -807,9 +770,9 @@
       "name": "busybox-binsh",
       "release": null,
       "source": "busybox",
-      "source_version": "1.37.0-r19",
+      "source_version": "1.37.0-r20",
       "status": "present",
-      "version": "1.37.0-r19"
+      "version": "1.37.0-r20"
      },
      {
       "arch": "<arch>",
@@ -819,9 +782,9 @@
       "name": "ca-certificates-bundle",
       "release": null,
       "source": "ca-certificates",
-      "source_version": "20250911-r0",
+      "source_version": "20261020-r0",
       "status": "present",
-      "version": "20250911-r0"
+      "version": "20261020-r0"
      },
      {
       "arch": "<arch>",
@@ -831,9 +794,9 @@
       "name": "libapk2",
       "release": null,
       "source": "apk-tools",
-      "source_version": "2.14.9-r3",
+      "source_version": "2.14.13-r0",
       "status": "present",
-      "version": "2.14.9-r3"
+      "version": "2.14.13-r0"
      },
      {
       "arch": "<arch>",
@@ -843,9 +806,9 @@
       "name": "libcrypto3",
       "release": null,
       "source": "openssl",
-      "source_version": "3.5.4-r0",
+      "source_version": "3.5.9-r0",
       "status": "present",
-      "version": "3.5.4-r0"
+      "version": "3.5.9-r0"
      },
      {
       "arch": "<arch>",
@@ -855,9 +818,9 @@
       "name": "libssl3",
       "release": null,
       "source": "openssl",
-      "source_version": "3.5.4-r0",
+      "source_version": "3.5.9-r0",
       "status": "present",
-      "version": "3.5.4-r0"
+      "version": "3.5.9-r0"
      },
      {
       "arch": "<arch>",
@@ -867,9 +830,9 @@
       "name": "musl",
       "release": null,
       "source": "musl",
-      "source_version": "1.2.5-r10",
+      "source_version": "1.2.5-r13",
       "status": "present",
-      "version": "1.2.5-r10"
+      "version": "1.2.5-r13"
      },
      {
       "arch": "<arch>",
@@ -879,9 +842,9 @@
       "name": "musl-utils",
       "release": null,
       "source": "musl",
-      "source_version": "1.2.5-r10",
+      "source_version": "1.2.5-r13",
       "status": "present",
-      "version": "1.2.5-r10"
+      "version": "1.2.5-r13"
      },
      {
       "arch": "<arch>",
@@ -903,9 +866,9 @@
       "name": "ssl_client",
       "release": null,
       "source": "busybox",
-      "source_version": "1.37.0-r19",
+      "source_version": "1.37.0-r20",
       "status": "present",
-      "version": "1.37.0-r19"
+      "version": "1.37.0-r20"
      },
      {
       "arch": "<arch>",
@@ -915,9 +878,9 @@
       "name": "zlib",
       "release": null,
       "source": "zlib",
-      "source_version": "1.3.1-r2",
+      "source_version": "1.3.2-r1",
       "status": "present",
-      "version": "1.3.1-r2"
+      "version": "1.3.2-r1"
      }
     ],
     "sources": [
@@ -1473,7 +1436,7 @@
       "outcome": "read",
       "path": "proc/net/dev",
       "source": "proc",
-      "value": "10 interfaces"
+      "value": null
      },
      {
       "detail": null,
@@ -1481,24 +1444,9 @@
       "path": "proc/net/xfrm_stat",
       "source": "proc",
       "value": "zero"
-     },
-     {
-      "detail": null,
-      "outcome": "read",
-      "path": "sys/module/wireguard",
-      "source": "sysfs",
-      "value": "present"
      }
     ],
-    "technologies": [
-     {
-      "configured": false,
-      "implementation": null,
-      "installed": true,
-      "instances": [],
-      "product": "wireguard"
-     }
-    ]
+    "technologies": []
    },
    "duration_ms": 0,
    "error": null,
