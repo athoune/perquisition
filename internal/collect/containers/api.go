@@ -138,6 +138,12 @@ type apiInfo struct {
 // socket that exists with no daemon behind it is a note, because a stale file
 // after an upgrade says nothing about this host's containers.
 func (s *scan) scanSockets() {
+	// One socket, two spellings: /var/run is a symlink to /run on every
+	// systemd host, and the configured ladder carries both paths. Dialing the
+	// same daemon twice published every container twice, under two identical
+	// runtime rows (measured on a real host: 12 rows for 6 containers). The
+	// resolved path is the identity, the way supervisors already treats its
+	// /var/run markers.
 	for _, rel := range s.cfg.Sockets {
 		if s.ctx.Err() != nil {
 			s.note("container inventory stopped: collector deadline reached")
@@ -204,6 +210,17 @@ func (s *scan) oneSocket(rel string) {
 		s.note("container socket %s: %s", rel, err)
 		s.addSource("socket", rel, svc.OutcomeFailed, strPtr(err.Error()))
 		return
+	}
+
+	// The resolved path is the identity: a second entry reaching the same socket
+	// is a second spelling, not a second daemon.
+	if canon, err := s.ctx.Root.Canonical(rel); err == nil {
+		if s.usedSockets[canon] {
+			s.addSource("socket", rel, svc.OutcomeRead,
+				strPtr("same socket as an earlier entry once resolved: not dialed twice"))
+			return
+		}
+		s.usedSockets[canon] = true
 	}
 
 	client := dockerapi.Dial(addr, dockerapi.Options{
@@ -329,6 +346,11 @@ func (s *scan) daemon(rel, runtimeID string, client *dockerapi.Client) *daemon {
 // incomplete data, not an absent container.
 func (s *scan) oneContainer(source, runtimeID string, client *dockerapi.Client, e apiEntry) {
 	full := e.ID
+	if s.ids[full] {
+		// Two runtimes naming one container is possible (a shared engine);
+		// one fact, one row.
+		return
+	}
 	s.ids[full] = true
 	short := shortID(full)
 
