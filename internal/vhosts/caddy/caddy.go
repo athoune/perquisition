@@ -37,6 +37,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -107,6 +108,19 @@ func (p *parser) Discover(env *vhosts.Env) []*vhosts.Instance {
 	for _, c := range append(append([]string{}, env.Cfg.Caddy.Autosave...), env.Cfg.Caddy.Caddyfile...) {
 		if _, err := env.Root.Stat(c); err != nil {
 			out := outcomeOf(err)
+			// A refused stat proves caddy exists only when its own directory
+			// answered (vhosts.Env.DirAnswers). caddy's autosave ladder starts
+			// at /root/.config/caddy/, and /root is 0700 on every stock host:
+			// treating that refusal as presence made every non-root audit
+			// publish a caddy instance nobody could verify, and the whole
+			// collector `partial`, for an engine that is not installed. The row
+			// keeps the refusal and says what it does not prove; `main` does not
+			// vote.
+			if out == vhosts.OutcomeDenied && !env.DirAnswers(vhosts.EngineCaddy, c) {
+				env.Record(c, out, "permission denied; "+path.Dir(c)+
+					" could not be stat'ed either, so this path says nothing about whether caddy is installed")
+				continue
+			}
 			env.Record(c, out, "")
 			if out != vhosts.OutcomeAbsent {
 				main = append(main, c)

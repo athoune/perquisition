@@ -407,6 +407,35 @@ func RelativePath(name string) string {
 // points plus an optional disabled tree" (everything except traefik's provider
 // table and caddy's two document shapes). It records the entry points that are
 // absent and returns one instance when at least one exists. The instance's
+// DirAnswers is the evidence half of a stat refusal (SPECS.md §6.13's
+// vocabulary, §7's caddy row).
+//
+// A stat of p fails with EACCES when an *ancestor* denies traversal, so the
+// refusal says nothing about p itself: on a stock host
+// /root/.config/caddy/autosave.json is unreachable because /root is 0700, and
+// caddy may or may not be installed. So the question is not "does p exist" but
+// "did we see the engine here at all" — and the only evidence a traversal
+// refusal can carry is a directory we *could* see and that belongs to the
+// engine: /var/lib/caddy proves caddy's state tree exists, /root proves
+// nothing about it.
+//
+// The chain is walked to the top because the engine's directory is not always
+// the immediate parent: /etc/haproxy/haproxy.cfg.d/x denies us on its own
+// mode while /etc/haproxy answers, and an Apache packaging is called
+// /etc/apache2 — hence the prefix match rather than equality.
+//
+// What it decides is only whether a refusal may vote on existence: the row
+// keeps `denied` either way (we *were* refused, which is what sources[] is
+// for). Engines call it before they build an instance from a refusal.
+func (env *Env) DirAnswers(engine, p string) bool {
+	for dir := path.Dir(p); dir != "/" && dir != "."; dir = path.Dir(dir) {
+		if _, err := env.Root.Stat(dir); err == nil {
+			return strings.HasPrefix(path.Base(dir), engine)
+		}
+	}
+	return false
+}
+
 // prefix is the directory of the first entry point, which is what every
 // engine's relative include anchors to.
 func SimpleDiscover(env *Env, engine, name string, main, disabled []string) []*Instance {
@@ -423,6 +452,17 @@ func SimpleDiscover(env *Env, engine, name string, main, disabled []string) []*I
 				out, detail = OutcomeDenied, "permission denied"
 			case !errors.Is(err, fs.ErrNotExist):
 				out, detail = OutcomeFailed, err.Error()
+			}
+			// "Refused" proves the engine is here only when we reached its own
+			// directory first (see DirAnswers). A refusal that proves nothing
+			// still lands in sources[] with its reason, and still does not
+			// vote: the old code built an instance from every non-absent stat,
+			// which made a non-root audit of a host with no such engine report
+			// `partial` for a home directory it could not enter.
+			if out == OutcomeDenied && !env.DirAnswers(engine, p) {
+				env.Record(p, out, detail+"; "+path.Dir(p)+" could not be stat'ed either, "+
+					"so this path says nothing about whether the engine is installed")
+				continue
 			}
 			env.Record(p, out, detail)
 			if out != OutcomeAbsent {
@@ -448,9 +488,11 @@ func SimpleDiscover(env *Env, engine, name string, main, disabled []string) []*I
 			inst.Issues = append(inst.Issues, Issue{Outcome: OutcomeNotAttempted, Path: extra})
 		}
 	default:
-		// The entry point exists but was refused, so the engine is present and
-		// this collector cannot see it. A stat that failed for another reason
-		// lands here too: it is a gap, not "no web server".
+		// The entry point was refused *after* its own directory answered, so
+		// the engine is present and this collector cannot see it (§7). A stat
+		// that failed for another reason lands here too: it is a gap, not
+		// "no web server". A refusal that could not even confirm the
+		// directory never gets here.
 		inst.RootDir = path.Dir(refused[0])
 		inst.Main = refused[:1]
 	}
