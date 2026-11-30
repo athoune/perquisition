@@ -1580,3 +1580,77 @@ func derefStr(p *string) any {
 	}
 	return *p
 }
+
+// The order systemd 252 really prints with this collector's own property list
+// (source 4): `MainPID` and `ControlGroup` BEFORE `Id=`, `ActiveState` after.
+//
+//	line  Systemd prints   which block it belongs to
+//	────  ───────────────   ─────────────────────────
+//	1     MainPID=0         pq-failed  ← its own block's head
+//	2     Id=pq-failed.service
+//	3     ActiveState=failed
+//	4     MainPID=211       pq-long    ← ditto
+//	5     Id=pq-long.service
+//
+// A parser that attaches lines as they stream credits block 4's pid and cgroup
+// to pq-failed — and those two fields are the join of §3.1 (§6.1's inventory
+// half). Measured on a fixture container, where pq-failed published
+// MainPID 211 and control_group /system.slice/pq-long.service while pq-long
+// published null for both. Silent, because every other property comes after
+// `Id=` and lands correctly.
+func TestParseShowKeepsPropertiesWithTheirOwnIdentityLine(t *testing.T) {
+	out := "" +
+		"Type=simple\n" +
+		"MainPID=0\n" +
+		"ControlGroup=\n" +
+		"Id=pq-failed.service\n" +
+		"ActiveState=failed\n" +
+		"SubState=failed\n" +
+		"UnitFileState=enabled\n" +
+		"\n" +
+		"Type=simple\n" +
+		"MainPID=211\n" +
+		"ControlGroup=/system.slice/pq-long.service\n" +
+		"Id=pq-long.service\n" +
+		"ActiveState=active\n" +
+		"SubState=running\n" +
+		"UnitFileState=enabled\n"
+
+	det, refs, unparsed, noDelimiter := parseShow(out)
+	if noDelimiter {
+		t.Fatal("identity lines are present; nothing may be reported as unattributable")
+	}
+	if len(det) != 2 || len(refs) != 2 {
+		t.Fatalf("det=%v refs=%v, want two units", det, refs)
+	}
+
+	failed := det["pq-failed.service"]
+	if failed == nil || failed.ActiveState != "failed" || failed.SubState != "failed" {
+		t.Fatalf("pq-failed = %+v", failed)
+	}
+	if failed.Type == nil || *failed.Type != "simple" {
+		t.Errorf("pq-failed type = %v, want simple — its block's head must not be dropped", failed.Type)
+	}
+	long := det["pq-long.service"]
+	if long == nil || long.ActiveState != "active" || long.SubState != "running" {
+		t.Fatalf("pq-long = %+v", long)
+	}
+
+	// The join itself: each unit holds its own pid and cgroup, or neither.
+	if ref := refs["pq-failed.service"]; ref == nil || ref.mainPID != nil || ref.controlGroup != nil {
+		t.Fatalf("pq-failed runtime = %+v, want no pid and no cgroup: systemd reports MainPID=0 and an empty ControlGroup for it", ref)
+	}
+	ref := refs["pq-long.service"]
+	if ref == nil {
+		t.Fatal("pq-long has no runtime block")
+	}
+	if ref.mainPID == nil || *ref.mainPID != 211 {
+		t.Errorf("pq-long main_pid = %v, want 211", ref.mainPID)
+	}
+	if ref.controlGroup == nil || *ref.controlGroup != "/system.slice/pq-long.service" {
+		t.Errorf("pq-long control_group = %v, want its own slice", ref.controlGroup)
+	}
+	if unparsed != 0 {
+		t.Errorf("unparsed = %d, want 0: every line was readable", unparsed)
+	}
+}
