@@ -125,10 +125,22 @@ type pathEntry struct {
 	// Shadowed lists other PATH directories holding a file of the same name.
 	// The classic finding: the app that runs is not the packaged one.
 	Shadowed []string `json:"shadowed,omitempty"`
+	// Go is what the binary says about itself when it is a Go program
+	// (`debug/buildinfo`): main module, toolchain, VCS stamp and linked
+	// modules. Null for everything else — a C binary, a shell script, a path
+	// we were not allowed to read. Never set for a foreign path: a container's
+	// binary is not at that name on the host.
+	Go *goInfo `json:"go,omitempty"`
 
 	// shadowOnly marks a candidate added only to be attributed; it must not
 	// grow its own shadow list, or the scan would recurse over the system.
 	shadowOnly bool
+	// running marks a path a process actually executed, as opposed to one an
+	// offline walk found on disk. The build-info pass reads only these: the
+	// question §6.21 asks is about an application that *runs*, and reading a
+	// whole image's /opt to answer it would turn a bounded pass into a walk of
+	// the tree (§1.4).
+	running bool
 	// foreign marks a path named only by processes in another mount
 	// namespace: the string is meaningful there, and the file at that name on
 	// the host is a different one. It is published with `location:
@@ -257,6 +269,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 			// inode disappear: the state describes the process side.
 			e.State = stateDeleted
 		}
+		e.running = true
 		if hit.fromForeign {
 			e.foreign = true
 		}
@@ -281,6 +294,9 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	}
 
 	resolveEntries(ctx, entries)
+	// The binary's own statement comes after resolution, because it needs the
+	// file that actually runs, and before attribution, which does not care.
+	buildUnreadable, buildCapped := fillGoBuildInfo(ctx, entries)
 	addShadows(ctx, entries)
 
 	// Every entry that does not reach `wanted` is excluded for a reason of
@@ -335,6 +351,16 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		notes = append(notes, fmt.Sprintf(
 			"%d path(s) are run both by a host process and by one in another mount namespace: the row describes the host's file, and the container's is not attributable here",
 			surf.shared))
+	}
+	if len(buildUnreadable) > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"%d executable(s) could not be read for Go build information: %s",
+			len(buildUnreadable), shortList(buildUnreadable, 6)))
+	}
+	if buildCapped > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"our own build-info budget (%d binaries, %s) stopped the pass: %d executable(s) were not inspected",
+			maxBuildInfos, buildInfoBudget, buildCapped))
 	}
 
 	repos, repoProblems := readRepos(ctx)

@@ -549,3 +549,126 @@ func noteText(res *engine.Result) string {
 	}
 	return b.String()
 }
+
+// copySelfExecutable puts this test binary in the fixture. It is a real Go
+// program carrying real build information, which is the only honest way to
+// exercise debug/buildinfo: a hand-built header would test the format we
+// imagine instead of the one the toolchain writes.
+func copySelfExecutable(t *testing.T, root, name string) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatalf("locate the test binary: %v", err)
+	}
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatalf("read the test binary: %v", err)
+	}
+	p := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(name, "/")))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatalf("mkdir for %s: %v", name, err)
+	}
+	if err := os.WriteFile(p, data, 0o755); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+}
+
+// A path no package owns is still something, and a Go program says exactly
+// what: the toolchain that built it and the modules it was linked with. This is
+// the "out-of-distro service" case §12 named.
+func TestGoBinaryPublishesItsBuildInfo(t *testing.T) {
+	dir := dpkgFixture(t, nil)
+	copySelfExecutable(t, dir, "/opt/tool")
+	enginetest.Symlink(t, dir, "/opt/tool", "/proc/100/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	e := pathAt(t, res, "/opt/tool")
+
+	if e.Go == nil {
+		t.Fatal("go = nil; want the test binary's build information")
+	}
+	if !strings.HasPrefix(e.Go.GoVersion, "go1.") {
+		t.Errorf("go_version = %q; want the toolchain that built it", e.Go.GoVersion)
+	}
+	if e.Go.Deps == nil {
+		t.Error("deps = null; want [] — a consumer must not special-case it")
+	}
+	if e.Owner != nil {
+		t.Errorf("owner = %+v; want null: /opt/tool is not installed by a package", e.Owner)
+	}
+}
+
+// A container's binary is not at that name on the host, so there is nothing to
+// read. The fixture *is* a real Go binary, which is what makes this an
+// assertion: reading it would publish build information under a path it does
+// not belong to.
+func TestForeignBinaryIsNotRead(t *testing.T) {
+	dir := dpkgFixture(t, nil)
+	copySelfExecutable(t, dir, "/opt/tool")
+	enginetest.Symlink(t, dir, "mnt:[4026531840]", "/proc/1/ns/mnt")
+	enginetest.Symlink(t, dir, "mnt:[4026533000]", "/proc/700/ns/mnt")
+	enginetest.Symlink(t, dir, "/opt/tool", "/proc/700/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	e := pathAt(t, res, "/opt/tool")
+
+	if e.Go != nil {
+		t.Fatalf("go = %+v; want nil: a foreign path is not the host's file", e.Go)
+	}
+	if n := noteText(res); strings.Contains(n, "Go build information") {
+		t.Errorf("notes = %q; want no build-info note: nothing was attempted on a foreign path", n)
+	}
+}
+
+// The normal case on a host full of C binaries: no build information, and no
+// note pretending that is a problem.
+func TestNonGoFileHasNoBuildInfo(t *testing.T) {
+	dir := dpkgFixture(t, map[string]string{"/opt/script.sh": "#!/bin/sh\n"})
+	enginetest.Symlink(t, dir, "/opt/script.sh", "/proc/100/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	e := pathAt(t, res, "/opt/script.sh")
+
+	if e.Go != nil {
+		t.Fatalf("go = %+v; want nil for a shell script", e.Go)
+	}
+	if n := noteText(res); strings.Contains(n, "Go build information") {
+		t.Errorf("notes = %q; want no build-info note for a non-Go file", n)
+	}
+}
+
+// A file we are not allowed to open is a limit of ours, and it is named: the
+// null next to it must not read as "not a Go program".
+func TestUnreadableBinaryIsNamed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads the file; the permission branch needs a non-root runner")
+	}
+	dir := dpkgFixture(t, map[string]string{"/opt/secret": "binary"})
+	enginetest.Symlink(t, dir, "/opt/secret", "/proc/100/exe")
+	secret := filepath.Join(dir, "opt", "secret")
+	if err := os.Chmod(secret, 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(secret, 0o644) })
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	if n := noteText(res); !strings.Contains(n, "could not be read for Go build information") {
+		t.Errorf("notes = %q; want the refused file named", n)
+	}
+}
+
+// On an offline image the surface is a walk of /opt, /usr/local and /srv: those
+// files exist, and pulling build information out of each would turn a bounded
+// pass into a tree scan. §6.21 asks about an application that *runs*, and a walk
+// cannot say what runs — the same reason its surface is a fallback.
+func TestWalkedBinaryIsNotRead(t *testing.T) {
+	dir := dpkgFixture(t, nil)
+	copySelfExecutable(t, dir, "/opt/tool")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{Offline: true})
+	e := pathAt(t, res, "/opt/tool")
+
+	if e.Go != nil {
+		t.Fatalf("go = %+v; want nil: a walked file is not a running program", e.Go)
+	}
+}

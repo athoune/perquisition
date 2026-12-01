@@ -868,7 +868,9 @@ registry/OCI image inspection. If language ecosystems become a requirement, the
 cheap high-value subset is *Go binaries*: `debug/buildinfo.ReadFile` (stdlib,
 one read per binary, no exec) returns the embedded module list of any Go
 program — exactly the "out-of-distro service" case of `TODO.md:137`.
-Candidate, not v1 (§12).
+**Shipped**: it lives in §6.21 as `paths[].go`, on the surface `provenance`
+already walks, and it reads through the audited root instead of `ReadFile`'s
+host path (§1.2).
 
 **Costs**: ~50 ms and a few MB of text on a normal host; the 15 s budget is
 generous. Non-root: host package DBs are world-readable → complete; container
@@ -2489,6 +2491,22 @@ be read is not evidence of sharing — without root most `/proc/<pid>/ns` entrie
 are refused — so such a path is treated as the host's, exactly as before, and
 the coverage limits of a non-root surface are the ones already stated above.
 
+**A binary says what it is.** A path no package owns is still *something*, and
+a Go program states it: `debug/buildinfo` reads the main module, the toolchain
+version, the `-buildvcs` stamp and the linked module list out of the file
+itself, published as `paths[].go`. It is read through the audited root — never
+by host path — so an offline audit reads the image's binary and never the
+operator's (§1.2). Four kinds of path are never read: one no process ran (an
+offline walk, or a shadow candidate — the pass is about an application that
+*runs*, and reading a whole image's `/opt` would turn it into a tree scan), a
+foreign-namespace row (a container's binary is not at that name on the host), a
+row whose `state` is not `ok` (there is nothing at it), and anything past the
+pass's budget (256 binaries, 2 s), which is named with its count. A file we were
+not allowed to open is named too, because `go: null` means both "a C binary" and
+"a file we could not open", and a note is what keeps those apart. `deps[]` is
+sorted and is always an array; a `"(devel)"` module version is published as the
+binary states it, never tidied into something plausible.
+
 **Shadowing.** For every attributed path, the same basename in the other
 configured `PATH` directories is attributed too (`shadowed[]` both ways). The
 finding is the classic one: `/usr/local/bin/foo` runs, the packaged
@@ -2536,7 +2554,14 @@ of hidden. A log that rotated is an absence that proves nothing, which is why
                  "arch": "amd64", "source": "mawk",
                  "db": "/var/lib/dpkg/status" },   // null when no package claims it
       "location": "distro",
-      "shadowed": ["/usr/local/bin/awk"] },        // omitted when none
+      "shadowed": ["/usr/local/bin/awk"],       // omitted when none
+      "go": {                          // Go programs only; omitted otherwise
+        "module": "github.com/athoune/perquisition",
+        "version": "(devel)",
+        "go_version": "go1.27.4",
+        "vcs_revision": "…",           // omitted when the build is not stamped
+        "vcs_modified": false,         // omitted likewise
+        "deps": [ { "path": "golang.org/x/sys", "version": "v0.31.0" } ] } },
   ],
   "repos":   [ { "manager": "apt", "file": "…/docker.list", "line": 1,
                  "id": null, "url": "https://download.docker.com/linux/debian",
@@ -3583,7 +3608,7 @@ a candidate collector for the probe only if it is a cheap file read.
 
 | Target | Cost in the probe | Value |
 |---|---|---|
-| Go binaries outside the distro (`/opt`, `/usr/local`, `/srv`) | `debug/buildinfo.ReadFile` — stdlib, one read per binary, no exec | **high**: gives the embedded module list + version of every Go service, which is the "out-of-distro root service" case of `TODO.md:137` |
+| Go binaries outside the distro (`/opt`, `/usr/local`, `/srv`) | `debug/buildinfo.Read` through `ctx.Root` — stdlib, one read per binary, no exec | **shipped** (§6.21, `paths[].go`): main module, toolchain, VCS stamp and linked modules for every host binary the surface names — the "out-of-distro root service" case of `TODO.md:137` |
 | snap | `/snap/*/current/meta/snap.yaml` | medium: a parallel package universe, currently invisible |
 | flatpak | `/var/lib/flatpak/app/*/*/*/metadata` | low on servers, medium on workstations |
 | Nix store | names under `/nix/store` encode name-version | medium on Nix hosts only |
