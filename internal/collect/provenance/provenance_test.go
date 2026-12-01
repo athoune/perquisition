@@ -716,3 +716,32 @@ func TestUsrMergeAliasIsNotAShadow(t *testing.T) {
 		}
 	}
 }
+
+// The summary has to add up, and it must not call a container's path
+// hand-installed: three rows, three buckets, and the parts equal the whole.
+func TestCoverageSplitsPathsThreeWays(t *testing.T) {
+	dir := dpkgFixture(t, map[string]string{
+		"/usr/sbin/nginx": "binary", // a package claims it
+		"/opt/hand":       "binary", // the host has it, nothing claims it
+		"/opt/contained":  "binary", // named by a container, not the host's file
+	})
+	enginetest.Symlink(t, dir, "mnt:[4026531840]", "/proc/1/ns/mnt")
+	enginetest.Symlink(t, dir, "mnt:[4026531840]", "/proc/100/ns/mnt")
+	enginetest.Symlink(t, dir, "/usr/sbin/nginx", "/proc/100/exe")
+	enginetest.Symlink(t, dir, "mnt:[4026531840]", "/proc/200/ns/mnt")
+	enginetest.Symlink(t, dir, "/opt/hand", "/proc/200/exe")
+	enginetest.Symlink(t, dir, "mnt:[4026533000]", "/proc/700/ns/mnt")
+	enginetest.Symlink(t, dir, "/opt/contained", "/proc/700/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	c := res.Data.(data).Coverage
+
+	if c.Paths != 3 || c.Owned != 1 || c.ContainerOverlay != 1 || c.Unowned != 1 {
+		t.Fatalf("coverage = paths %d, owned %d, container_overlay %d, unowned %d; want 3/1/1/1",
+			c.Paths, c.Owned, c.ContainerOverlay, c.Unowned)
+	}
+	if c.Paths != c.Owned+c.ContainerOverlay+c.Unowned {
+		t.Errorf("paths %d != owned %d + container_overlay %d + unowned %d: the parts must add up",
+			c.Paths, c.Owned, c.ContainerOverlay, c.Unowned)
+	}
+}
