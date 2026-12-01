@@ -672,3 +672,47 @@ func TestWalkedBinaryIsNotRead(t *testing.T) {
 		t.Fatalf("go = %+v; want nil: a walked file is not a running program", e.Go)
 	}
 }
+
+// Every merged-usr host has /sbin → usr/sbin. A process that execs /sbin/nginx
+// runs the packaged /usr/sbin/nginx, and dpkg records the canonical name — so
+// resolving only file-level symlinks published the path as belonging to no
+// package, which is the "installed by hand" claim this collector exists to
+// avoid. Measured on a real host: 18 packaged binaries read that way.
+func TestUsrMergeInvocationIsAttributedToThePackage(t *testing.T) {
+	dir := dpkgFixture(t, map[string]string{"/usr/sbin/nginx": "binary"})
+	enginetest.Symlink(t, dir, "usr/sbin", "/sbin")
+	enginetest.Symlink(t, dir, "/sbin/nginx", "/proc/100/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	e := pathAt(t, res, "/sbin/nginx")
+
+	if e.Target == nil || *e.Target != "/usr/sbin/nginx" {
+		t.Fatalf("target = %v; want the canonical /usr/sbin/nginx", e.Target)
+	}
+	if e.Owner == nil || e.Owner.Name != "nginx" {
+		t.Fatalf("owner = %+v; want dpkg/nginx: the package owns the file, not the spelling", e.Owner)
+	}
+}
+
+// The same alias seen from the other side: /sbin/nginx exists, and it is the
+// file /usr/sbin/nginx already is. It is not a competing binary, so it is not a
+// shadow — publishing it invented an unowned duplicate of every packaged
+// binary on the host and inflated the unowned count.
+func TestUsrMergeAliasIsNotAShadow(t *testing.T) {
+	dir := dpkgFixture(t, map[string]string{"/usr/sbin/nginx": "binary"})
+	enginetest.Symlink(t, dir, "usr/sbin", "/sbin")
+	enginetest.Symlink(t, dir, "/usr/sbin/nginx", "/proc/100/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	e := pathAt(t, res, "/usr/sbin/nginx")
+
+	if len(e.Shadowed) != 0 {
+		t.Errorf("shadowed = %v; want none: /sbin/nginx is the same file", e.Shadowed)
+	}
+	out := res.Data.(data)
+	for _, p := range out.Paths {
+		if p.Path == "/sbin/nginx" {
+			t.Errorf("paths[] carries /sbin/nginx; want no duplicate row for one file")
+		}
+	}
+}
