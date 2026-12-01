@@ -129,6 +129,12 @@ type pathEntry struct {
 	// shadowOnly marks a candidate added only to be attributed; it must not
 	// grow its own shadow list, or the scan would recurse over the system.
 	shadowOnly bool
+	// foreign marks a path named only by processes in another mount
+	// namespace: the string is meaningful there, and the file at that name on
+	// the host is a different one. It is published with `location:
+	// container_overlay` and no owner, and it is never resolved through the
+	// host's symlinks — that chain would describe the host's file.
+	foreign bool
 }
 
 // owner is the package that installed Target.
@@ -251,6 +257,9 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 			// inode disappear: the state describes the process side.
 			e.State = stateDeleted
 		}
+		if hit.fromForeign {
+			e.foreign = true
+		}
 	}
 
 	surface := surfaceProc
@@ -279,8 +288,14 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	// has to keep those reasons apart, because "the databases are unreadable"
 	// is not one of them.
 	wanted := map[string]bool{}
-	var unresolved, overlay int
+	var unresolved, overlay, foreignPaths int
 	for _, e := range entries {
+		if e.foreign {
+			// Named by a container's namespace: the host's file lists do not
+			// describe that file, so asking them would manufacture an owner.
+			foreignPaths++
+			continue
+		}
 		if e.Target == nil {
 			unresolved++
 			continue
@@ -311,6 +326,17 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		}
 	}
 
+	if surf.foreign > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"%d path(s) are named by a process in another mount namespace (a container) and are not the host's file at that name: published with location %s and no owner, because the image's database is §6.18's",
+			surf.foreign, locationContainer))
+	}
+	if surf.shared > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"%d path(s) are run both by a host process and by one in another mount namespace: the row describes the host's file, and the container's is not attributable here",
+			surf.shared))
+	}
+
 	repos, repoProblems := readRepos(ctx)
 	problems = append(problems, repoProblems...)
 	hist, histProblems := readHistory(ctx)
@@ -334,6 +360,10 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 			}
 			if overlay > 0 {
 				causes = append(causes, fmt.Sprintf("%d inside a container image", overlay))
+			}
+			if foreignPaths > 0 {
+				causes = append(causes, fmt.Sprintf(
+					"%d named by a process in another mount namespace", foreignPaths))
 			}
 			notes = append(notes, fmt.Sprintf(
 				"no package database was consulted: the surface is %d path(s), %s, so nothing here says whether the databases are readable",
@@ -422,6 +452,24 @@ func resolveEntries(ctx *engine.Context, entries map[string]*pathEntry) {
 
 // resolveEntry resolves one path in place.
 func resolveEntry(ctx *engine.Context, e *pathEntry) {
+	if e.foreign {
+		// Resolving through the host's root would answer the wrong question:
+		// the chain belongs to the image's namespace, and `/bin/bash` there is
+		// not `/bin/bash` here. The host's view of the *name* is still the only
+		// state we can state, and it is not an attribution.
+		if e.State != stateDeleted {
+			switch _, err := ctx.Root.Stat(e.Path); {
+			case err == nil:
+				e.State = stateOK
+			case errors.Is(err, fs.ErrNotExist):
+				e.State = stateMissing
+			default:
+				e.State = stateUnreadable
+			}
+		}
+		e.Location = locationContainer
+		return
+	}
 	state, target, chain, alts := resolvePath(ctx, e.Path)
 	// A process whose executable was replaced on disk keeps that fact whatever
 	// the path resolves to now: the running inode is still the old file.
