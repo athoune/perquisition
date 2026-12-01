@@ -3787,10 +3787,10 @@ the contract; these are the trade-offs behind it.
 Nothing. The last item — `--pretty` on a TTY — was decided on 2026-11-30 (see
 "Decided (2026-11-30)" above).
 
-### Collector findings still to arbitrate
+### Collector findings — arbitrated
 
-Raised in review, not yet decided — listed so they are not lost. Each is a
-correctness gap in a v1 collector, not a feature.
+Raised in review and settled; the list stays as the record, each entry saying
+what closed it. Each was a correctness gap in a v1 collector, not a feature.
 
 1. ~~**`systemd` misses the most common real failure.**~~ **Resolved in the
    collector**: `SubState` and `NRestarts` are read, and `auto-restart` is a
@@ -3830,12 +3830,24 @@ correctness gap in a v1 collector, not a feature.
    operator has to look at into the second array *and* left the first one
    claiming something it had not checked; a reader who wants "ran and failed"
    has one place to look, and it is the array that names the cause.
-9. **Container detection is a 2016 heuristic.** The skeleton already reads
-   `/.dockerenv`, `/run/.containerenv`, `/run/systemd/container`,
-   `/proc/1/cgroup` (including cgroup v2 spellings), `/proc/1/sched` (the
-   initial-namespace PID, which survives cgroup v2) and overlay mounts — but
-   the verdict and its weights still need calibration on real Kubernetes hosts
-   before `is_container` is trusted.
+9. ~~**Container detection is a 2016 heuristic.**~~ **Resolved as far as a
+   non-pod host can settle it.** Two audits of the same machine — a KVM guest
+   with an overlay rootfs, six Docker containers and cgroup v2 — answered
+   `is_container: false` while `mount:overlay` was recorded as a signal: the
+   false positive the heuristic was feared for does not happen, and the local
+   phase may trust the *negative* verdict on a host of that shape.
+
+   A pod is the case that remains unmeasured, and it is the one that would
+   have to be trusted next. Nothing inside a pod writes `/.dockerenv`,
+   `/run/.containerenv` or `/run/systemd/container`, and under cgroup v2
+   `/proc/1/cgroup` reads `0::/` — so the verdict would rest on
+   `/proc/1/sched` (the initial-namespace PID, the heuristic that survives
+   v2) and, on a cgroup v1 node, on the `kubepods` spelling. Both branches
+   are pinned by tests to their documented shapes; a fixture proves the
+   parser, never the orchestrator, and no pod has been audited. The interior
+   of a CRI container stays invisible by design (§12, "containerd / CRI
+   introspection"), so this is the last question about the verdict, not about
+   the inventory.
 10. ~~**`systemd`'s `main_pid` would cover the units the rule judged, not the
     units that run.**~~ **Resolved in the collector, option (a)**: the batch is
     `candidates ∪ running services`, and `active`/`reloading` are the two
