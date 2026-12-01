@@ -44,6 +44,12 @@ What is normalised, and why each one is not a weakening of the test:
     has been up is the run's fact, not the image's.
   - container ids: a 64-hex run in any string (a cgroup scope, a container id)
     becomes `<id>`, because the id is generated per run.
+  - the probe's own build information: it is a running process, so `provenance`
+    publishes its path, and `paths[].go` would carry the toolchain and VCS stamp
+    of the machine that built the *instrument* — not a fact about the image, and
+    different on a laptop and on a CI runner. That one row's `go` block is
+    dropped. A Go binary *in* an image keeps its build information, which is the
+    image's, and a golden would notice it changing.
 
 Everything else — package sets, unit files, accounts, vhosts, supervisors,
 provenance, the envelope's shape and every status — is compared verbatim, and
@@ -453,6 +459,16 @@ def sanitize(env: dict, case: Case, mode: Mode) -> dict:
     for c in ((env["results"].get("containers") or {}).get("data") or {}).get("containers") or []:
         if c.get("pid") is not None:
             c["pid"] = map_pid(c["pid"], table)
+
+    # The probe audits itself. Its build is the instrument's, not the image's:
+    # the toolchain that compiled it differs between a laptop and a CI runner,
+    # and pinning it would make every Go release a golden failure. The whole
+    # `go` block goes; a Go binary that belongs to the image keeps its own,
+    # because that one is the image's fact.
+    prov = ((env["results"].get("provenance") or {}).get("data") or {})
+    for entry in prov.get("paths") or []:
+        if entry.get("path") == "/usr/local/bin/perquisition":
+            entry.pop("go", None)
 
     pkgs = ((env["results"].get("packages") or {}).get("data") or {}).get("packages") or []
     for rec in pkgs:
