@@ -453,3 +453,99 @@ func TestUnresolvedPathDoesNotBlameTheDatabases(t *testing.T) {
 		t.Errorf("the note must name the cause: %q (notes: %v)", said, res.Notes)
 	}
 }
+
+// The kernel renders `/proc/<pid>/exe` in the process's own mount namespace, so
+// a container's `/usr/sbin/nginx` is a string that also names a host file — one
+// dpkg owns. The identity that settles it is the mount namespace's inode: a
+// process outside PID 1's namespace runs a file the host's databases do not
+// describe, and attributing it would answer the wrong question.
+func TestPathFromAnotherMountNamespaceIsNotAttributed(t *testing.T) {
+	dir := dpkgFixture(t, map[string]string{
+		"/usr/sbin/nginx": "host binary",
+	})
+	enginetest.Symlink(t, dir, "mnt:[4026531840]", "/proc/1/ns/mnt")
+	enginetest.Symlink(t, dir, "mnt:[4026533000]", "/proc/700/ns/mnt")
+	enginetest.Symlink(t, dir, "/usr/sbin/nginx", "/proc/700/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	e := pathAt(t, res, "/usr/sbin/nginx")
+
+	if e.Owner != nil {
+		t.Fatalf("owner = %s/%s; want null: the host's file list does not describe the image's file",
+			e.Owner.Manager, e.Owner.Name)
+	}
+	if e.Location != locationContainer {
+		t.Fatalf("location = %s; want %s", e.Location, locationContainer)
+	}
+	if e.Target != nil {
+		t.Fatalf("target = %q; want null: the host's symlink chain is not the image's", *e.Target)
+	}
+	if e.State != stateOK {
+		t.Fatalf("state = %s; want ok: the host does have a file at that name, which is why the string is misleading", e.State)
+	}
+	if n := noteText(res); !strings.Contains(n, "another mount namespace") {
+		t.Errorf("notes = %q, want the foreign namespace named", n)
+	}
+}
+
+// The same fixture with one process in PID 1's namespace: nothing may be called
+// foreign, and the attribution is the one it always was. This is the guard that
+// keeps the new test from passing by marking everything.
+func TestPathFromTheHostNamespaceIsAttributed(t *testing.T) {
+	dir := dpkgFixture(t, map[string]string{
+		"/usr/sbin/nginx": "host binary",
+	})
+	enginetest.Symlink(t, dir, "mnt:[4026531840]", "/proc/1/ns/mnt")
+	enginetest.Symlink(t, dir, "mnt:[4026531840]", "/proc/100/ns/mnt")
+	enginetest.Symlink(t, dir, "/usr/sbin/nginx", "/proc/100/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	e := pathAt(t, res, "/usr/sbin/nginx")
+
+	if e.Owner == nil || e.Owner.Name != "nginx" {
+		t.Fatalf("owner = %+v; want dpkg/nginx", e.Owner)
+	}
+	if e.Location != locationDistro {
+		t.Fatalf("location = %s; want %s", e.Location, locationDistro)
+	}
+	if n := noteText(res); strings.Contains(n, "another mount namespace") {
+		t.Errorf("notes = %q, want no foreign namespace: the process shares PID 1's", n)
+	}
+}
+
+// One string, two files. When a host process runs it too, the row is the
+// host's — and the fact that a container runs something else at that name has
+// to be said, or the row hides it.
+func TestPathRunByHostAndContainerBelongsToTheHost(t *testing.T) {
+	dir := dpkgFixture(t, map[string]string{
+		"/usr/sbin/nginx": "host binary",
+	})
+	enginetest.Symlink(t, dir, "mnt:[4026531840]", "/proc/1/ns/mnt")
+	enginetest.Symlink(t, dir, "mnt:[4026533000]", "/proc/700/ns/mnt")
+	enginetest.Symlink(t, dir, "/usr/sbin/nginx", "/proc/100/exe")
+	enginetest.Symlink(t, dir, "/usr/sbin/nginx", "/proc/700/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	e := pathAt(t, res, "/usr/sbin/nginx")
+
+	if e.Owner == nil || e.Owner.Name != "nginx" {
+		t.Fatalf("owner = %+v; want dpkg/nginx: a host process runs it", e.Owner)
+	}
+	if e.Location != locationDistro {
+		t.Fatalf("location = %s; want %s", e.Location, locationDistro)
+	}
+	if n := noteText(res); !strings.Contains(n, "both by a host process") {
+		t.Errorf("notes = %q, want the shared path announced", n)
+	}
+}
+
+// noteText joins the result's notes, for the assertions that only need to know
+// whether a sentence is there.
+func noteText(res *engine.Result) string {
+	var b strings.Builder
+	for _, n := range res.Notes {
+		b.WriteString(n.Message)
+		b.WriteString("\n")
+	}
+	return b.String()
+}

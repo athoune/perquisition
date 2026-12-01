@@ -2463,10 +2463,31 @@ does not terminate is `unreadable`, never a guessed hop.
 facts; averaging them loses both, the way averaging config and runtime did in
 §6.7. A path under a container's merged root is `container_overlay` and is *not*
 attributed against the host's databases — its owner is the image's database,
-which §6.18 publishes. On a live host a containerized process shows up as
-`/var/lib/docker/overlay2/<id>/merged/...` (or a containerd snapshot path), so
-this branch is the difference between "a container runs nginx" and "nginx was
-installed by hand".
+which §6.18 publishes.
+
+**A live host does not show the merged path.** The kernel renders
+`/proc/<pid>/exe` in the *process's own mount namespace*, so a containerized
+process appears as the path the image has — `/bin/bash`, `/app/...` — never as
+`/var/lib/docker/overlay2/<id>/merged/...`; that shape appears only when a
+merged root is reached from the host's namespace (an offline `--root`, or a
+process that mounted it). The string therefore names the host's file only if the
+process shares PID 1's mount namespace, and that is what the collector reads:
+`/proc/<pid>/ns/mnt` against `/proc/1/ns/mnt`, whose `mnt:[…]` inode *is* the
+identity. The executable's own inode cannot answer it: `fsx` re-anchors
+`/proc/<pid>/exe` at the audited root (§1.2), so it resolves to the host's file
+by construction.
+
+A path named only by foreign-namespace processes is published with
+`location: container_overlay`, `owner: null`, no `target` (the chain would be
+the host's) and no `shadowed[]`, and a note counts them. Its `state` describes
+the host's view of the *name* — the only fact available — which is why it can be
+`ok` while `owner` is null: the host does have a file there, it is just not the
+one that runs. A path named by a host process *and* by a container process is
+the host's file: it keeps its owner, and the run is announced in a note, because
+the image's file at that name is not attributable here. A namespace that cannot
+be read is not evidence of sharing — without root most `/proc/<pid>/ns` entries
+are refused — so such a path is treated as the host's, exactly as before, and
+the coverage limits of a non-root surface are the ones already stated above.
 
 **Shadowing.** For every attributed path, the same basename in the other
 configured `PATH` directories is attributed too (`shadowed[]` both ways). The
@@ -2505,7 +2526,9 @@ of hidden. A log that rotated is an absence that proves nothing, which is why
 {
   "paths": [                            // sorted by path
     { "path": "/usr/bin/awk",           // as the process references it
-      "target": "/usr/bin/mawk",        // what actually runs, after symlinks
+      "target": "/usr/bin/mawk",        // what actually runs, after symlinks;
+                                        // null when the path was named by
+                                        // another mount namespace
       "symlink_chain": ["/usr/bin/awk", "/etc/alternatives/awk"],
       "managed_by_alternatives": true,
       "state": "ok",                    // ok | deleted | missing | unreadable

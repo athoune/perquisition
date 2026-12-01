@@ -66,13 +66,41 @@ type surfaceScan struct {
 	kernel   int
 	timedOut bool
 	err      error
+	// foreign counts the paths only a process in another mount namespace
+	// named, and shared the paths both a host process and such a process
+	// named. Both are reported in a note: the first is a path this collector
+	// refuses to attribute, the second is one it attributes to the host while
+	// the image runs something else at the same name.
+	foreign int
+	shared  int
 }
 
 // surfaceHit is one distinct executable path, and whether the running inode was
 // already gone from it.
+//
+// fromHost and fromForeign are separate because one string can name two
+// different files: `/bin/bash` in a container image and `/bin/bash` on the host
+// are not the same inode, and only the second one is the host's.
 type surfaceHit struct {
-	exe     string
-	deleted bool
+	exe         string
+	deleted     bool
+	fromHost    bool
+	fromForeign bool
+}
+
+// mountNamespace returns the identity of a process's mount namespace: the
+// kernel prints it as `mnt:[4026531840]`, and that inode number is the identity
+// — two processes sharing a namespace print the same string.
+//
+// This is the inode test the executable itself cannot provide: `fsx` resolves
+// `/proc/<pid>/exe` as a *path* inside the audited root (§1.2), so it always
+// lands on the host's file and can never show the image's.
+func mountNamespace(ctx *engine.Context, proc string) (string, bool) {
+	target, err := ctx.Root.Readlink(proc + "/ns/mnt")
+	if err != nil || !strings.HasPrefix(target, "mnt:[") {
+		return "", false
+	}
+	return target, true
 }
 
 // scanProcesses reads /proc/<pid>/exe for every pid, in ascending order so two
@@ -91,6 +119,10 @@ func scanProcesses(ctx *engine.Context) surfaceScan {
 	}
 
 	seen := make(map[string]int)
+	// The host's namespace is PID 1's, not ours: the probe may run under
+	// systemd hardening that gives it a private mount namespace, and comparing
+	// every process to our own would then call the whole host foreign.
+	hostNS, hostKnown := mountNamespace(ctx, "/proc/1")
 	deadline := time.Now().Add(procScanBudget)
 	for _, pid := range processIDs(entries) {
 		if time.Now().After(deadline) {
@@ -99,6 +131,17 @@ func scanProcesses(ctx *engine.Context) surfaceScan {
 		}
 		surf.scanned++
 		base := "/proc/" + strconv.Itoa(pid)
+
+		// A namespace that cannot be read is not evidence of sharing: the
+		// process is treated as the host's, which is what every audit did
+		// before this test existed. Saying otherwise would turn a non-root
+		// refusal into a claim about containers (AGENTS.md rule 8).
+		foreign := false
+		if hostKnown {
+			if ns, ok := mountNamespace(ctx, base); ok {
+				foreign = ns != hostNS
+			}
+		}
 
 		exe, err := ctx.Root.Readlink(base + "/exe")
 		if err != nil {
@@ -117,11 +160,31 @@ func scanProcesses(ctx *engine.Context) surfaceScan {
 		if i, seen := seen[p]; seen {
 			// Two processes on one path: the published state is "deleted" if
 			// either of them runs an inode that is gone from it.
-			surf.hits[i].deleted = surf.hits[i].deleted || deleted
+			h := &surf.hits[i]
+			h.deleted = h.deleted || deleted
+			if foreign {
+				h.fromForeign = true
+			} else {
+				h.fromHost = true
+			}
 			continue
 		}
 		seen[p] = len(surf.hits)
-		surf.hits = append(surf.hits, surfaceHit{exe: p, deleted: deleted})
+		surf.hits = append(surf.hits, surfaceHit{
+			exe: p, deleted: deleted, fromHost: !foreign, fromForeign: foreign,
+		})
+	}
+	// A path is the host's file if any host process runs it: one host process
+	// is enough, however many containers run something else at that name.
+	for i := range surf.hits {
+		h := &surf.hits[i]
+		switch {
+		case h.fromHost && h.fromForeign:
+			surf.shared++
+			h.fromForeign = false
+		case h.fromForeign:
+			surf.foreign++
+		}
 	}
 	return surf
 }
@@ -224,7 +287,7 @@ func addShadows(ctx *engine.Context, entries map[string]*pathEntry) {
 	}
 	subjects := make([]*pathEntry, 0, len(entries))
 	for _, e := range entries {
-		if e.shadowOnly || e.State == stateMissing {
+		if e.shadowOnly || e.foreign || e.State == stateMissing {
 			continue
 		}
 		subjects = append(subjects, e)
