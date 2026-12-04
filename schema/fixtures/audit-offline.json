@@ -2,17 +2,17 @@
   "schema_version": "1.0.0",
   "probe": {
     "name": "perquisition",
-    "version": "0.9.4",
-    "commit": "6be9a77",
-    "built_at": "2026-12-04T19:42:25Z",
+    "version": "0.9.5",
+    "commit": "0849ccc",
+    "built_at": "2026-12-04T20:20:36Z",
     "config_sha256": "6a2497fd701637879d903312dcaaa99e329c70de6845b80105a17364e381ade8"
   },
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-12-04T19:42:26.604Z",
-    "finished_at": "2026-12-04T19:42:26.607Z",
-    "duration_ms": 3,
+    "started_at": "2026-12-04T20:20:38.298Z",
+    "finished_at": "2026-12-04T20:20:38.303Z",
+    "duration_ms": 4,
     "hostname": "fixture",
     "machine_id": null,
     "boot_id": null,
