@@ -1135,8 +1135,14 @@
      },
      {
       "detail": null,
-      "outcome": "failed",
+      "outcome": "read",
       "path": "var/spool/cron/crontabs",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "denied",
+      "path": "var/spool/cron/crontabs/root",
       "source": "config"
      },
      {
@@ -1216,22 +1222,22 @@
      {
       "config_paths": [
        "var/spool/cron",
-       "var/spool/cron/crontabs"
+       "var/spool/cron/crontabs/root"
       ],
       "declared": [],
       "instance": "default",
       "kind": "cron",
       "markers": [],
       "observed": "down",
-      "outcome": "failed",
+      "outcome": "denied",
       "sessions": null
      }
     ]
    },
    "duration_ms": 0,
    "error": {
-    "code": "incomplete_data",
-    "message": "1 supervisor declaration(s) are incomplete: cron/default (failed) \u2014 the notes name the reason"
+    "code": "permission_denied",
+    "message": "1 path(s) were refused: var/spool/cron/crontabs/root \u2014 what they hold is unknown, not absent"
    },
    "status": "partial"
   },

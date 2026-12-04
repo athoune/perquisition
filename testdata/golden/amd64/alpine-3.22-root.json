@@ -1140,8 +1140,14 @@
      },
      {
       "detail": null,
-      "outcome": "failed",
+      "outcome": "read",
       "path": "var/spool/cron/crontabs",
+      "source": "config"
+     },
+     {
+      "detail": null,
+      "outcome": "read",
+      "path": "var/spool/cron/crontabs/root",
       "source": "config"
      },
      {
@@ -1221,24 +1227,21 @@
      {
       "config_paths": [
        "var/spool/cron",
-       "var/spool/cron/crontabs"
+       "var/spool/cron/crontabs/root"
       ],
       "declared": [],
       "instance": "default",
       "kind": "cron",
       "markers": [],
       "observed": "down",
-      "outcome": "failed",
+      "outcome": "read",
       "sessions": null
      }
     ]
    },
    "duration_ms": 0,
-   "error": {
-    "code": "incomplete_data",
-    "message": "1 supervisor declaration(s) are incomplete: cron/default (failed) \u2014 the notes name the reason"
-   },
-   "status": "partial"
+   "error": null,
+   "status": "ok"
   },
   "systemd": {
    "data": null,
