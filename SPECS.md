@@ -2590,11 +2590,18 @@ of hidden. A log that rotated is an absence that proves nothing, which is why
   "coverage": { "surface": "proc",     // proc | walk
                 "processes_scanned": 214, "processes_denied": 0,
                 "kernel_threads": 48,
-                "paths": 96, "owned": 88, "unowned": 8,
+                "paths": 96, "owned": 88, "container_overlay": 6, "unowned": 2,
                 "managers": [ { "manager": "dpkg", "db": "/var/lib/dpkg/status",
                                 "read": true, "files": 1840, "note": null } ] }
 }
 ```
+
+`unowned` is what is left once the container rows are set aside, and the three
+parts add up: `paths = owned + container_overlay + unowned`. A path named by a
+process in another mount namespace is not a fact about the host (§6.21 above),
+so counting it as hand-installed made a claim the collector could not make — on
+the reference host, 33 of 52 "unowned" paths were one of its six containers'
+binaries.
 
 **Status.** `ok` when every existing database was read and the surface was not
 truncated; otherwise `partial` with the first cause as `error.code` —

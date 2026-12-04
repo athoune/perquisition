@@ -2173,6 +2173,7 @@
   "provenance": {
    "data": {
     "coverage": {
+     "container_overlay": 0,
      "kernel_threads": 0,
      "managers": [
       {

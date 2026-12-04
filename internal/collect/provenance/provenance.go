@@ -217,12 +217,21 @@ type coverage struct {
 	ProcessesDenied int `json:"processes_denied"`
 	// KernelThreads counts pids with no executable at all. Not a gap.
 	KernelThreads int `json:"kernel_threads"`
-	// Paths counts the entries in data.paths; Owned counts those with an
-	// owner. Their difference is the hand-installed surface *if and only if*
-	// every manager below was read.
-	Paths   int `json:"paths"`
-	Owned   int `json:"owned"`
-	Unowned int `json:"unowned"`
+	// Paths counts the entries in data.paths, and they split three ways.
+	//
+	// Owned: a package claims the file. ContainerOverlay: the path was named by
+	// a process in another mount namespace, so the host's databases do not
+	// describe it — counting it as "unowned" said "installed by hand" about
+	// something the host never installed. Unowned: what is left, the
+	// hand-installed surface *if and only if* every manager below was read.
+	//
+	// The invariant is Paths = Owned + ContainerOverlay + Unowned, and it is
+	// asserted in the tests: a summary whose parts do not add up is worse than
+	// no summary.
+	Paths            int `json:"paths"`
+	Owned            int `json:"owned"`
+	ContainerOverlay int `json:"container_overlay"`
+	Unowned          int `json:"unowned"`
 	// Managers is one entry per database probed, in spec order.
 	Managers []manager `json:"managers"`
 }
@@ -424,11 +433,14 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 		out.History = []install{}
 	}
 	for _, e := range out.Paths {
-		if e.Owner != nil {
+		switch {
+		case e.Owner != nil:
 			out.Coverage.Owned++
+		case e.Location == locationContainer:
+			out.Coverage.ContainerOverlay++
 		}
 	}
-	out.Coverage.Unowned = out.Coverage.Paths - out.Coverage.Owned
+	out.Coverage.Unowned = out.Coverage.Paths - out.Coverage.Owned - out.Coverage.ContainerOverlay
 
 	if surf.timedOut {
 		problems = append(problems, problem{engine.CodeBudget, fmt.Sprintf(
