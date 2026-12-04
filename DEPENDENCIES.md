@@ -19,7 +19,7 @@ Why this is the right shape:
 | | syft as a library | own parsers + go-rpmdb |
 |---|---|---|
 | Binary | 50–150 MB (est.) | 11.0 MB measured (7.5 MB `norpm`) |
-| Direct + indirect modules | ~150 | 12 (2 direct) |
+| Direct + indirect modules | ~150 | 13 (3 direct requires, two allowlist entries) |
 | Licenses | Apache-2.0 + MPL-2.0 in the closure | MIT + BSD-3 |
 | API stability | none promised, upgrades are events | ours |
 | Network-capable code linked | registry, cloud SDKs, gRPC | none |
