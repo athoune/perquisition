@@ -2459,6 +2459,14 @@ belong to **no** package, while their targets do. The chain is published
 (`symlink_chain`, `managed_by_alternatives`), bounded at 12 hops; a chain that
 does not terminate is `unreadable`, never a guessed hop.
 
+A **directory** symlink is a hop that chain cannot see, and every merged-usr
+host has two of them: `/bin` → `usr/bin` and `/sbin` → `usr/sbin`. The target is
+therefore canonicalised inside the audited root, so a process that execs
+`/bin/dockerd` is attributed the owner of `/usr/bin/dockerd`, which is the name
+dpkg records. Without it the reference host published eighteen packaged binaries
+as belonging to no package — the "installed by hand" claim this collector exists
+to avoid, produced by a spelling.
+
 **Location is orthogonal to ownership.** `owner` (package or null) and
 `location` (closed vocabulary: `distro`, `usr_local`, `opt`, `home`, `srv`,
 `snap`, `flatpak`, `nix`, `container_overlay`, `tmp`, `var`, `other`) are two
@@ -2512,6 +2520,13 @@ configured `PATH` directories is attributed too (`shadowed[]` both ways). The
 finding is the classic one: `/usr/local/bin/foo` runs, the packaged
 `/usr/bin/foo` does not, and the versions differ. Bounded by the probe's own
 `exec.path` (never the operator's inherited `PATH`) and 16 directories.
+
+A candidate that resolves to the **same file** as its subject is not a shadow.
+On a merged-usr host `/sbin/nginx` and `/usr/sbin/nginx` are one file, so the
+alias shadows nothing: it was published as an unowned duplicate of every
+packaged binary, and the `shadowed[]` list named the path itself under another
+spelling. The comparison is canonical-target equality, so a genuine second copy
+in `/usr/local/bin` still counts.
 
 **Origin is evidence, not a verdict.** Published:
 

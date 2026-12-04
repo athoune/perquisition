@@ -497,6 +497,18 @@ func resolveEntry(ctx *engine.Context, e *pathEntry) {
 		return
 	}
 	state, target, chain, alts := resolvePath(ctx, e.Path)
+	if target != nil {
+		// A directory symlink is a hop the file-level chain cannot see, and
+		// every merged-usr host has two: /bin → usr/bin and /sbin → usr/sbin.
+		// The kernel resolves them at access time, and dpkg records the
+		// canonical name, so matching the spelled path published `/bin/dockerd`
+		// as belonging to no package while dpkg owns `/usr/bin/dockerd` — the
+		// false "installed by hand" this collector exists to avoid. `Canonical`
+		// resolves every component inside the audited root (§1.2).
+		if canon, err := ctx.Root.Canonical(*target); err == nil {
+			target = &canon
+		}
+	}
 	// A process whose executable was replaced on disk keeps that fact whatever
 	// the path resolves to now: the running inode is still the old file.
 	// Target then says what is at Path today (null: nothing).

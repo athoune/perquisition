@@ -307,13 +307,23 @@ func addShadows(ctx *engine.Context, entries map[string]*pathEntry) {
 			if _, err := ctx.Root.Lstat(cand); err != nil {
 				continue // not there: not a shadow
 			}
-			e.Shadowed = append(e.Shadowed, cand)
-			if _, ok := entries[cand]; !ok {
+			shadow, known := entries[cand]
+			if !known {
 				// The candidate is a subject of its own: it is resolved here,
 				// because attribution happens after this pass and an entry
 				// added later would carry no target and no owner.
-				shadow := &pathEntry{Path: cand, shadowOnly: true}
+				shadow = &pathEntry{Path: cand, shadowOnly: true}
 				resolveEntry(ctx, shadow)
+			}
+			if sameFile(e, shadow) {
+				// One file, two names: `/bin/docker` and `/usr/bin/docker` on a
+				// merged-usr host. A shadow is a *competing* file of the same
+				// name, and this is not one — publishing it invented an
+				// unowned duplicate of every packaged binary on the host.
+				continue
+			}
+			e.Shadowed = append(e.Shadowed, cand)
+			if !known {
 				entries[cand] = shadow
 			}
 		}
@@ -419,4 +429,12 @@ func containerOverlay(p string) bool {
 		return strings.Contains(p, "/merged/")
 	}
 	return false
+}
+
+// sameFile reports that two entries resolved to the same file. Both targets are
+// canonical by the time shadows are computed, so one string comparison is
+// enough; a nil target means the path could not be resolved, and an unknown
+// answer is not "the same file".
+func sameFile(a, b *pathEntry) bool {
+	return a.Target != nil && b.Target != nil && *a.Target == *b.Target
 }
