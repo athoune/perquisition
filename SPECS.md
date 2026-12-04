@@ -300,6 +300,17 @@ Exit codes: `0` = audit emitted (possibly partial), `1` = fatal (no JSON),
   collector missing from `results` is never confused with one never asked for.
 - `data` is `null` when a collector produced nothing (`skipped`, `error`). It is
   never `{}`: an empty object reads as a successful empty answer.
+- **A list is an array, never `null`.** Empty is `[]`; a field documented as
+  optional may be omitted. It never marshals to `null` — that is what Go does to
+  a nil slice, and here it is always a bug, because a consumer that has to
+  special-case a missing list is a consumer that will forget to. An empty list
+  says "there is none", not "we could not look": the second is a note and a
+  degraded status (§1.3). The envelope schema does not see inside `data`, so this
+  is a contract between each collector and Phase 2: review enforces it, and the
+  golden gate catches a regression only where a baseline exercises the case. An
+  empty surface escapes both — which is how `coverage.managers` shipped `null`
+  for an audit with nothing to attribute until 0.9.1, in the very collector whose
+  comment stated the rule (`DATA-CHANGELOG`).
 - Volatile fields (timestamps, `audit.id`, durations, PID lists) are excluded
   from golden tests; everything else must be byte-identical between two runs on
   the same input.
