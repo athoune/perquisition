@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.14 (2026-12-04) — v1 scope is decided and **twenty-two**
+Status: draft v0.15 (2026-12-04) — v1 scope is decided and **twenty-two**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -12,6 +12,14 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.15: §11.1 takes the 2026-12-04 **non-root** run of the same host —
+the one the v0.14 ledger named as the cheapest audit left. Six rows flip from
+fixture-only to observed, and the last consequence becomes the measured fact it
+was guessing at: 11 of 22 collectors are `partial` without root, for three
+different reasons and under two error codes, so `status` alone cannot say
+whether a privileged field was refused or our own scan missed something. The
+provenance surface collapses to the probe itself in that mode, which is why the
+corrected root reading stays owed and is not claimed from it.
 Changes in v0.14: §11.1 becomes the ledger it claimed to be. It was scoped to
 `supervisors` and one host; it now records what the 2026-12-01 live audit of that
 same host actually exercised across `systemd`, `containers`, `supervisors`,
@@ -3425,18 +3433,19 @@ difference would be §1.3's silently incomplete answer, one level up from the
 payload.
 
 **The runs.** One host — Ubuntu 26.04.1 LTS, `arm64` (aarch64), a KVM guest with
-`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live **as
-root**:
+`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live three
+times, twice as root and once as an unprivileged user:
 
 | Run | Probe | What it covers |
 |---|---|---|
 | 2026-11-29 18:22 and 18:31 | `28a6f7f`, then `b64ffa1` | `supervisors`, before and after the two fixes it produced (its table is below) |
-| 2026-12-01 18:28 | 0.8.0, `f469576` | every collector: 19 `ok`, 1 `partial` (`kernelmodules`: a write-only module parameter), 2 `skipped` (`openrc`: not the init system; `selinux`: absent) |
+| 2026-12-01 18:28 | 0.8.0, `f469576` | every collector, **as root**: 19 `ok`, 1 `partial` (`kernelmodules`: a write-only module parameter), 2 `skipped` (`openrc`: not the init system; `selinux`: absent) |
+| 2026-12-04 11:08 | 0.9.1+6, `4084b20` | the same host and every collector, **as a user**: 8 `ok`, 11 `partial`, 3 `skipped` — what a refusal costs, named one row at a time below |
 
 The audit files are not committed: §3 makes the envelope confidential and
 `.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
-12-01 numbers are read from the audit kept from that run. The 12-01 run predates
-#25 and #26, and the one row where that matters says so.
+12-01 and 12-04 numbers are read from the audits of those runs. The 12-01 run
+predates #25 and #26, and the one row where that matters says so.
 
 **`systemd` (§6.1)** — 386 services, 65 triggers (37 `.socket`, 22 `.timer`, 6
 `.path`) and 40 decoded listeners.
@@ -3463,22 +3472,24 @@ The audit files are not committed: §3 makes the envelope confidential and
 | host bind mounts published with the source path | yes | **yes**: two host directories mounted into two containers |
 | a privileged container, a shared host namespace | yes | **no**: all six unprivileged, cgroup and ipc private |
 | a container uid resolved to a host account | yes | **no**: `984:978` is published; the join is Phase 2's |
+| a container's own root refused → the container stays, its interior is unknown | yes | **yes**: 12-04, all six roots `denied`, six rows kept, each overlay path named in the problem |
 
-**`supervisors` (§6.19)** — the 11-29 pair, one row per behaviour it exists for.
+**`supervisors` (§6.19)** — one row per behaviour it exists for: the 11-29 pair,
+plus what the run as a user added.
 
 | Behaviour | Fixtures | Live |
 |---|---|---|
 | `@reboot` parsed from `/etc/crontab`, `/etc/cron.d/*`, spool `crontabs/` | yes | paths read, **no `@reboot` line on that host**: `declared: []`, so the positive parse is fixture-only |
 | a marker produces `observed: up` | yes | **yes**: `/run/crond.pid` (cron) and one real tmux socket |
 | `observed: down` when every configured marker answered absent | yes | **no**: every manager whose config answered was running |
-| `observed: unknown` for `--root` and for a refusal | yes | **no** (live, root) |
+| `observed: unknown` for `--root` and for a refusal | yes | **yes** for a refusal: 12-04, the cron declaration was `denied` while its marker still answered `up`; `--root` is covered by the golden container runs, not on a host |
 | `/var/run` resolving to `/run` → one marker, two `sources[]` rows | yes | **yes**: `var/run/screen` published as "same directory as run/screen, enumerated once" |
 | screen sessions counted from `S-<user>/<pid>.<tty>` | yes | **no**: `/run/screen` exists on that host and holds no session |
 | tmux rows, `sessions: null`, numeric-uid shape, socket check | yes (real unix sockets) | **yes**: one server, one row, a regular file beside it ignored |
 | supervisord, s6, s6-overlay, runit, dinit declarations | yes | **no**: every configured path answered `absent` |
 | a manager running with no readable declaration (marker-only row) | yes | **no** |
 | host-level markers attributed to one instance (two packagings) | yes | **no** |
-| unprivileged refusal (`partial`/`permission_denied`, `sessions: null`) | yes (`chmod 000`) | **no**: the audit ran as root |
+| unprivileged refusal (`partial`/`permission_denied`, `sessions: null`) | yes (`chmod 000`) | **yes**: 12-04, `var/spool/cron/crontabs` `denied`, the row `observed: up` with `outcome: denied` and `sessions: null` |
 | `--root`: declarations answer, `observed: unknown`, status `ok` | yes | **no** |
 | budget cut → `partial`/`budget_exceeded` | yes | **no** |
 | s6-rc oneshot/bundle → note and `partial`/`incomplete_data` | yes | **no** (no s6 on that host) |
@@ -3491,7 +3502,7 @@ The audit files are not committed: §3 makes the envelope confidential and
 |---|---|---|
 | `/etc/shadow` read, `locked` per row | yes | **yes**: 53 users |
 | group membership for `docker`, `sudo`, `wheel` | yes | **yes**: `docker` has ten members, `sudo` none |
-| a refused `/etc/shadow` → `locked: null`, never "unlocked" | yes (golden container, non-root) | **no**: the audit ran as root |
+| a refused `/etc/shadow` → `locked: null`, never "unlocked" | yes (golden container, non-root) | **yes**: 12-04, `etc/shadow` `denied` and `locked: null` on all 53 rows |
 
 **`provenance` (§6.21)** — the run that measured its own two defects.
 
@@ -3502,7 +3513,7 @@ The audit files are not committed: §3 makes the envelope confidential and
 | configured repositories and install history | yes | **yes**: 15 repositories, 16 history entries |
 | `shadowed[]` where a hand-installed binary wins over the packaged one | yes | **yes**: 19 rows |
 | coverage splits the host's surface from the container's | yes | **the 0.8.0 reading is the defect, live**: 52 unowned = 33 container paths + 18 `/bin`/`/sbin` aliases + the probe in `/tmp`. Applying #25 and #26 to the same file gives 59 paths / 25 owned / 33 container / 1 unowned — **derived from this audit, not re-run**: the corrected reading on this host is still owed |
-| a `(deleted)` exe, a refused `/proc/<pid>/exe` | yes | **no**: 242 processes, none denied |
+| a `(deleted)` exe, a refused `/proc/<pid>/exe` | yes | a refused exe **yes** (12-04: 234 of 235, `processes_denied: 234`, the cgroup join intact); a `(deleted)` exe **no** |
 
 **`vhosts` (§6.22)** — one engine, and the first production configuration this
 ledger has seen.
@@ -3513,6 +3524,7 @@ ledger has seen.
 | `enabled: true` from the loaded configuration | yes | **yes**: the 20 hosts the autosaved config carries |
 | `enabled: null` where the declaration is not the loaded one | yes | **yes**: the 20 hosts declared by the Caddyfile |
 | `tls.certificate` from a file, `null` where the config does not say which name it serves | yes | **yes**: one host names its certificate; the others carry the note rather than a guess |
+| a refused site file → fewer declarations and `enabled` unknown | yes | **yes**: 12-04, 12 of 30 sources `denied`, 10 hosts instead of 40, `enabled: null` on every one |
 | nginx, apache, haproxy, traefik on a real host | yes | **no**: all four answered `absent` — caddy is the only engine that has read a production file here |
 
 **The rest of the host**, one row each.
@@ -3521,7 +3533,10 @@ ledger has seen.
 |---|---|---|
 | `ip`: the netlink tier, above sysfs and `/proc` | yes | **yes**: two netlink sources, 15 interfaces, 26 addresses, 63 routes |
 | `ip`: the exec tier | yes | **no**: `ip`/`ss` never attempted, the kernel answered |
-| `network`: sockets with owning pid, comm, exe and cgroup | yes | **yes**: 43 listening sockets |
+| `network`: sockets with owning pid, comm, exe and cgroup | yes | as root **yes** (43 sockets, all attributed); as a user the 43 survive and **none** carries an owner — 233 `/proc/<pid>/fd` refused, and the message says so |
+| `sudo`: unprivileged → `skipped`/`permission_denied`, sudo's own sentence kept | yes | **yes**: 12-04, "sudo: Sorry, user … may not run sudo on …" |
+| `vpn`: a state file refused → enrolment `unknown`, never `false` | yes | **yes**: 12-04, `tailscaled.state` `denied` |
+| the root-only set is narrower than "everything": `systemd`, `ip`, `load`, `cpu`, `machine`, `distribution`, `init`, `apparmor` answer `ok` as a user | — | **yes**: 12-04, 8 of 22 `ok` |
 | `packages`: the manager's own tally cross-checks the parse | yes | **yes**: dpkg 974/974, plus 1101 apk records from container roots |
 | `packages`: rpm, in its three container formats | yes | **no**: no rpm host audited |
 | `load`: sampled window and PSI | yes | **yes**: four CPUs, `cpu.some` at 67% `avg10` |
@@ -3529,7 +3544,7 @@ ledger has seen.
 | `machine`: bare metal, EC2, two sources disagreeing | yes | **no** |
 | `kernelmodules`: a parameter we may not read | yes | **yes**: `md_mod/new_array` is write-only — `permission_denied` and `partial`, which is our limit reported as ours, not as a host defect |
 
-Four consequences worth stating instead of leaving to the reader:
+Five consequences worth stating instead of leaving to the reader:
 
 - **A re-run can confirm one fix and not the other.** The 18:31 audit is the
   same host as the 18:22 one and shows the spool fix by absence — but a host
@@ -3551,12 +3566,24 @@ Four consequences worth stating instead of leaving to the reader:
   `Include`), haproxy's activation lives in `ExecStart` (§6.1), and traefik has
   two configuration formats and a provider nobody here runs. A host running
   nginx and a host running haproxy would move four rows; no fixture can.
-- **One host, one shape.** Every live mark above is `arm64`, `systemd`, Docker
-  and KVM: no amd64 host, no openrc, no podman, no bare metal. The cheapest audit
-  that would retire the most `no`s is a **non-root** run of this same host — it
-  turns the `accounts` shadow refusal, the `provenance` `/proc/<pid>/exe`
-  refusal and the `supervisors` `partial` from fixture to observed in one
-  command.
+- **One host, one shape — though the non-root run has now been taken.** Every
+  live mark above is `arm64`, `systemd`, Docker and KVM: no amd64 host, no
+  openrc, no podman, no bare metal. The 12-04 run turned most of the remaining
+  `no`s on `accounts`, `provenance`, `supervisors`, `sudo`, `containers`,
+  `vhosts` and `vpn` into observed rows — and it cannot replace a root run: the
+  surface it can attribute collapses to the probe itself (`paths: 1`,
+  `processes_denied: 234`), so the corrected
+  59/25/33/1 reading above still needs a **root** audit on a build after
+  #25/#26.
+- **`partial` is the majority once you drop root, and the status alone does not
+  say why.** 11 of 22 collectors were `partial` on the 12-04 run, for three
+  different reasons: a field reserved to root (`locked`, sudoers, another user's
+  `/proc/<pid>/exe`, module parameters), root-owned configuration (caddy's site
+  files, a tailscale state file, Ansible's markers), and root-owned container
+  roots. Two codes carry all of it — `permission_denied` and
+  `incomplete_data` — so a consumer that reads `status` learns "something is
+  missing" and nothing more. Grouping by cause is a Phase 2 concern: the
+  envelope could say it (§3), and until it does, `status` stays a bare signal.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
