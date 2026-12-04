@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.13 (2026-12-04) — v1 scope is decided and **twenty-two**
+Status: draft v0.14 (2026-12-04) — v1 scope is decided and **twenty-two**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -12,6 +12,15 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.14: §11.1 becomes the ledger it claimed to be. It was scoped to
+`supervisors` and one host; it now records what the 2026-12-01 live audit of that
+same host actually exercised across `systemd`, `containers`, `supervisors`,
+`accounts`, `provenance`, `vhosts`, `ip`, `network`, `packages`, `load`,
+`machine` and `kernelmodules` — and, in the same tables, the behaviours no host
+has reached yet: supervisord/s6/runit/dinit, four of the five vhost grammars, a
+non-root run, an rpm host, bare metal. The provenance row is the 0.8.0 reading,
+which measured both defects #25 and #26 fixed; the corrected reading is named as
+owed rather than presented as taken.
 Changes in v0.13: the header and four sections stopped claiming things the code
 had already settled. `containers` (§6.18) shipped, so the status line lists it
 and no longer describes it as unwritten; §10 no longer promises a private temp
@@ -3415,11 +3424,47 @@ a row whose first server may still surprise us, and a document that hid the
 difference would be §1.3's silently incomplete answer, one level up from the
 payload.
 
-Scope for now: `supervisors` (§6.19), from two full live audits on 2026-11-29 —
-the same Ubuntu 26.04 host, `arm64`, `systemd`, live mode, **as root**, all
-twenty collectors, exit 0 — one at 18:22 on `28a6f7f`, one at 18:31 on
-`b64ffa1`, i.e. before and after the two fixes below. The audit files are not
-committed: §3 makes the envelope confidential and `.gitignore` enforces it.
+**The runs.** One host — Ubuntu 26.04.1 LTS, `arm64` (aarch64), a KVM guest with
+`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live **as
+root**:
+
+| Run | Probe | What it covers |
+|---|---|---|
+| 2026-11-29 18:22 and 18:31 | `28a6f7f`, then `b64ffa1` | `supervisors`, before and after the two fixes it produced (its table is below) |
+| 2026-12-01 18:28 | 0.8.0, `f469576` | every collector: 19 `ok`, 1 `partial` (`kernelmodules`: a write-only module parameter), 2 `skipped` (`openrc`: not the init system; `selinux`: absent) |
+
+The audit files are not committed: §3 makes the envelope confidential and
+`.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
+12-01 numbers are read from the audit kept from that run. The 12-01 run predates
+#25 and #26, and the one row where that matters says so.
+
+**`systemd` (§6.1)** — 386 services, 65 triggers (37 `.socket`, 22 `.timer`, 6
+`.path`) and 40 decoded listeners.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| a `.socket`'s `listens[]` decoded from its `Listen` property | yes | **yes**: 40 listeners over 37 sockets |
+| `ssh.service` `disabled` and `active` on one line, the port held by `ssh.socket` | yes | **yes**: `ssh.service` disabled and running, `ssh.socket` enabled with `0.0.0.0:22` and `[::]:22` — the case the section was written from |
+| an enabled-but-inactive run-once unit reported, success fields on the line | yes | **yes**: `cloud-init-main.service` and `dmesg.service`, the two the rule names |
+| a failed unit reported whatever its unit-file state | yes | **yes**: `logrotate.service` (`static`) in `failed[]`, and not in `should_run_violations[]` |
+| `ConditionResult=false` reported as not started, never as a failure | yes | **yes**: 13 units |
+| a unit in `SubState=auto-restart` (§13 finding 1) | yes | **no** |
+| a non-instantiated template withheld with a note | yes | **no** |
+| an unjudged unit when `systemctl show` did not answer | yes | **no** |
+
+**`containers` (§6.18)** — six containers, one runtime that answered.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| an inventory with runtime, lifecycle and the container's own interior | yes | **yes**: six, all `docker`; five interiors `sysvinit`, one `unknown` |
+| one socket is one runtime | yes | **yes**: `run/docker.sock` and `var/run/docker.sock` — "same socket as an earlier entry once resolved: not dialed twice" (this host published twelve rows for six containers before that fix) |
+| a detected runtime whose API is not spoken is a row, not silence | yes | **yes**: `containerd` `answered: false`, gRPC named and deferred (§12) |
+| the container's own root read as a second `Root`, never the host's DB | yes | **yes**: six `overlay2/*/merged` roots |
+| host bind mounts published with the source path | yes | **yes**: two host directories mounted into two containers |
+| a privileged container, a shared host namespace | yes | **no**: all six unprivileged, cgroup and ipc private |
+| a container uid resolved to a host account | yes | **no**: `984:978` is published; the join is Phase 2's |
+
+**`supervisors` (§6.19)** — the 11-29 pair, one row per behaviour it exists for.
 
 | Behaviour | Fixtures | Live |
 |---|---|---|
@@ -3440,7 +3485,51 @@ committed: §3 makes the envelope confidential and `.gitignore` enforces it.
 | `atjobs`/`atspool` pruned, never published as consulted crontabs | yes | **the defect was found live** (both appeared in `sources[]`); the 18:31 re-run on the same host no longer lists them, `crontabs/` still read |
 | `max_entries` counts what the ladder matched, not the raw listing | yes (300 neighbours, one real socket) | **not observable on that host**: nothing was cut, so the filter/cap order is asserted by the test only |
 
-Two consequences worth stating instead of leaving to the reader:
+**`accounts` (§6.20)** — three files, read as root.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| `/etc/shadow` read, `locked` per row | yes | **yes**: 53 users |
+| group membership for `docker`, `sudo`, `wheel` | yes | **yes**: `docker` has ten members, `sudo` none |
+| a refused `/etc/shadow` → `locked: null`, never "unlocked" | yes (golden container, non-root) | **no**: the audit ran as root |
+
+**`provenance` (§6.21)** — the run that measured its own two defects.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| dpkg read, the other managers named `absent` with their path | yes | **yes**: 974 dpkg packages; apk, pacman, gentoo and rpm `absent` |
+| Go build information for the binaries this host runs | yes | **yes**: seven rows, from `dockerd` to the probe itself (containerd's dependency list alone is ~120 modules) |
+| configured repositories and install history | yes | **yes**: 15 repositories, 16 history entries |
+| `shadowed[]` where a hand-installed binary wins over the packaged one | yes | **yes**: 19 rows |
+| coverage splits the host's surface from the container's | yes | **the 0.8.0 reading is the defect, live**: 52 unowned = 33 container paths + 18 `/bin`/`/sbin` aliases + the probe in `/tmp`. Applying #25 and #26 to the same file gives 59 paths / 25 owned / 33 container / 1 unowned — **derived from this audit, not re-run**: the corrected reading on this host is still owed |
+| a `(deleted)` exe, a refused `/proc/<pid>/exe` | yes | **no**: 242 processes, none denied |
+
+**`vhosts` (§6.22)** — one engine, and the first production configuration this
+ledger has seen.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| a Caddyfile with `import`ed site files, plus the autosaved loaded config | yes | **yes**: 18 imports, 40 virtual hosts, one certificate read from a file |
+| `enabled: true` from the loaded configuration | yes | **yes**: the 20 hosts the autosaved config carries |
+| `enabled: null` where the declaration is not the loaded one | yes | **yes**: the 20 hosts declared by the Caddyfile |
+| `tls.certificate` from a file, `null` where the config does not say which name it serves | yes | **yes**: one host names its certificate; the others carry the note rather than a guess |
+| nginx, apache, haproxy, traefik on a real host | yes | **no**: all four answered `absent` — caddy is the only engine that has read a production file here |
+
+**The rest of the host**, one row each.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| `ip`: the netlink tier, above sysfs and `/proc` | yes | **yes**: two netlink sources, 15 interfaces, 26 addresses, 63 routes |
+| `ip`: the exec tier | yes | **no**: `ip`/`ss` never attempted, the kernel answered |
+| `network`: sockets with owning pid, comm, exe and cgroup | yes | **yes**: 43 listening sockets |
+| `packages`: the manager's own tally cross-checks the parse | yes | **yes**: dpkg 974/974, plus 1101 apk records from container roots |
+| `packages`: rpm, in its three container formats | yes | **no**: no rpm host audited |
+| `load`: sampled window and PSI | yes | **yes**: four CPUs, `cpu.some` at 67% `avg10` |
+| `machine`: a KVM guest | yes | **yes**: `vm`/`kvm`, `confidence: high` |
+| `machine`: bare metal, EC2, two sources disagreeing | yes | **no** |
+| `kernelmodules`: a parameter we may not read | yes | **yes**: `md_mod/new_array` is write-only — `permission_denied` and `partial`, which is our limit reported as ours, not as a host defect |
+
+Four consequences worth stating instead of leaving to the reader:
 
 - **A re-run can confirm one fix and not the other.** The 18:31 audit is the
   same host as the 18:22 one and shows the spool fix by absence — but a host
@@ -3456,6 +3545,18 @@ Two consequences worth stating instead of leaving to the reader:
   none of them ships one. Until a host or an image carrying one is audited, the
   declaration half is asserted by tests, not observed on a machine — which is
   the distinction `sources[]` exists to make readable, applied to this document.
+- **Four of the five vhost grammars have never read a production file.** Caddy
+  is the exception, and it is the engine with the least layout ambiguity: nginx
+  and apache declare a site in one place and enable it in another (a symlink, an
+  `Include`), haproxy's activation lives in `ExecStart` (§6.1), and traefik has
+  two configuration formats and a provider nobody here runs. A host running
+  nginx and a host running haproxy would move four rows; no fixture can.
+- **One host, one shape.** Every live mark above is `arm64`, `systemd`, Docker
+  and KVM: no amd64 host, no openrc, no podman, no bare metal. The cheapest audit
+  that would retire the most `no`s is a **non-root** run of this same host — it
+  turns the `accounts` shadow refusal, the `provenance` `/proc/<pid>/exe`
+  refusal and the `supervisors` `partial` from fixture to observed in one
+  command.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
