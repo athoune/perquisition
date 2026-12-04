@@ -1,31 +1,26 @@
 # SPECS — perquisition
 
-Status: draft v0.12 (2026-11-29) — v1 scope is decided and twenty-one
+Status: draft v0.13 (2026-12-04) — v1 scope is decided and **twenty-two**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
-`kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `accounts`,
-`provenance`, `supervisors`, `vhosts`): engine, contracts and collector code are
-feature-complete for them. The
-write-and-socket contract of §11 is a gate now (`make write-contract`,
-`scripts/write-contract.sh`, one CI job). One collector is specified here and
-**not yet written** — `containers` (§6.18) — because the question the local
-phase has to answer ("what runs on this server, supervised by what, and what
-runs the supervisor") is a tree, and the edge that makes it a tree was the one
-fact no collector published. It lands as a target in the sense of `Meta.Stub`:
-registered, empty, listed by `--list-collectors` — and empty means
-`not_implemented`, never `ok` with an empty list: §6.18 is built around the
-absence-of-evidence bug, and a stub that answered `ok` would be that bug
-shipping in the collector's own first release. `vhosts` (§6.22) landed
-differently and its section says why: its skeleton *is* the model, so it
-answered from its first commit — five engines reported `not_attempted` and a
-`partial` status, never `ok` with nothing — and it never set `Stub`, because a
-flag that five parallel branches would each have to flip is a shared file
-edited five times. `accounts` (§6.20) answers the
-other axis of the same question — a uid is not a verdict until the host's own
-account table says whose it is — and it ships, so it has left this list. What
-is missing before a release is still validation, not code — the golden
-integration runs of §11 (real containers, root and unprivileged) and the
-remaining CI gates of §8.
+`kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
+`accounts`, `provenance`, `supervisors`, `vhosts`): engine, contracts and
+collector code are feature-complete for them, and `make stubs` prints nothing.
+The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
+and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
+arm64 baselines checked from an arm64 host (§11 says why). What
+is missing before a release is **live coverage, not code**: the fixtures pin
+what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
+the hosts and images that would exercise what they cannot.
+Changes in v0.13: the header and four sections stopped claiming things the code
+had already settled. `containers` (§6.18) shipped, so the status line lists it
+and no longer describes it as unwritten; §10 no longer promises a private temp
+directory §1.2 forbids; §8 counts the dependency closure `vendor/modules.txt`
+actually carries, names the baseline of every size it quotes, and states the
+os-release argument once instead of twice; §6.1 names the two unit-file states
+the collector had been treating as enabled while the rule named only two of the
+four; §11 says out loud that the golden gate runs on amd64 in CI and on arm64
+from this project's own host.
 Changes in v0.12: `supervisors` (§6.19) and `vhosts` (§6.22) are implemented,
 from two branches written in parallel and merged here — each side's own changes
 are recorded below, under the version it was written against.
@@ -493,14 +488,20 @@ Sources, in order:
 
 **"Should run but doesn't" rule** (explicit to avoid false positives):
 
-- candidate = `UnitFileState ∈ {enabled, linked}` **and**
-  `ActiveState ∈ {inactive, failed}` **and**
+- candidate = `UnitFileState ∈ {enabled, enabled-runtime, linked,
+  linked-runtime}` **and** `ActiveState ∈ {inactive, failed}` **and**
   NOT (`Type = oneshot` AND `RemainAfterExit ≠ true`) — completed oneshots are
   legitimately inactive. The exception is deliberately written against both
   states: a oneshot that *ran and failed* is still excused from
   `should_run_violations`, and it is in `failed[]` with its cause — that array,
   not this one, is where a oneshot's verdict is read (§13 finding 8);
 - `masked`, `static`, `indirect`, `alias`, `generated`, `transient` excluded;
+- `enabled-runtime` and `linked-runtime` are candidates, not exclusions:
+  `systemctl enable --runtime` writes into `/run/systemd/system`, a tree the
+  next boot erases, so the enablement is real now and gone later. The rule
+  judges "enabled and not running" for the boot the audit is looking at — the
+  only window it can see — and the published `unit_file_state` keeps the
+  difference between the four states verbatim for whoever needs it;
 - a non-instantiated template (`getty@.service` — `@` with an empty instance) is
   never a candidate: it has no runtime state of its own, and systemd refuses it
   to `systemctl show` (systemd/systemd#19305). Its instances
@@ -3043,8 +3044,8 @@ verify what it is.
   **137 MB of source** (`modernc.org/libc` alone is ~70 MB of per-architecture
   shims), ~26 MB in the packfile. That is the price of `go-rpmdb`, paid once
   and paid in the repository rather than in a build-time fetch — the binary is
-  *not* what costs here: it gains 3.5 MB. `-tags norpm` does not shrink the
-  vendor directory.
+  *not* what costs here: it gains 3.5 MB over the `-tags norpm` build (11.0 MB
+  against 7.5 MB). `-tags norpm` does not shrink the vendor directory.
 - **Toolchain pin**: `go.mod` declares `go 1.25.0` and CI installs the
   toolchain from that directive (`go-version-file`), so every runner builds
   with the same minor version. The patch release still varies with the runner
@@ -3092,19 +3093,18 @@ verify what it is.
   `DEPENDENCIES.md`, not a `go get`. Corollaries: `CGO_ENABLED=0` is
   non-negotiable (so never `mattn/go-sqlite3`); no network-capable dependency
   in the closure (the previous syft closure carried registry clients, cloud
-  SDKs and gRPC for code paths we never call); os-release parsing is ~120 lines
-  in-tree rather than a module. A server owner can read the whole dependency
-  list in ten minutes — that, not the vendor directory, is what makes the
-  binary auditable.
+  SDKs and gRPC for code paths we never call). A server owner can read the
+  whole dependency list in ten minutes — that, not the vendor directory, is
+  what makes the binary auditable.
 - **Licenses**: MIT / BSD-3 only → `THIRD_PARTY_NOTICES` in repo; optional
   `--licenses` flag printing third-party notices from the binary (nice-to-have).
   No MPL-2.0 obligation, no file-level copyleft review at release time.
 - **No network**: the probe opens no outbound connection. This is asserted, not
   just reviewed: an integration test installs a `DialContext` that panics on
-  any TCP dial and runs a full audit. The claim is now cheap to defend — with
-  a three-dependency closure there is nothing network-capable to hide behind —
-  but it stays a test, because "we don't call it" is not a property, it is a
-  promise.
+  any TCP dial and runs a full audit. The claim is now cheap to defend: two
+  allowlist entries, thirteen modules in the closure, MIT and BSD-3 only, none
+  of them network-capable, so there is nothing to hide behind. But it stays a
+  test, because "we don't call it" is not a property, it is a promise.
 
 ## 9. Build & release
 
@@ -3136,9 +3136,11 @@ verify what it is.
 - Size budget: **15 MB stripped** as the ceiling, `norpm` or not. Measured
   with every v1 collector linked: 11.0 MB (amd64 and arm64), 7.5 MB with
   `-tags norpm`, 9.8 MB on riscv64. The earlier 15–40 MB estimate priced
-  `modernc.org/sqlite` at 20–25 MB; it is 7.0 MB with rpm and 3.5 MB without,
-  which is the whole argument against the 150 MB syft variant. Record the measured size in the README — a
-  static binary you can `scp` over a slow link and audit with `go version -m`.
+  `modernc.org/sqlite` at 20–25 MB; measured, the rpm closure adds 7.0 MB to a
+  4.0 MB binary, and `-tags norpm` takes 3.5 MB back — which is the whole
+  argument against the 150 MB syft variant. Record the measured size in the
+  README — a static binary you can `scp` over a slow link and audit with
+  `go version -m`.
   `-ldflags="-s -w"` is acceptable for release builds.
 
 ## 10. Deployment
@@ -3154,8 +3156,9 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   standard hardening item) — the operator gets an explicit message rather than
   an opaque `Permission denied`. `/tmp` is acceptable as a *staging* path for
   the file but is frequently `noexec` too, hence the `~/bin` default.
-- The probe writes nothing outside its private temp dir (§1.2); cleanup
-  (deleting the binary) is the operator's decision, never automatic.
+- The probe writes nothing at all (§1.2) — no temp directory, no state, no
+  log; cleanup (deleting the binary) is the operator's decision, never
+  automatic.
 - SSH has no TTY → all output discipline (§3) is mandatory.
 - `ssh` runs a login-ish shell with a minimal PATH — the probe only depends on
   its own binary plus the explicit PATH given to exec fallbacks.
@@ -3229,7 +3232,13 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   unprivileged user; compare JSON against golden files with `volatile_paths`
   stripped; assert the §7 matrix (e.g. sudo is `skipped` non-root) and that
   the package count matches what the container itself reports
-  (`dpkg-query -W | wc -l`, `rpm -qa | wc -l`, `apk info | wc -l`).
+  (`dpkg-query -W | wc -l`, `rpm -qa | wc -l`, `apk info | wc -l`). The
+  baselines are per architecture — a distro's amd64 and arm64 images do not
+  ship the same package set — and CI runs the gate on amd64 only: the arm64
+  baselines are checked from an arm64 host, which is this project's machine,
+  not the runner. A regression that only bites arm64 therefore waits for that
+  host instead of failing a PR, and pretending otherwise would be a gate
+  claimed rather than a gate run.
 - **Offline mode**: the same container filesystem audited twice — live
   (`--root` unset) and mounted read-only into a second container with
   `--root /mnt/image` — must agree on every config-level collector and report

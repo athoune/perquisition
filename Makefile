@@ -118,7 +118,7 @@ vendor-sync:
 	fi
 
 # Every gate this repository promises, in the order CI runs them.
-ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema write-contract equivalence mem-budget systemd-contract no-network
+ci: check staticcheck govulncheck mod-verify vendor-sync repro-check check-schema spec-status write-contract equivalence mem-budget systemd-contract no-network
 	@echo "ci: all gates green"
 
 fmt:
@@ -134,6 +134,18 @@ check: lint ruff test
 # the schema belongs to the consumers.
 check-schema:
 	go test ./internal/engine/ -run 'TestFixturesMatchPublishedSchema' -count=1
+
+# The status paragraph is the one claim every reader meets first, and it is
+# prose: no compiler sees it drift. It went stale once — announcing 21
+# collectors and calling `containers` unwritten after the collector shipped.
+# This gate re-derives the list and the count from `internal/collect/all/all.go`
+# and fails naming what the document forgot.
+#
+# In `ci`, deliberately not in `check`: a collector branch may not edit
+# SPECS.md (AGENTS.md), so the failure belongs to the platform merge, not to
+# the agent's own pre-review gate.
+spec-status:
+	python3 scripts/spec-status.py
 
 # The fixture consumers vendor (schema/fixtures/audit-offline.json), rebuilt
 # from the miniature tree committed beside it. Two rules, both learned from a

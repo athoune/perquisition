@@ -53,6 +53,11 @@ jobs:
         run: make staticcheck
       - name: govulncheck
         run: make govulncheck
+      # Prose is not compiled: the status paragraph said 21 collectors and
+      # called `containers` unwritten after it shipped, and nothing in the
+      # build could see it. Plain python3, no toolchain.
+      - name: spec status
+        run: make spec-status
 
   supply-chain:
     name: supply chain
