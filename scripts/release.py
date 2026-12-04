@@ -200,6 +200,12 @@ def fixture_at(ref: str | None) -> dict:
         raise ReleaseError(f"{ref or 'working tree'}: fixture is not JSON: {exc}") from exc
 
 
+def is_shallow() -> bool:
+    """A grafted history cannot prove ancestry, only look like it."""
+    result = run(["git", "rev-parse", "--is-shallow-repository"], check=False)
+    return result.returncode == 0 and result.stdout.strip() == "true"
+
+
 def check_fixture(env: dict, expected: str, where: str) -> tuple[str, str]:
     """The fixture must name the release, from a real commit.
 
@@ -222,6 +228,13 @@ def check_fixture(env: dict, expected: str, where: str) -> tuple[str, str]:
         )
     resolved = run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], check=False)
     if resolved.returncode != 0:
+        if is_shallow():
+            raise ReleaseError(
+                f"{where}: fixture says commit {commit!r}, which this clone does "
+                f"not carry: it is shallow (depth-limited), so the build commit "
+                f"is outside what was fetched. The fixture is not wrong, the "
+                f"checkout is incomplete — fetch the full history and re-run."
+            )
         raise ReleaseError(
             f"{where}: fixture says commit {commit!r}, which is not in this repository"
         )
@@ -240,6 +253,16 @@ def check_release(tag: str) -> None:
         ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}"], check=False
     ).returncode != 0:
         raise ReleaseError(f"{tag} is not a tag in this repository")
+    # Answer before reading anything: in a grafted history `merge-base
+    # --is-ancestor` reports "no" for a commit whose missing parents are the
+    # reason, which would fail a release over the shape of the clone.
+    if is_shallow():
+        raise ReleaseError(
+            f"{tag}: this clone is shallow, so it cannot tell whether the "
+            "fixture's build commit is an ancestor of the tag. That is a limit "
+            "of the checkout, not of the release: fetch the full history "
+            "(actions/checkout `fetch-depth: 0`) and run this again."
+        )
     expected = ".".join(str(int(group)) for group in match.groups())
     env = fixture_at(tag)
     version, commit = check_fixture(env, expected, f"tag {tag}")
