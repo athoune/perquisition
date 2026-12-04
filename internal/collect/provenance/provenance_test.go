@@ -1,6 +1,7 @@
 package provenance
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -743,5 +744,28 @@ func TestCoverageSplitsPathsThreeWays(t *testing.T) {
 	if c.Paths != c.Owned+c.ContainerOverlay+c.Unowned {
 		t.Errorf("paths %d != owned %d + container_overlay %d + unowned %d: the parts must add up",
 			c.Paths, c.Owned, c.ContainerOverlay, c.Unowned)
+	}
+}
+
+// The published fixture carried `"managers": null` while the collector promises
+// that a list is always an array. An audit with nothing to attribute is the case
+// that produced it — an offline image whose walk found nothing worth asking a
+// database about — and it is exactly the case a consumer must not have to
+// special-case, because it is the one the artifact ships.
+func TestEmptyManagerListIsAnArray(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{})
+	enginetest.Symlink(t, dir, "/usr/local/bin/missing", "/proc/300/exe")
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "provenance"), dir, enginetest.Options{})
+	out := res.Data.(data)
+	if out.Coverage.Managers == nil {
+		t.Fatal("managers = nil; want an empty slice")
+	}
+	b, err := json.Marshal(out.Coverage)
+	if err != nil {
+		t.Fatalf("marshal coverage: %v", err)
+	}
+	if !strings.Contains(string(b), `"managers":[]`) {
+		t.Errorf("coverage = %s, want \"managers\":[] and never null", b)
 	}
 }

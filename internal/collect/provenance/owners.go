@@ -64,7 +64,11 @@ type ownersLookup struct {
 // how many executables are running. A per-path query would be O(paths ×
 // packages) on dpkg, which has no reverse index at all.
 func lookupOwners(ctx *engine.Context, wanted map[string]bool) ownersLookup {
-	out := ownersLookup{owners: map[string]*owner{}}
+	// `coverage` starts as an empty slice, not nil: the collector promises that
+	// a list is always an array, and an audit with nothing to attribute
+	// published `"managers": null` — the one array in the collector a consumer
+	// had to special-case, in the artifact consumers test against.
+	out := ownersLookup{owners: map[string]*owner{}, coverage: []manager{}}
 	if len(wanted) == 0 {
 		// No path to attribute: no database is opened, and none is claimed to
 		// have been. The empty coverage block is what tells the caller (and the
