@@ -2,16 +2,16 @@
   "schema_version": "1.0.0",
   "probe": {
     "name": "perquisition",
-    "version": "0.9.5",
-    "commit": "0849ccc",
-    "built_at": "2026-12-04T20:20:36Z",
-    "config_sha256": "6a2497fd701637879d903312dcaaa99e329c70de6845b80105a17364e381ade8"
+    "version": "0.10.0",
+    "commit": "1aee344",
+    "built_at": "2026-12-04T20:27:17Z",
+    "config_sha256": "2bfbe29c59986dde9c1708bbd710e09b4494b3c5f38a0375f62260a478b007ac"
   },
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-12-04T20:20:38.298Z",
-    "finished_at": "2026-12-04T20:20:38.303Z",
+    "started_at": "2026-12-04T20:27:19.334Z",
+    "finished_at": "2026-12-04T20:27:19.339Z",
     "duration_ms": 4,
     "hostname": "fixture",
     "machine_id": null,
@@ -85,7 +85,7 @@
           "message": "etc/shadow has no entry for 1 of the inventoried accounts: locked is null for them"
         }
       ],
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": {
         "users": [
           {
@@ -277,7 +277,7 @@
     "distribution": {
       "status": "ok",
       "error": null,
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": {
         "source": "/etc/os-release",
         "id": "debian",
@@ -606,7 +606,7 @@
     "vhosts": {
       "status": "ok",
       "error": null,
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": {
         "servers": [],
         "virtual_hosts": [],
@@ -673,7 +673,7 @@
     "vpn": {
       "status": "ok",
       "error": null,
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": {
         "technologies": [],
         "sources": [
