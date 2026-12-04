@@ -183,6 +183,14 @@ type ContainersBudget struct {
 	// MaxProcScan bounds the /proc walk of the cgroup tier: the one source
 	// that names a container no API answered for.
 	MaxProcScan int `yaml:"max_proc_scan"`
+	// MaxWritableScans bounds the containers whose write layer we ask the
+	// daemon to measure. `?size=1` makes the daemon walk that layer, so the
+	// cost is proportional to the bytes a container wrote, not to the number
+	// of containers: it is a per-audit slot, taken in sorted id order so two
+	// runs measure the same subset.
+	MaxWritableScans int `yaml:"max_writable_scans"`
+	// MaxWritablePaths bounds the published change list of one container.
+	MaxWritablePaths int `yaml:"max_writable_paths"`
 }
 
 // Machine holds the DMI and OUI tables of the machine-type collector
@@ -677,6 +685,8 @@ func (c *Containers) validate() error {
 		{"max_warnings", int64(c.Budget.MaxWarnings)},
 		{"max_response_bytes", c.Budget.MaxResponseBytes},
 		{"max_proc_scan", int64(c.Budget.MaxProcScan)},
+		{"max_writable_scans", int64(c.Budget.MaxWritableScans)},
+		{"max_writable_paths", int64(c.Budget.MaxWritablePaths)},
 	}
 	for _, b := range budgets {
 		if b.val <= 0 {

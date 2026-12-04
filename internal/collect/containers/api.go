@@ -104,6 +104,10 @@ type apiInspect struct {
 	GraphDriver struct {
 		Data map[string]string `json:"Data"`
 	} `json:"GraphDriver"`
+	// SizeRw is the write layer's size, which the daemon only computes when
+	// the call carries ?size=1 — hence a pointer: without the switch the field
+	// is absent, and "not measured" must not decode as "empty layer".
+	SizeRw          *int64 `json:"SizeRw"`
 	RestartCount    int    `json:"RestartCount"`
 	AppArmorProfile string `json:"AppArmorProfile"`
 	NetworkSettings struct {
@@ -365,7 +369,10 @@ func (s *scan) oneContainer(source, runtimeID string, client *dockerapi.Client, 
 		Ports:   []port{},
 		Mounts:  []mount{},
 		User:    user{},
-		Labels:  map[string]string{},
+		// An inspect that never answers leaves this at not_attempted: the
+		// layer was not looked at, which the existing problem already names.
+		Writable: writable{Paths: []change{}, Outcome: svc.OutcomeNotAttempted},
+		Labels:   map[string]string{},
 		Interior: interior{
 			Outcome:  svc.OutcomeNotAttempted,
 			Declared: []declared{},
@@ -378,8 +385,18 @@ func (s *scan) oneContainer(source, runtimeID string, client *dockerapi.Client, 
 		},
 	}
 
+	// ?size=1 is the only switch that makes the daemon compute SizeRw, and it
+	// makes it walk the container's write layer. The measurement is therefore
+	// budgeted per audit, before the call, so the cut falls on a container we
+	// name rather than on the whole inventory.
+	measure := s.writableScan()
+	path := "/containers/" + e.ID + "/json"
+	if measure {
+		path += "?size=1"
+	}
+
 	var insp apiInspect
-	if err := client.GetJSON(s.ctx, "/containers/"+e.ID+"/json", &insp); err != nil {
+	if err := client.GetJSON(s.ctx, path, &insp); err != nil {
 		s.prob(apiCode(err), "container %s: inspect did not answer, so its posture is unknown: %s", short, apiFailure(err))
 		s.containers = append(s.containers, row)
 		return
@@ -435,8 +452,103 @@ func (s *scan) oneContainer(source, runtimeID string, client *dockerapi.Client, 
 
 	merged := insp.GraphDriver.Data["MergedDir"]
 	s.interior(&row, merged, short)
+	row.Writable = s.writable(measure, insp, client, full, short)
 
 	s.containers = append(s.containers, row)
+}
+
+// writableScan takes one slot of the write-layer budget and answers whether this
+// container's layer is walked. The inventory loop is sorted by id, so two runs
+// measure the same subset (§1.6); the cut is named once, and as ours.
+func (s *scan) writableScan() bool {
+	if s.writableScanned >= s.cfg.Budget.MaxWritableScans {
+		if !s.writableCut {
+			s.writableCut = true
+			s.note("our write-layer budget is %d containers: past it, `writable.bytes` stays null because measuring means a daemon walk of the layer per container (a cost we imposed, not a limit of the host)",
+				s.cfg.Budget.MaxWritableScans)
+		}
+		return false
+	}
+	s.writableScanned++
+	return true
+}
+
+// writable publishes the container's write layer: how many bytes it holds, and
+// what those bytes are. Both calls are the daemon walking the same layer, so
+// both are gated by the same budget slot.
+//
+// A failure to list the changes does not retract the size: the two are separate
+// facts, and `outcome` describes the list while `bytes` stands on its own.
+func (s *scan) writable(asked bool, insp apiInspect, client *dockerapi.Client, id, short string) writable {
+	out := writable{Paths: []change{}, Outcome: svc.OutcomeNotAttempted}
+	if !asked {
+		return out
+	}
+	if insp.SizeRw == nil {
+		// We asked for the size and the daemon answered the inspect without it.
+		// That is a gap in the answer, and reading it as an empty layer would
+		// be the wrong positive of AGENTS rule 7: it degrades the result and
+		// names what did not arrive.
+		out.Outcome = svc.OutcomeFailed
+		s.prob(engine.CodeIncomplete,
+			"container %s: the daemon answered inspect without SizeRw despite size=1, so what it wrote outside its mounts is unknown", short)
+		return out
+	}
+	size := *insp.SizeRw
+	out.Bytes = &size
+
+	var raw []struct {
+		Path string `json:"Path"`
+		Kind int    `json:"Kind"`
+	}
+	if err := client.GetJSON(s.ctx, "/containers/"+id+"/changes", &raw); err != nil {
+		// A size with no paths is half the answer this collector promises, so
+		// the result degrades the way a denied interior does: the bytes are
+		// still published, and the gap is named.
+		out.Outcome = outcomeOfAPI(err)
+		s.prob(engine.CodeIncomplete,
+			"container %s: /changes did not answer, so its %d bytes are published without the paths that hold them: %s",
+			short, size, apiFailure(err))
+		return out
+	}
+
+	out.Outcome = svc.OutcomeRead
+	out.Paths = make([]change, 0, len(raw))
+	for _, c := range raw {
+		out.Paths = append(out.Paths, change{Path: c.Path, Kind: changeKind(c.Kind)})
+	}
+	// The daemon's order is its own business: sort before the budget so two
+	// runs keep the same subset and the output is byte-stable (§1.6).
+	sort.Slice(out.Paths, func(i, j int) bool {
+		if out.Paths[i].Path != out.Paths[j].Path {
+			return out.Paths[i].Path < out.Paths[j].Path
+		}
+		return out.Paths[i].Kind < out.Paths[j].Kind
+	})
+	if len(out.Paths) > s.cfg.Budget.MaxWritablePaths {
+		s.prob(engine.CodeBudget, "container %s: %d changed paths in its write layer, only the first %d published (our cap)",
+			short, len(out.Paths), s.cfg.Budget.MaxWritablePaths)
+		out.Paths = out.Paths[:s.cfg.Budget.MaxWritablePaths]
+		out.Truncated = true
+	}
+	return out
+}
+
+// changeKind spells the daemon's enum. Docker has carried 0/1/2 since the API
+// had a changes endpoint; anything else is published as `unknown` with its path
+// intact, because a kind we cannot name is our gap and not a reason to drop the
+// fact that the path was written.
+func changeKind(k int) string {
+	switch k {
+	case 0:
+		return ChangeModified
+	case 1:
+		return ChangeAdded
+	case 2:
+		return ChangeDeleted
+	default:
+		return ChangeUnknown
+	}
 }
 
 // cgroupOf reads the cgroup of the container's init process: the kernel's own

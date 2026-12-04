@@ -1725,10 +1725,11 @@ The table is a few hundred KB on a busy host.
 ### 6.18 Containers (`containers`)
 
 **Goal** (per user): which containers run, under which runtime, with what
-lifecycle promise, what is declared *inside* them, and **what they are allowed
-to do** — how far their reach into the host goes (`mounts`), which host
-namespace they share (`namespaces`), whom they run as (`user`), which
-permissions they were granted (`security`), and what the daemon itself was
+lifecycle promise, what is declared *inside* them, **what they wrote where no
+mount took it** (`writable` — the one place a container can leak), and **what
+they are allowed to do** — how far their reach into the host goes (`mounts`),
+which host namespace they share (`namespaces`), whom they run as (`user`),
+which permissions they were granted (`security`), and what the daemon itself was
 configured to allow (`runtimes[].daemon`). This is the middle of
 the cascade: `systemd` starts `docker.service`, docker starts the client's
 containers, and the ones that ship an init run services of their own inside.
@@ -1822,6 +1823,18 @@ someone to a server at 3 a.m. (AGENTS rule 7).
           "rw": true, "propagation": "rprivate",
           "driver": null, "options": [] }
       ],
+      "writable": {                     // what it wrote where no mount took it
+        "bytes": 1097728,               // SizeRw of its write layer; null when not
+                                        // measured (our budget, a cgroup-only row);
+                                        // a number only when the daemon counted it
+        "paths": [                      // /changes, sorted by (path, kind)
+          { "path": "/var/lib/app/db.sqlite", "kind": "added" }
+        ],
+        "truncated": false,             // our cap cut paths[]: a lower bound
+        "outcome": "read"               // read | absent | denied | failed |
+                                        // unparsable | not_attempted — the change
+                                        // list's outcome, not the byte count's
+      },
       "namespaces": {                   // HostConfig's own modes, verbatim;
                                         // "" or an absent field → null = "this
                                         // container declares nothing"
@@ -1948,6 +1961,38 @@ someone to a server at 3 a.m. (AGENTS rule 7).
   account of it gets that. Over budget → `partial`/`budget_exceeded` with our
   cap in the note (AGENTS rule 8), never a silently short list that reads as
   "the container has 64 mounts".
+- **`writable` is the leak metric, and it is not `GraphDriver.Data.WorkDir`.**
+  `bytes` is `SizeRw`, which the daemon computes only for
+  `GET /containers/{id}/json?size=1`: the size of the container's write layer.
+  A mount is **not** part of that layer, so the number is exactly the writes no
+  volume and no bind took — state that disappears the next time the container
+  is recreated. `paths[]` is `GET /containers/{id}/changes`, sorted by
+  `(path, kind)`, `kind` spelled `modified`/`added`/`deleted` (a `deleted` entry
+  is an overlay whiteout — an image file masked, not a write) and `unknown` for
+  a value the API did not define. The two halves answer one question together:
+  the size ranks the containers, the path names the culprit, and neither
+  answers it alone.
+  **`WorkDir` answers none of it.** It is overlayfs' own scratch directory —
+  copy-up staging, a few kilobytes, never the container's writes. The layer is
+  `UpperDir`, and on a containerd-snapshotter host (Docker 29's default)
+  `GraphDriver.Data` is `null` altogether: a measurement indexed on the graph
+  driver reports "no leak" on a growing share of hosts, which is the silent
+  absence §1.3 forbids. Two API calls serve every driver instead, and neither
+  needs the layer's path on disk, a root, or a walk of our own.
+  Both calls make the daemon walk the layer, so the measurement is budgeted
+  (`keywords.containers.budget.max_writable_scans`, 64 per audit, taken in
+  sorted id order so two runs measure the same subset): past it `bytes` stays
+  `null` and the cut is named in a note as ours. `max_writable_paths` (256)
+  cuts `paths[]` with `truncated: true` and `partial`/`budget_exceeded`; the
+  byte count is unaffected, because it is the daemon's count and not ours.
+  `bytes: null` means *not measured* — a cgroup-only row (`outcome: absent`), a
+  container past our budget, or a daemon that answered the inspect without the
+  size — while a number, `0` included, is a count the daemon made (the
+  reference daemon reports one block, 4096 bytes, for a layer that holds
+  nothing, which is why the field is a pointer and not an int). `outcome` describes
+  `paths[]`, not `bytes`: a measured size whose listing the daemon refused is
+  `denied` with a non-null `bytes`, and the result degrades the way a denied
+  `interior` does, because half an answer is a gap and not an empty layer.
 - **`namespaces` is what the container shares with the host, in the runtime's
   own words.** `network`, `pid`, `ipc`, `uts`, `cgroup`, `userns`, each the
   verbatim `HostConfig` mode (`host`, `bridge`, `default`, `none`,
