@@ -106,8 +106,11 @@ func TestContainerPackagesAreAttributedToTheContainer(t *testing.T) {
 		t.Fatalf("records = %v, want %v", got, want)
 	}
 	for _, rec := range out.Packages {
-		if rec.Container != testContainerID[:12] {
-			t.Errorf("%s/%s: container = %q, want %q", rec.Manager, rec.Name, rec.Container, testContainerID[:12])
+		// The full daemon id, not a prefix: it is the join key to §6.18's
+		// `containers[].id`, and a consumer matching on anything shorter
+		// finds nothing (or two containers sharing the prefix).
+		if rec.Container != testContainerID {
+			t.Errorf("%s/%s: container = %q, want the full id %q", rec.Manager, rec.Name, rec.Container, testContainerID)
 		}
 		if rec.DB != testMergedDir+"/var/lib/dpkg/status" {
 			t.Errorf("db = %q, want the path inside the merged dir", rec.DB)

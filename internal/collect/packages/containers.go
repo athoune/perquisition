@@ -121,16 +121,22 @@ func scanContainers(ctx *engine.Context, out *data, probs *[]problem, notes *[]s
 // root, runs the same five managers inside it.
 func scanContainer(ctx *engine.Context, client *dockerapi.Client, entry dockerListEntry,
 	out *data, probs *[]problem) {
+	// `packages[].container` is the join key to §6.18's `containers[].id`,
+	// so it is the daemon's id byte for byte: a truncated prefix is a
+	// different string, and a consumer that matches on one finds nothing —
+	// or, when two ids share that prefix, the wrong container. The short
+	// spelling stays in the human-readable problems only.
 	id := entry.ID
-	if len(id) > 12 {
-		id = id[:12]
+	short := id
+	if len(short) > 12 {
+		short = short[:12]
 	}
 
 	body, err := client.Get(ctx, "/containers/"+url.PathEscape(entry.ID)+"/json")
 	if err != nil {
 		*probs = append(*probs, problem{
 			code:    engine.CodeIncomplete,
-			message: fmt.Sprintf("container %s: %s", id, errText(err)),
+			message: fmt.Sprintf("container %s: %s", short, errText(err)),
 		})
 		return
 	}
@@ -138,7 +144,7 @@ func scanContainer(ctx *engine.Context, client *dockerapi.Client, entry dockerLi
 	if err := json.Unmarshal(body, &info); err != nil {
 		*probs = append(*probs, problem{
 			code:    engine.CodeParseFailed,
-			message: fmt.Sprintf("container %s: cannot decode the inspect response: %s", id, err),
+			message: fmt.Sprintf("container %s: cannot decode the inspect response: %s", short, err),
 		})
 		return
 	}
@@ -151,7 +157,7 @@ func scanContainer(ctx *engine.Context, client *dockerapi.Client, entry dockerLi
 		*probs = append(*probs, problem{
 			code: engine.CodeIncomplete,
 			message: fmt.Sprintf(
-				"container %s: no readable merged dir; its packages were not inventoried", id),
+				"container %s: no readable merged dir; its packages were not inventoried", short),
 		})
 		return
 	}
@@ -161,7 +167,7 @@ func scanContainer(ctx *engine.Context, client *dockerapi.Client, entry dockerLi
 		for _, p := range res.probs {
 			*probs = append(*probs, problem{
 				code:    p.code,
-				message: fmt.Sprintf("container %s: %s", id, p.message),
+				message: fmt.Sprintf("container %s: %s", short, p.message),
 			})
 		}
 		for _, rec := range res.pkgs {
