@@ -55,8 +55,11 @@ type Record struct {
 	// DB is the database the record came from, absolute inside the audited
 	// root. For a container package it is a path below the MergedDir.
 	DB string `json:"db"`
-	// Container is the short id of the container the package belongs to.
-	// Empty (and absent in JSON) for the host, which is the common case.
+	// Container is the container's id verbatim — the same string §6.18
+	// publishes as containers[].id, because the two results join on exactly
+	// that field (§6.10). A truncated prefix is a different string: it joins
+	// with nothing, and two ids can share it. Empty (and absent in JSON) for
+	// the host, which is the common case.
 	Container string `json:"container,omitempty"`
 }
 
