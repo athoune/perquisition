@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/athoune/perquisition/internal/config"
 	"github.com/athoune/perquisition/internal/engine"
 	"github.com/athoune/perquisition/internal/engine/enginetest"
 	"github.com/athoune/perquisition/internal/svc"
@@ -62,9 +63,25 @@ func fakeAPI(t *testing.T, dir string, handler http.Handler) {
 	t.Cleanup(func() { _ = srv.Close() })
 }
 
-// apiHandler answers the four calls with one container. inspect supplies the
-// inspect payload, so each test can vary exactly the field it is about.
+// defaultChanges is the change list the fake daemon reports for one container:
+// one of each kind the API defines, so a test sees the whole mapping.
+func defaultChanges(w http.ResponseWriter, _ *http.Request) {
+	_ = json.NewEncoder(w).Encode([]map[string]any{
+		{"Path": "/var/lib/app", "Kind": 0},
+		{"Path": "/var/lib/app/db.sqlite", "Kind": 1},
+		{"Path": "/etc/localtime", "Kind": 2},
+	})
+}
+
+// apiHandler answers the calls §6.18 reads with one container. inspect supplies
+// the inspect payload, so each test can vary exactly the field it is about.
 func apiHandler(inspect map[string]any) http.Handler {
+	return apiHandlerWith(inspect, defaultChanges)
+}
+
+// apiHandlerWith is apiHandler with the /changes answer replaced, so a test can
+// refuse that one call without inventing a second fake daemon.
+func apiHandlerWith(inspect map[string]any, changes http.HandlerFunc) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/version", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -87,8 +104,20 @@ func apiHandler(inspect map[string]any) http.Handler {
 		}})
 	})
 	mux.HandleFunc("/containers/"+testID+"/json", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(inspect)
+		// The daemon only computes SizeRw for ?size=1, so the fake only sends
+		// it then: a fake that always answered would hide the day this
+		// collector stops asking, and null is what a consumer reads as
+		// "not measured".
+		payload := make(map[string]any, len(inspect))
+		for k, v := range inspect {
+			payload[k] = v
+		}
+		if r.URL.Query().Get("size") != "1" {
+			delete(payload, "SizeRw")
+		}
+		_ = json.NewEncoder(w).Encode(payload)
 	})
+	mux.HandleFunc("/containers/"+testID+"/changes", changes)
 	return mux
 }
 
@@ -137,6 +166,9 @@ func running() map[string]any {
 		"GraphDriver":     map[string]any{"Data": map[string]string{"MergedDir": testMerged}},
 		"RestartCount":    0,
 		"AppArmorProfile": "docker-default",
+		// SizeRw, which the daemon computes for this container: 1 MiB of
+		// __pycache__ written into the image's own tree.
+		"SizeRw": 1097728,
 		"NetworkSettings": map[string]any{
 			"Ports": map[string]any{
 				"3000/tcp": []map[string]any{{"HostIp": "0.0.0.0", "HostPort": "3000"}},
@@ -148,6 +180,26 @@ func running() map[string]any {
 func run(t *testing.T, dir string, opts enginetest.Options) (*engine.Result, data) {
 	t.Helper()
 	res := enginetest.Run(t, &collector{}, dir, opts)
+	return res, decode(t, res)
+}
+
+// withContainersBudget returns a Context whose containers block is this test's
+// own copy. config.Load() is process-wide and cached, so editing the loaded
+// block in place would leak into every test that runs after.
+func withContainersBudget(t *testing.T, dir string, edit func(*config.Containers)) *engine.Context {
+	t.Helper()
+	ctx := enginetest.Context(t, dir, enginetest.Options{})
+	cfg := *ctx.Config
+	cfg.Containers = ctx.Config.Containers
+	edit(&cfg.Containers)
+	ctx.Config = &cfg
+	return ctx
+}
+
+// decode reads the published payload back into its own type, which is what a
+// consumer does: the JSON is the contract, not the Go struct.
+func decode(t *testing.T, res *engine.Result) data {
+	t.Helper()
 	var out data
 	raw, err := json.Marshal(res.Data)
 	if err != nil {
@@ -156,7 +208,7 @@ func run(t *testing.T, dir string, opts enginetest.Options) (*engine.Result, dat
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatalf("unmarshal data: %v", err)
 	}
-	return res, out
+	return out
 }
 
 // Everything §6.18 promises about one container, asserted at once: lifecycle,
@@ -183,6 +235,9 @@ func TestFullContainer(t *testing.T) {
 
 	if c.ID != testID || c.Runtime != RuntimeDocker || c.Source != SourceDockerAPI {
 		t.Errorf("identity = %s/%s/%s", c.ID, c.Runtime, c.Source)
+	}
+	if c.Writable.Bytes == nil || *c.Writable.Bytes != 1097728 {
+		t.Errorf("writable.bytes = %v, want the layer's size", c.Writable.Bytes)
 	}
 	if c.Name == nil || *c.Name != "forgejo" {
 		t.Errorf("name = %v", c.Name)
@@ -466,6 +521,147 @@ func TestAnonymousCgroupContainer(t *testing.T) {
 	}
 	if !strings.Contains(res.Error.Message, "containerd") {
 		t.Errorf("message = %q, want the runtime named", res.Error.Message)
+	}
+	// A cgroup carries no write layer and there is no API to ask: `absent`,
+	// not an empty layer, and never a zero.
+	if c.Writable.Outcome != svc.OutcomeAbsent || c.Writable.Bytes != nil {
+		t.Errorf("writable = %+v, want absent with a null byte count", c.Writable)
+	}
+	if c.Writable.Paths == nil {
+		t.Errorf("writable.paths is null: an array a consumer has to special-case")
+	}
+}
+
+// --writable: the leak metric. A mount is not part of the write layer, so the
+// bytes the daemon counts are exactly the writes no volume took, and the change
+// list names them. SizeRw only exists with ?size=1 — the fake drops it
+// otherwise, so a collector that stops asking publishes null here.
+func TestWritablePublishesSizeAndPaths(t *testing.T) {
+	dir := fixture(t, map[string]string{})
+	fakeAPI(t, dir, apiHandler(running()))
+
+	res, out := run(t, dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+	c := out.Containers[0]
+	w := c.Writable
+	if w.Bytes == nil || *w.Bytes != 1097728 {
+		t.Errorf("bytes = %v, want SizeRw 1097728 measured with ?size=1", w.Bytes)
+	}
+	if w.Outcome != svc.OutcomeRead {
+		t.Errorf("outcome = %q, want read", w.Outcome)
+	}
+	if w.Truncated {
+		t.Errorf("truncated = true under a 256-path budget")
+	}
+	want := []change{
+		{Path: "/etc/localtime", Kind: ChangeDeleted},
+		{Path: "/var/lib/app", Kind: ChangeModified},
+		{Path: "/var/lib/app/db.sqlite", Kind: ChangeAdded},
+	}
+	if len(w.Paths) != len(want) {
+		t.Fatalf("paths = %+v, want %+v", w.Paths, want)
+	}
+	for i := range want {
+		if w.Paths[i] != want[i] {
+			t.Errorf("paths[%d] = %+v, want %+v (sorted by path, kinds spelled)",
+				i, w.Paths[i], want[i])
+		}
+	}
+}
+
+// A layer with a package cache in it must not publish a hundred thousand paths,
+// and the cut is ours: the count stays the daemon's, the list is a lower bound.
+func TestWritablePathListIsCapped(t *testing.T) {
+	dir := fixture(t, map[string]string{})
+	fakeAPI(t, dir, apiHandler(running()))
+
+	ctx := withContainersBudget(t, dir, func(c *config.Containers) {
+		c.Budget.MaxWritablePaths = 2
+	})
+	res := (&collector{}).Collect(ctx)
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeBudget {
+		t.Fatalf("got %s/%v, want partial/budget_exceeded", res.Status, res.Error)
+	}
+	out := decode(t, res)
+	w := out.Containers[0].Writable
+	if len(w.Paths) != 2 || !w.Truncated {
+		t.Errorf("paths = %+v truncated=%v, want 2 paths and truncated", w.Paths, w.Truncated)
+	}
+	if w.Bytes == nil || *w.Bytes != 1097728 {
+		t.Errorf("bytes = %v: our path cap cannot change a count the daemon made", w.Bytes)
+	}
+	if !strings.Contains(res.Error.Message, "write layer") {
+		t.Errorf("message = %q, want the cut named", res.Error.Message)
+	}
+}
+
+// Half an answer is still an answer, and the half that was measured survives.
+func TestWritableKeepsTheSizeWhenChangesAreRefused(t *testing.T) {
+	dir := fixture(t, map[string]string{})
+	fakeAPI(t, dir, apiHandlerWith(running(), func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"changes not implemented by this driver"}`))
+	}))
+
+	res, out := run(t, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeIncomplete {
+		t.Fatalf("got %s/%v, want partial/incomplete_data", res.Status, res.Error)
+	}
+	w := out.Containers[0].Writable
+	if w.Bytes == nil || *w.Bytes != 1097728 {
+		t.Errorf("bytes = %v, want the size kept: one call failing does not retract the other", w.Bytes)
+	}
+	if w.Outcome != svc.OutcomeFailed || len(w.Paths) != 0 {
+		t.Errorf("outcome = %q paths = %+v, want failed and no paths", w.Outcome, w.Paths)
+	}
+	if !strings.Contains(res.Error.Message, "changes") {
+		t.Errorf("message = %q, want the failed call named", res.Error.Message)
+	}
+}
+
+// An inspect that answers without the size is not an empty layer: a consumer
+// that read `0` there would rank the leakiest container last.
+func TestWritableWithoutTheSizeIsAGap(t *testing.T) {
+	dir := fixture(t, map[string]string{})
+	ctx := enginetest.Context(t, dir, enginetest.Options{})
+	s := &scan{ctx: ctx, cfg: ctx.Config.Containers}
+
+	w := s.writable(true, apiInspect{}, nil, testID, "7f4174e3f2fb")
+	if w.Bytes != nil {
+		t.Errorf("bytes = %v, want null and not an invented count", *w.Bytes)
+	}
+	if w.Outcome != svc.OutcomeFailed {
+		t.Errorf("outcome = %q, want failed", w.Outcome)
+	}
+	if w.Paths == nil || len(w.Paths) != 0 {
+		t.Errorf("paths = %v, want an empty array", w.Paths)
+	}
+	if len(s.probs) != 1 || s.probs[0].code != engine.CodeIncomplete {
+		t.Errorf("problems = %+v, want one incomplete_data naming the gap", s.probs)
+	}
+}
+
+// The measurement costs the daemon a walk per container, so it is budgeted, and
+// the cut is named once as ours — the rest of the inventory is untouched.
+func TestWritableBudgetIsCutAndNamed(t *testing.T) {
+	dir := fixture(t, map[string]string{})
+	ctx := enginetest.Context(t, dir, enginetest.Options{})
+	ctx.Config.Containers.Budget.MaxWritableScans = 1
+	s := &scan{ctx: ctx, cfg: ctx.Config.Containers}
+
+	if !s.writableScan() {
+		t.Fatal("the first container is measured")
+	}
+	if s.writableScan() {
+		t.Fatal("the second is past a budget of one")
+	}
+	if len(s.notes) != 1 || !strings.Contains(s.notes[0], "write-layer budget is 1") {
+		t.Errorf("notes = %q, want one note naming the cut as ours", s.notes)
+	}
+	if s.writableScan(); len(s.notes) != 1 {
+		t.Errorf("notes = %q, want the cut named once, not per container", s.notes)
 	}
 }
 

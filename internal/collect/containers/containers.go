@@ -141,6 +141,7 @@ type container struct {
 	User   user    `json:"user"`
 
 	Mounts     []mount           `json:"mounts"`
+	Writable   writable          `json:"writable"`
 	Namespaces namespaces        `json:"namespaces"`
 	Security   security          `json:"security"`
 	Labels     map[string]string `json:"labels"`
@@ -217,6 +218,56 @@ type device struct {
 type distro struct {
 	ID        string  `json:"id"`
 	VersionID *string `json:"version_id"`
+}
+
+// The published change kinds. They are the daemon's own enum (0, 1, 2), spelled
+// out because a number in an archived audit is a number every consumer has to
+// look up. A value outside the enum is published as `unknown`, never dropped:
+// the path is still the fact, and the kind we could not name is our gap.
+const (
+	ChangeModified = "modified"
+	ChangeAdded    = "added"
+	ChangeDeleted  = "deleted"
+	ChangeUnknown  = "unknown"
+)
+
+// writable is what a container wrote outside every mount: the size of its write
+// layer and the paths that layer holds. Neither half answers the question
+// alone — a size ranks the containers, a path names the culprit — and the pair
+// is what makes "this container is accumulating state a volume should have
+// taken" a measured claim instead of a guess.
+//
+// A mount is not part of the write layer, so `bytes` is exactly the writes no
+// volume took. That is why this is the leak metric and `GraphDriver.Data.WorkDir`
+// is not: WorkDir is overlayfs' own scratch directory (copy-up staging, a few
+// kilobytes), the layer is `UpperDir`, and on a containerd-snapshotter host
+// `GraphDriver.Data` is null altogether — the number is not on disk to measure.
+type writable struct {
+	// Bytes is SizeRw, the daemon's own count. null when it was not asked (past
+	// our budget, a row no API described) or answered without it; any number,
+	// zero included, only when the daemon actually counted it — a real host
+	// reports one block for a layer that holds nothing.
+	Bytes *int64 `json:"bytes"`
+	// Paths is the daemon's change list, sorted by (path, kind). Always an
+	// array: `outcome` says whether it is the layer's content or an absence,
+	// the way `interior.declared` does. A `deleted` entry is an overlay
+	// whiteout — an image file masked, not a write — published as it is.
+	Paths []change `json:"paths"`
+	// Truncated is true when MaxWritablePaths cut Paths: the list is then a
+	// lower bound, while the byte count (the daemon's, not ours) is not.
+	Truncated bool `json:"truncated"`
+	// Outcome is §6.13's vocabulary for the change list: read | absent |
+	// denied | failed | unparsable | not_attempted. It describes Paths, not
+	// Bytes: a layer whose size was measured and whose listing was refused is
+	// `denied` with a non-null `bytes`, and saying either as the other would
+	// lose one of the two facts.
+	Outcome svc.Outcome `json:"outcome"`
+}
+
+// change is one path the container's write layer holds.
+type change struct {
+	Path string `json:"path"`
+	Kind string `json:"kind"`
 }
 
 // interior is what the container's own root declares. It is a declaration and
@@ -335,6 +386,11 @@ type scan struct {
 	// /run are one socket, and a host listing both must not get two
 	// inventories out of it.
 	usedSockets map[string]bool
+	// writableScanned counts this audit's write-layer measurements, and
+	// writableCut records that the budget ran out, so the cut is named once
+	// instead of once per container.
+	writableScanned int
+	writableCut     bool
 	// unsupported are the runtimes whose socket exists and whose API this
 	// version does not speak (containerd, cri-o). They are the one case where
 	// "no containers" and "containers I could not see" need an argument.

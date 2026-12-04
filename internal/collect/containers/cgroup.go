@@ -131,6 +131,9 @@ func anonymousContainer(id string, row cgroupRow) container {
 			Source:  interiorNone,
 			Outcome: svc.OutcomeNotAttempted,
 		},
+		// No API to ask: a cgroup carries no write layer. `absent` says the
+		// source has no such fact, which is not the same as an empty layer.
+		Writable: writable{Paths: []change{}, Outcome: svc.OutcomeAbsent},
 	}
 }
 

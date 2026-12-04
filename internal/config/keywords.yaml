@@ -190,6 +190,16 @@ containers:
     request_timeout: 10s
     # The /proc walk behind the cgroup tier, bounded like the process table.
     max_proc_scan: 8192
+    # `?size=1` makes the daemon walk a container's write layer, and
+    # `/changes` walks it again: milliseconds on a 1 MiB layer, seconds on a
+    # 50 GiB one. 64 is far past the six containers of the reference host and
+    # still bounded; past it, `writable.bytes` is null and the cut is named as
+    # ours, never reported as an empty layer.
+    max_writable_scans: 64
+    # A layer's change list is its *names*: a package cache can hold hundreds of
+    # thousands, and none of them is worth a megabyte of audit. The list is
+    # sorted before the cut, so the published subset is stable.
+    max_writable_paths: 256
 
 packages:
   raw_db:
