@@ -2,16 +2,16 @@
   "schema_version": "1.0.0",
   "probe": {
     "name": "perquisition",
-    "version": "0.9.2",
-    "commit": "213064c",
-    "built_at": "2026-12-04T14:45:42Z",
+    "version": "0.9.3",
+    "commit": "749061b",
+    "built_at": "2026-12-04T17:35:57Z",
     "config_sha256": "6a2497fd701637879d903312dcaaa99e329c70de6845b80105a17364e381ade8"
   },
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-12-04T14:45:43.983Z",
-    "finished_at": "2026-12-04T14:45:43.987Z",
+    "started_at": "2026-12-04T17:35:59.008Z",
+    "finished_at": "2026-12-04T17:35:59.012Z",
     "duration_ms": 4,
     "hostname": "fixture",
     "machine_id": null,
@@ -477,7 +477,7 @@
           "message": "offline mode: no process tree in an audited image, so the surface is a bounded walk of the out-of-distro roots"
         }
       ],
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": {
         "paths": [],
         "repos": [],
@@ -673,7 +673,7 @@
     "vpn": {
       "status": "ok",
       "error": null,
-      "duration_ms": 1,
+      "duration_ms": 0,
       "data": {
         "technologies": [],
         "sources": [
