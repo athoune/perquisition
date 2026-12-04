@@ -42,7 +42,12 @@ jobs:
       # runner image: installed here, pinned by SHA like every other action.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: gate
-        run: make check
+        run: |
+          make check
+          # The tag must carry the fixture that names it. `make release-tag`
+          # produces that; this fails a tag made by hand (or by the old
+          # tag-first procedure) before anything is built or published.
+          make check-release VERSION="${GITHUB_REF_NAME}"
       # VERSION is passed explicitly, never left to `git describe`: a shallow
       # checkout must not be able to name the artifacts differently from the
       # tag it was pushed with.

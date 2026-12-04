@@ -37,8 +37,8 @@ export CONTAINER_IMAGE
 .PHONY: all build build-norpm run test test-race cover vet lint ruff staticcheck \
         equivalence mem-budget systemd-contract no-network \
         govulncheck mod-verify vendor-sync fmt check ci repro-check \
-        check-schema fixture write-contract print-version release stubs vendor \
-        tidy clean
+        check-schema fixture release-tag check-release write-contract \
+        print-version release stubs vendor tidy clean
 
 all: build
 
@@ -172,6 +172,32 @@ fixture: build
 	  > schema/fixtures/audit-offline.json.tmp; \
 	mv schema/fixtures/audit-offline.json.tmp schema/fixtures/audit-offline.json
 	@python3 -c "import json; p = json.load(open('schema/fixtures/audit-offline.json'))['probe']; print('fixture: probe %s (%s)' % (p['version'], p['commit']))"
+
+# Cut a release: regenerate the offline fixture with the release identity
+# stamped, COMMIT IT, and only then tag that commit. The order is the whole
+# point, and the procedure had it backwards — `git tag v0.9.0 && git push`,
+# then `make fixture` and its commit. The tag therefore pointed at a tree whose
+# fixture still named 0.8.0, and the fixture that matched v0.9.0 existed only
+# on main afterwards, where no consumer looks: the reference library vendors
+# schema/fixtures/audit-offline.json *at the tag*, so it received the previous
+# release's audit. A tag is never moved, so that could not be repaired.
+#
+# scripts/release.py owns the preflight (`make check`, clean main, unused tag),
+# the regeneration, and the refusal to tag a fixture that does not name the
+# tag. It never pushes: publishing is the maintainer's decision, and the last
+# line prints the two commands. TAG is a version or a bump keyword.
+# `python3 scripts/release.py <version> --dry-run` is the rehearsal.
+release-tag:
+	@test -n "$(TAG)" || { echo "usage: make release-tag TAG=vX.Y.Z | major|minor|patch" >&2; exit 2; }
+	@python3 scripts/release.py "$(TAG)"
+
+# The invariant release-tag produces, asserted from the tag rather than from
+# the working tree: at <tag>, the fixture names <tag> and was built from a
+# commit the tag contains. release.yml runs it before publishing, so a
+# hand-made tag that skipped the fixture step fails instead of shipping a
+# fixture that lies about its release.
+check-release:
+	@python3 scripts/release.py --verify "$(VERSION)"
 
 # Golden integration runs (SPECS.md §11): one audit per image, as root and as an
 # unprivileged user, compared to a baseline under testdata/golden/<arch>/.

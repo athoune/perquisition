@@ -120,6 +120,8 @@ error. STDOUT carries the JSON object and nothing else, ever.
 make build          # bin/perquisition, host platform
 make build-norpm    # same, without the rpm reader and its sqlite closure
 make release        # dist/perquisition-<version>-linux-{amd64,arm64} + SHA256SUMS
+make release-tag    # fixture regenerated, committed, THEN tagged (TAG=vX.Y.Z)
+make check-release  # the tag carries the fixture it names (release.yml gate)
 make check          # gofmt + vet + ruff + tests: the gate before review
 make ruff           # ruff, pin read from pyproject.toml, run through uv
 make staticcheck    # staticcheck, pinned version, run through `go run`
@@ -140,11 +142,21 @@ pinned by commit SHA and the linters by version, so a new release of either
 cannot turn a green tree red overnight.
 
 `.github/workflows/release.yml` is the release: on a `v*` tag it re-runs
-`make check`, builds the two targets, **attests** them (SLSA provenance through
-GitHub Artifact Attestations) and only then creates the GitHub Release with
-`dist/*` as assets — a failed attestation publishes nothing, never an unsigned
-binary. Publishing uses `gh`, already on the runner, so no third-party action
-is trusted for it. See **Verify** below for what a user does with that.
+`make check` and `make check-release`, builds the two targets, **attests** them
+(SLSA provenance through GitHub Artifact Attestations) and only then creates
+the GitHub Release with `dist/*` as assets — a failed attestation publishes
+nothing, never an unsigned binary. Publishing uses `gh`, already on the
+runner, so no third-party action is trusted for it. See **Verify** below for
+what a user does with that.
+
+`make release-tag TAG=minor` is what makes that tag honest. It regenerates
+`schema/fixtures/audit-offline.json` with the release identity stamped,
+commits it, and tags that commit — in that order, because a consumer vendors
+the fixture *at the tag*. The order used to be the other way round: the tag
+went out first, the regenerated fixture was committed afterwards, and every
+consumer refreshing at that tag received the previous release's audit.
+`make check-release VERSION=vX.Y.Z` asserts the invariant from the tag itself,
+and the release job runs it before publishing.
 
 Requirements: Go ≥ 1.25 (`os.Root`), no cgo, no network at build time
 (`vendor/` is committed, builds use `-mod=vendor`).
