@@ -137,7 +137,7 @@ func (l *ladder) walkFiles(dir string, depth int, match func(name string) bool, 
 			continue // editor droppings and backup files are not crontabs
 		}
 		p := path.Join(dir, e.Name())
-		if e.IsDir() {
+		if isDirectory(l, e, p) {
 			if depth <= 1 {
 				continue // beyond this ladder's shape, not beyond a budget
 			}
@@ -154,6 +154,25 @@ func (l *ladder) walkFiles(dir string, depth int, match func(name string) bool, 
 		}
 	}
 	return OutcomeRead, degraded
+}
+
+// isDirectory answers whether an entry names a directory, following the link
+// inside the audited root. DirEntry.IsDir reports the entry's own type, which
+// is false for a symlink — and the images that move the cron spool do it with
+// one (/var/spool/cron/crontabs -> /etc/crontabs). Read as a file, the link
+// was opened as a directory and the read failed: EISDIR as root, EACCES as a
+// user, both published as a refusal while the @reboot lines inside were never
+// consulted. A link that does not resolve keeps the file path, so its own
+// consult can report the absence or the refusal for what it is.
+func isDirectory(l *ladder, e fs.DirEntry, p string) bool {
+	if e.IsDir() {
+		return true
+	}
+	if e.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+	info, err := l.ctx.Root.Stat(p)
+	return err == nil && info.IsDir()
 }
 
 // worseOutcome returns the less successful of two answers for one instance:

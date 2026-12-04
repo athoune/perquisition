@@ -421,6 +421,31 @@ func TestCronRebootLines(t *testing.T) {
 	}
 }
 
+// A directory reached through a symlink is still a directory. The images that
+// move the cron spool do exactly this (/var/spool/cron/crontabs is a link to
+// /etc/crontabs), and reading the link as a file opened a directory: EISDIR as
+// root, EACCES as a user, both published as a refusal while the @reboot lines
+// inside were never parsed. Found on lscr.io/linuxserver/baseimage-alpine:3.20.
+func TestCronSymlinkedSpoolIsADirectory(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/crontabs/root": "@reboot /opt/agent/start\n",
+	})
+	enginetest.Symlink(t, dir, "/etc/crontabs", "/var/spool/cron/crontabs")
+
+	scan := svc.Cron(enginetest.Context(t, dir, enginetest.Options{}))
+
+	in := instance(t, scan, svc.KindCron, "default")
+	if in.Outcome != svc.OutcomeRead {
+		t.Errorf("outcome = %q, want read: the link resolves to a directory", in.Outcome)
+	}
+	if got, want := names(in), "/opt/agent/start"; got != want {
+		t.Errorf("declared = %s, want %s (the @reboot line inside the linked directory)", got, want)
+	}
+	if o := source(t, scan, "var/spool/cron/crontabs"); o != svc.OutcomeRead {
+		t.Errorf("crontabs = %q, want read", o)
+	}
+}
+
 // A system file whose @reboot line has no user field contradicts the layout
 // this parser certifies: the file is unparsable, never reinterpreted.
 func TestCronSystemLineWithoutUserIsUnparsable(t *testing.T) {
