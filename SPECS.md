@@ -809,6 +809,8 @@ MPL-2.0 obligations, network-capable code in the closure and an unpinned Go API
   "arch": "amd64", "source": "openssl", "source_version": "3.0.11-1~deb12u2",
   "status": "install ok installed", // dpkg keeps its own triple · apk: present · rpm: installed
   "epoch": null, "release": null,   // rpm fields, null elsewhere
+  "container": null,                // the full container id (§6.18) when the
+                                    // record was read inside a merged root
   "db": "/var/lib/dpkg/status" }
 ```
 
@@ -818,6 +820,12 @@ them — 974 `Status:` fences, 974 records, 2 of them `version: null` on the
 reference host. Dropping those entries is what made the tally disagree with a
 database dpkg itself considers sound; `""` is never substituted, because an
 empty string reads like a value (§1.3).
+
+`container` is the daemon's **full** id, byte for byte the string §6.18
+publishes as `containers[].id` — never a truncated prefix. That is the join
+between the two results, and it is the only spelling that can be one: a
+consumer matching a 12-character id finds no package at all, or, when two
+containers share that prefix, the wrong container's packages.
 
 - No PURL, no CPE, no SPDX ID: building those needs the distro→vendor mapping
   table, which is the same knowledge base as EOL (§12). The probe reports
@@ -853,8 +861,9 @@ publishes it with the fields the daemon was sending in the same response and
 this collector was discarding, and two
 lists of containers with different membership (this one Docker-only, that one
 every runtime) is the two-truths bug the project exists to avoid. What stays
-here is `packages[].container`, the id that attributes a package record to a
-container; what leaves is `containers[]` (§6.18, envelope consequence).
+here is `packages[].container`, the full id that attributes a package record to
+a container (the same string as §6.18's `containers[].id`); what leaves is
+`containers[]` (§6.18, envelope consequence).
 
 `/var/run/docker.sock` (fallback `/run/docker.sock`), plain HTTP client with a
 unix `DialContext`, **no docker CLI, no jq**:
