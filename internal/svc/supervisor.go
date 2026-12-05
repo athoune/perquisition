@@ -78,6 +78,7 @@ type Program struct {
 	CommandExe *string `json:"command_exe"`
 	Expected   bool    `json:"expected"`
 	Evidence   string  `json:"evidence"`
+	Oneshot    bool    `json:"oneshot,omitempty"`
 	User       *string `json:"user"`
 	Processes  *int    `json:"processes"`
 }

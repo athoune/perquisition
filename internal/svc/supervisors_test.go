@@ -303,7 +303,7 @@ func TestServiceDirsAbsent(t *testing.T) {
 // `type: bundle` and no script. Neither is a longrun, so neither is published —
 // but they are real declarations on an s6-overlay host, and an unprivileged
 // reader must be told they exist (AGENTS.md rule 8: a limit of ours is our fact).
-func TestServiceDirsS6RcShapesAreCounted(t *testing.T) {
+func TestServiceDirsS6RcShapes(t *testing.T) {
 	ctx := ctxFor(t, map[string]string{
 		"/etc/s6-overlay/s6-rc.d/longrun/type": "longrun\n",
 		"/etc/s6-overlay/s6-rc.d/longrun/run":  "#!/bin/sh\n",
@@ -317,14 +317,63 @@ func TestServiceDirsS6RcShapesAreCounted(t *testing.T) {
 	scan := svc.S6(ctx)
 
 	in := instance(t, scan, svc.KindS6, "default")
-	if got := names(in); got != "longrun" {
-		t.Errorf("declared = %q, want only the longrun", got)
+	if got := names(in); got != "longrun,oneshot" {
+		t.Errorf("declared = %q, want the longrun and the oneshot", got)
+	}
+	one := program(t, in, "oneshot")
+	if !one.Oneshot || !one.Expected || one.Evidence != "type=oneshot" {
+		t.Errorf("oneshot = %+v, want oneshot, expected, evidence type=oneshot", one)
+	}
+	if long := program(t, in, "longrun"); long.Oneshot {
+		t.Error("longrun carries oneshot: only s6-rc's `type: oneshot` does")
 	}
 	if !scan.Incomplete {
-		t.Error("two declared services were not published: the scan must say it is incomplete")
+		t.Error("the bundle was not published: the scan must say it is incomplete")
 	}
-	if !hasNote(scan, "no `run` script") {
-		t.Errorf("the unread shapes must be named, notes = %v", scan.Notes)
+	if !hasNote(scan, "bundle's `contents.d/`") {
+		t.Errorf("the unread shape must be named as a bundle, notes = %v", scan.Notes)
+	}
+
+	// The flag is a fact about the declaration, so it travels in the payload:
+	// present on the oneshot, omitted on the longrun, never `false`.
+	b, err := json.Marshal(in.Declared)
+	if err != nil {
+		t.Fatalf("marshal declared: %v", err)
+	}
+	if !strings.Contains(string(b), `"oneshot":true`) {
+		t.Errorf("declared = %s, want \"oneshot\":true", b)
+	}
+	if strings.Contains(string(b), `"oneshot":false`) {
+		t.Errorf("declared = %s, want the flag omitted, never false", b)
+	}
+}
+
+// The shape that made `run` an unreliable marker: s6-overlay v3 images that
+// keep a v2 layout write a `run` script on their oneshots too — every
+// linuxserver.io baseimage does, its `init-*` directories carry `run` *and*
+// `up` beside `type: oneshot`. Publishing those as longruns gave Phase 2 seven
+// declared services with no process on a healthy image.
+func TestS6OneshotWithRunIsNotALongrun(t *testing.T) {
+	scan := svc.S6(ctxFor(t, map[string]string{
+		"/etc/s6-overlay/s6-rc.d/init-adduser/type": "oneshot\n",
+		"/etc/s6-overlay/s6-rc.d/init-adduser/run":  "#!/bin/sh\n",
+		"/etc/s6-overlay/s6-rc.d/init-adduser/up":   "#!/bin/sh\n",
+		"/etc/s6-overlay/s6-rc.d/svc-cron/type":     "longrun\n",
+		"/etc/s6-overlay/s6-rc.d/svc-cron/run":      "#!/bin/sh\n",
+	}))
+
+	in := instance(t, scan, svc.KindS6, "default")
+	if got := names(in); got != "init-adduser,svc-cron" {
+		t.Fatalf("declared = %q", got)
+	}
+	if p := program(t, in, "init-adduser"); !p.Oneshot || p.Evidence != "type=oneshot" {
+		t.Errorf("init-adduser = %+v, want oneshot with its own evidence", p)
+	}
+	if p := program(t, in, "svc-cron"); p.Oneshot || p.Evidence != "no down file" {
+		t.Errorf("svc-cron = %+v, want a longrun judged by its down file", p)
+	}
+	if scan.Incomplete {
+		t.Error("a longrun and an oneshot are both published: nothing is unread")
 	}
 }
 
