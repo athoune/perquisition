@@ -8,10 +8,12 @@ import (
 	"github.com/athoune/perquisition/internal/engine"
 )
 
-// S6 scans the s6 and s6-overlay ladder of SPECS.md §6.19. A declared
-// service is a directory holding a `run` script; the `down` file beside it is
-// what makes the difference between "present" and "present, don't start it",
-// which is §6.19's `expected` for this kind.
+// S6 scans the s6 and s6-overlay ladder of SPECS.md §6.19. A declared service
+// is a directory holding a `run` script (a v2 longrun, or an s6-rc `longrun`)
+// or an s6-rc `type: oneshot`, which is published with `oneshot: true` because
+// it runs at boot and exits; the `down` file beside a longrun is what makes
+// the difference between "present" and "present, don't start it", which is
+// §6.19's `expected` for this kind.
 func S6(ctx *engine.Context) Scan {
 	return serviceDirs(ctx, KindS6, func(cfg *config.Supervisors) []string { return cfg.S6.Dirs })
 }
@@ -25,8 +27,8 @@ func Runit(ctx *engine.Context) Scan {
 }
 
 // serviceDirs runs one service-directory ladder: every configured directory,
-// every child that is a directory with a `run` script, sorted and cut by the
-// shared program budget.
+// every child that is a directory declaring itself — a `run` script, or an
+// s6-rc `type: oneshot` — sorted and cut by the shared program budget.
 //
 // The `run` and `down` probes are answered by stat inside the directory that
 // sources[] already records — one source row per service would drown the path
@@ -77,23 +79,46 @@ func serviceDirs(ctx *engine.Context, kind string, dirsOf func(*config.Superviso
 			if !exists {
 				continue // a stray file in a service directory is not a service
 			}
+			// `type` is s6-rc's own signature and no other manager in this
+			// ladder writes one. It outranks `run`: s6-overlay v3 images that
+			// keep a v2 layout carry `run` on their oneshots too (every
+			// linuxserver.io baseimage), so the script alone no longer says
+			// "longrun".
+			serviceType, typeExists, typeAnswered := readServiceType(l, child)
+			if !typeAnswered {
+				uninspected++
+				continue
+			}
+			if typeExists && serviceType == "oneshot" {
+				// A declaration that runs at boot and exits. Published — it is
+				// a real service — with `oneshot: true`, so a consumer joining
+				// declarations to the process table does not read its absence
+				// there as a missing service.
+				in.add([]Program{{
+					Name:     e.Name(),
+					Expected: true,
+					Evidence: "type=oneshot",
+					Oneshot:  true,
+				}})
+				continue
+			}
+			if typeExists && serviceType != "longrun" {
+				// A bundle groups services instead of being one (`contents.d/`),
+				// and a `type` this version does not know is a shape it cannot
+				// read: both are counted and named, never silently dropped.
+				shaped++
+				continue
+			}
 			runExists, runAnswered, _ := probe(l, path.Join(child, "run"))
 			if !runAnswered {
 				uninspected++
 				continue
 			}
 			if !runExists {
-				// s6-rc's other two shapes: a oneshot carries `up`, a bundle
-				// carries `type: bundle` plus contents.d/ and no script at
-				// all. `type` is the s6-rc signature and no other manager in
-				// this ladder has it, so counting it cannot mislabel a runit
-				// or dinit directory. They are real declarations this version
-				// does not publish, and they are counted — §6.19 says a shape
-				// we do not read is reported, never silently dropped.
-				if typed, typeAnswered, _ := probe(l, path.Join(child, "type")); typeAnswered && typed {
-					shaped++
+				if typeExists {
+					shaped++ // `type: longrun` with no script: unreadable, not empty
 				}
-				continue // no `run` script: not a declared longrun (§6.19)
+				continue // no type and no script: a stray directory, not a shape
 			}
 			downExists, downAnswered, _ := probe(l, path.Join(child, "down"))
 			if !downAnswered {
@@ -121,11 +146,28 @@ func serviceDirs(ctx *engine.Context, kind string, dirsOf func(*config.Superviso
 	}
 	if shaped > 0 {
 		l.scan.Incomplete = true
-		l.scan.addNote("%d service director(y/ies) of kind %s carry a `type` file and no `run` script (an s6-rc oneshot has `up`, a bundle has no script): this version publishes longruns only (SPECS.md §6.19)",
+		l.scan.addNote("%d service director(y/ies) of kind %s are not a service this version publishes (a bundle's `contents.d/`, an unknown `type`, or a `longrun` with no `run` script): counted, never dropped (SPECS.md §6.19)",
 			shaped, kind)
 	}
 	l.scan.Instances = append(l.scan.Instances, in.row(l))
 	return l.finish()
+}
+
+// readServiceType reads s6-rc's `type` file: one word, and no `sources[]` row
+// — a row per service would drown the path list §6.19 promises. answered is
+// false when the file exists and refuses us, which is not an absence.
+func readServiceType(l *ladder, dir string) (name string, exists, answered bool) {
+	b, truncated, err := l.ctx.Root.ReadFileLimited(path.Join(dir, "type"), 32)
+	switch {
+	case err != nil:
+		if OutcomeOf(err) == OutcomeAbsent {
+			return "", false, true
+		}
+		return "", false, false
+	case truncated:
+		return "", true, true // not a word s6-rc writes: an unknown type, not an error
+	}
+	return strings.TrimSpace(string(b)), true, true
 }
 
 // probe answers one existence question inside an already-consulted directory.
