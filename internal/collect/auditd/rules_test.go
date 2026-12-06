@@ -262,6 +262,14 @@ func TestUniqueKeysSortedThenCut(t *testing.T) {
 	if len(got) != 2 || got[0] != "alpha" || got[1] != "zeta" {
 		t.Fatalf("cutSorted(uniqueKeys) = %v, want [alpha zeta]: distinct, sorted, and a key with no rule is not a key", got)
 	}
+
+	// A stream with rules but no -k is the ordinary stock-distribution case,
+	// and it must still publish an array: the first real audit caught a null
+	// here that no container image could produce (they hold no rules at all).
+	keyless := parseAll(t, map[string]string{"a.rules": "-D\n-b 8192\n-f 1\n"})
+	if empty := cutSorted(uniqueKeys(keyless), maxKeys); empty == nil {
+		t.Fatal("keys is nil for a stream without -k; §6.24 says every published array is []")
+	}
 }
 
 // parseAll concatenates fragments in the order given by the map's keys after
