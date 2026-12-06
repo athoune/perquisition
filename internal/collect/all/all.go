@@ -27,6 +27,7 @@ import (
 	_ "github.com/athoune/perquisition/internal/collect/processes"
 	_ "github.com/athoune/perquisition/internal/collect/provenance"
 	_ "github.com/athoune/perquisition/internal/collect/selinux"
+	_ "github.com/athoune/perquisition/internal/collect/ssh"
 	_ "github.com/athoune/perquisition/internal/collect/sudo"
 	_ "github.com/athoune/perquisition/internal/collect/supervisors"
 	_ "github.com/athoune/perquisition/internal/collect/systemd"
