@@ -197,7 +197,16 @@ func (r *run) note(format string, args ...any) {
 
 func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	r := &run{ctx: ctx, out: data{State: stateUnknown}}
-	r.out.Config = configFile{Path: relPath(configPath), Settings: map[string]any{}}
+	// The arrays are initialized here, not in the read paths: a file that is
+	// absent, denied or unreadable returns early, and an early return that
+	// skips the initialization would publish null for an array the envelope
+	// promises is always an array. The regenerated golden baselines caught
+	// exactly this on the absent path.
+	r.out.Config = configFile{
+		Path:     relPath(configPath),
+		Settings: map[string]any{},
+		Unparsed: []confUnparsed{},
+	}
 	r.out.Boot = bootRow{Path: relPath(cmdlinePath)}
 	r.readConfig()
 	r.readRules()
