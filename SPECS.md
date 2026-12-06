@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.21 (2026-12-06) — v1 scope is decided and **twenty-five**
+Status: draft v0.22 (2026-12-06) — v1 scope is decided and **twenty-five**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -13,6 +13,15 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.22: §6.19 publishes the s6-rc **oneshot**, in `declared[].oneshot`.
+The ladder keyed on `run` and called it a longrun; an exported
+`lscr.io/linuxserver/baseimage-alpine:3.20` showed that v3 images keeping a v2
+layout carry `run` on their oneshots too, so seven healthy `init-*`
+declarations were published as services that should be running and had no
+process. The flag is `true` on oneshots and omitted elsewhere, `expected` keeps
+its meaning (the manager starts it at boot) and `oneshot` adds the part that
+was missing (then it exits). Bundles stay unpublished, for the reason already
+written down: what a bundle starts is membership, not a service.
 Changes in v0.21: §6.25 (`ssh`) is implemented — the section specified in
 v0.19 lands, and the code forced two corrections the section now carries:
 `host_keys[].named_by` gains a third value, `not_loaded`, because a `HostKey`
@@ -2215,7 +2224,7 @@ crash-looping, and it would be right about the pidfile.
 | Kind | Declaration | Presence markers | Should-run evidence |
 |---|---|---|---|
 | supervisord | `/etc/supervisor/supervisord.conf` + `conf.d/*.ini`, `/etc/supervisord.conf` + `/etc/supervisord.d/*.ini` (RHEL packaging), `[include]` one level (cap 8), `[program:x]` → `command`, `autostart`, `autorestart`, `user`, `numprocs` | `/run/supervisord.pid` (pidfile), `/run/supervisor.sock`, `/var/run/supervisord.sock` (socket) | `autostart=true` |
-| s6 / s6-overlay | `/etc/service/*/` and `/etc/s6-overlay/s6-rc.d/*/` (a dir with a `run` script) | `/run/s6/`, `/run/service/` (rundir) | no `down` file |
+| s6 / s6-overlay | `/etc/service/*/` and `/etc/s6-overlay/s6-rc.d/*/` — a `run` script, or `type: oneshot` (published with `oneshot: true`) | `/run/s6/`, `/run/service/` (rundir) | no `down` file; a oneshot's own `type: oneshot` |
 | runit | `/etc/service/*/run`, `/etc/sv/*/run` | `/run/runit/`, `/etc/runit/runsvdir` (rundir) | no `down` file |
 | dinit | `/etc/dinit.d/*` | `/run/dinit` (rundir) | service enabled in `boot` |
 | tmux | — (a tmux server declares nothing on disk) | `/tmp/tmux-<uid>/<socket>` (socket) | n/a |
@@ -2328,6 +2337,19 @@ configuration and not a constant in the binary.
   runlevel for dinit. Flattening them to a boolean without the evidence would
   hide that s6's `down` and supervisord's `autostart=false` mean different
   things to different managers.
+- **`oneshot` marks the s6-rc declaration that runs once and exits**, `true`
+  there and omitted everywhere else — never `false`. The flag exists because
+  `run` is not a reliable longrun marker: s6-overlay v3 images that keep a v2
+  layout carry a `run` script on their oneshots too (every linuxserver.io
+  baseimage does), so a consumer joining `declared[]` to the process table
+  would read seven healthy `init-*` scripts as seven missing services.
+  `expected` still says the manager starts it at boot; `oneshot` says not to
+  expect it still running.
+
+  ```jsonc
+  { "name": "init-adduser", "command_exe": null, "expected": true,
+    "evidence": "type=oneshot", "oneshot": true, "user": null, "processes": null }
+  ```
 - **`instance` names the manager, not the manager's kind**: the config file's
   basename for supervisord (`default` for `/etc/supervisor/supervisord.conf`),
   the socket name for tmux, and the owning user for screen — a screen session
@@ -2372,8 +2394,8 @@ confused:
   half refused.
 - `partial`/`incomplete_data` when a declaration did not parse (a `command`
   built from `${ENV}` is a real case, reported as unparsable rather than
-  expanded), when its read failed, or when it is the s6-rc shape this version
-  does not read (below).
+  expanded), when its read failed, or when an s6 bundle's `contents.d/` could
+  not be published (below).
 
 **Non-root**: `/run/screen` and `/tmp/tmux-*` are per-user, `/var/spool/cron`
 needs root. `partial`/`permission_denied` with the paths named in `outcome` and
@@ -2398,18 +2420,26 @@ inside a container are `containers[].interior.declared` (§6.18) — same code,
 different root, and the container is the only record where the two need to sit
 together.
 
-**One s6 shape this version does not read.** The s6 ladder publishes a service
-directory that carries a `run` script. That is s6-rc's *longrun*, and it is the
-only shape this version recognises: an s6-overlay oneshot carries `up` instead
-of `run`, and a bundle carries `type: bundle` with `contents.d/` and no script
-at all. Both are real declarations on the hosts that ship them, and neither
-becomes a `declared[]` row — `internal/svc` counts them, names the shape in a
+**Bundles are the one s6 shape this version does not read.** The s6 ladder
+publishes a service directory that declares itself: a `run` script (a v2
+longrun, or an s6-rc `longrun` judged by its `down` file), or an s6-rc
+`type: oneshot`, published with `oneshot: true` because it runs at boot and
+exits. A bundle is neither: it carries `type: bundle` with `contents.d/` and no
+script, and it *groups* services instead of being one. Its members are the
+directories beside it, read on their own; what stays unpublished is which
+bundle starts which, the fact the local phase would need to turn "declared"
+into "started at boot". `internal/svc` counts the bundle, names the shape in a
 note that reaches the result, and marks the scan incomplete, so the row's
 status is `partial`/`incomplete_data` on the same reading as an unparsable
 config: a declaration we did not publish is a declaration we cannot certify.
-Reading the second shape is a §12 candidate, not an oversight: a oneshot's
-"would s6-rc start this at boot" is answered by the bundle's own `contents.d`,
-which is a different question from "is there a run script".
+Reading `contents.d/` is a §12 candidate.
+
+The oneshot half is not deferred, and it was not a guess: an exported
+`lscr.io/linuxserver/baseimage-alpine:3.20` carries fourteen `type: oneshot`
+directories, seven of them **with** a `run` script. A ladder that keyed on
+`run` alone published all seven as longruns — declarations that should be
+running and had no process — which is the false positive this section exists to
+avoid, on the most common baseimage of its kind.
 
 **Costs**: no dependency, no exec, one `keywords.supervisors` block, and three
 small parsers (ini with `[program:*]`, service directories, session/socket file
@@ -4328,7 +4358,7 @@ plus what the run as a user added.
 | unprivileged refusal (`partial`/`permission_denied`, `sessions: null`) | yes (`chmod 000`) | **yes**: 12-04, `var/spool/cron/crontabs` `denied`, the row `observed: up` with `outcome: denied` and `sessions: null` |
 | `--root`: declarations answer, `observed: unknown`, status `ok` | yes | **no** |
 | budget cut → `partial`/`budget_exceeded` | yes | **no** |
-| s6-rc oneshot/bundle → note and `partial`/`incomplete_data` | yes | **no** (no s6 on that host) |
+| s6-rc bundle → note and `partial`/`incomplete_data` | yes | **no** (no s6 on that host; an exported baseimage reproduced it) |
 | `atjobs`/`atspool` pruned, never published as consulted crontabs | yes | **the defect was found live** (both appeared in `sources[]`); the 18:31 re-run on the same host no longer lists them, `crontabs/` still read |
 | `max_entries` counts what the ladder matched, not the raw listing | yes (300 neighbours, one real socket) | **not observable on that host**: nothing was cut, so the filter/cap order is asserted by the test only |
 
