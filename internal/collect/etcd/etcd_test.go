@@ -177,10 +177,16 @@ func TestDebianEvidenceOnly(t *testing.T) {
 }
 
 // TestStaticPodIsDetectedAndNotParsed: a kubeadm control plane is not this
-// collector's, and "no etcd here" would be a lie.
+// collector's, and "no etcd here" would be a lie. The tree is the one a live
+// kubeadm node answered with on 2026-12-06 (SPECS.md §11.1): no packaged
+// configuration anywhere on the ladder, the manifest in /etc/kubernetes, and
+// /var/lib/etcd holding the member's state — which this collector names as
+// evidence and does not enter.
 func TestStaticPodIsDetectedAndNotParsed(t *testing.T) {
 	dir := enginetest.Tree(t, map[string]string{
-		"/etc/kubernetes/manifests/etcd.yaml": "apiVersion: v1\nkind: Pod\n",
+		"/etc/kubernetes/manifests/etcd.yaml":                            "apiVersion: v1\nkind: Pod\n",
+		"/var/lib/etcd/member/snap/db":                                   "bolt",
+		"/var/lib/etcd/member/wal/0000000000000000-0000000000000000.wal": "w",
 	})
 
 	res, out := collect(t, dir)
@@ -196,8 +202,20 @@ func TestStaticPodIsDetectedAndNotParsed(t *testing.T) {
 	if out.Instances[0].Outcome != outcomeNotParsed {
 		t.Errorf("outcome = %q, want not_parsed", out.Instances[0].Outcome)
 	}
+	if out.Instances[0].Role != roleUnknown {
+		t.Errorf("role = %q, want unknown: a row we did not read cannot say whether the member is a proxy",
+			out.Instances[0].Role)
+	}
 	if out.Instances[0].Declared != nil {
 		t.Error("a not_parsed row published a declaration")
+	}
+	if len(out.Evidence) != 1 || out.Evidence[0].Kind != "data_dir" || out.Evidence[0].Outcome != outcomePresent {
+		t.Errorf("evidence = %+v, want the conventional data dir named present", out.Evidence)
+	}
+	for _, s := range out.Sources {
+		if s.Outcome != outcomeAbsent {
+			t.Errorf("%s = %q, want absent on a kubeadm node (it ships no packaged configuration)", s.Path, s.Outcome)
+		}
 	}
 	body := enginetest.JSON(t, out.Instances[0])
 	if strings.Contains(body, `"declared"`) {

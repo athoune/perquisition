@@ -299,9 +299,12 @@ func (s *scan) scanStaticPods() {
 		}
 		s.staticPod = true
 		s.instances = append(s.instances, instance{
-			ID:          kindStaticPod + ":" + path,
-			Kind:        kindStaticPod,
-			Role:        roleMember,
+			ID:   kindStaticPod + ":" + path,
+			Kind: kindStaticPod,
+			// Nothing in a manifest this build refuses to parse says whether
+			// the member is a proxy; `member` would be the one guess the row
+			// exists to avoid (§6.26: a role is published only when read).
+			Role:        roleUnknown,
 			Format:      formatK8s,
 			Outcome:     outcomeNotParsed,
 			ConfigPaths: []string{path},
