@@ -73,6 +73,10 @@ EQUIVALENT_EXCEPT = {
 # Non-runtime collectors that are expected to differ, each with the section
 # that authorises the difference.
 DIFFERS = {
+    "auditd": "§6.24: the declared policy is /etc/audit's and answers identically; "
+              "the kernel state is the host's — /proc/cmdline describes the boot the "
+              "image never had, and offline the block publishes outcome=offline "
+              "with the note instead of a value",
     "containers": "§6.18: an image carries no running container — the live run "
                   "inventories this host's, --root reports an empty list with a note",
     "init": "§5/§4: --root has no /proc, so pid1 and pid1_exe are null and the "
