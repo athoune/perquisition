@@ -4265,19 +4265,20 @@ difference would be §1.3's silently incomplete answer, one level up from the
 payload.
 
 **The runs.** One host — Ubuntu 26.04.1 LTS, `arm64` (aarch64), a KVM guest with
-`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live three
-times, twice as root and once as an unprivileged user:
+`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live four
+times, three as root and once as an unprivileged user:
 
 | Run | Probe | What it covers |
 |---|---|---|
 | 2026-11-29 18:22 and 18:31 | `28a6f7f`, then `b64ffa1` | `supervisors`, before and after the two fixes it produced (its table is below) |
 | 2026-12-01 18:28 | 0.8.0, `f469576` | every collector, **as root**: 19 `ok`, 1 `partial` (`kernelmodules`: a write-only module parameter), 2 `skipped` (`openrc`: not the init system; `selinux`: absent) |
 | 2026-12-04 11:08 | 0.9.1+6, `4084b20` | the same host and every collector, **as a user**: 8 `ok`, 11 `partial`, 3 `skipped` — what a refusal costs, named one row at a time below |
+| 2026-12-06 15:53 | 0.10.0+25, `c06d2ac` | the same host, every collector, **as root**: 21 `ok`, 2 `partial` (`containers`: one write layer past our 256-path cap, named; `kernelmodules`: the write-only parameter), 2 `skipped` (`openrc`, `selinux`) — the first run with `pam`, `auditd` and `ssh` linked, and the one that observed `auditd`'s kernel half |
 
 The audit files are not committed: §3 makes the envelope confidential and
 `.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
-12-01 and 12-04 numbers are read from the audits of those runs. The 12-01 run
-predates #25 and #26, and the one row where that matters says so.
+12-01, 12-04 and 12-06 numbers are read from the audits of those runs. The 12-01
+run predates #25 and #26, and the one row where that matters says so.
 
 **`systemd` (§6.1)** — 386 services, 65 triggers (37 `.socket`, 22 `.timer`, 6
 `.path`) and 40 decoded listeners.
@@ -4375,9 +4376,11 @@ ledger has seen.
 | `machine`: a KVM guest | yes | **yes**: `vm`/`kvm`, `confidence: high` |
 | `machine`: bare metal, EC2, two sources disagreeing | yes | **no** |
 | `kernelmodules`: a parameter we may not read | yes | **yes**: `md_mod/new_array` is write-only — `permission_denied` and `partial`, which is our limit reported as ours, not as a host defect |
-| `auditd`: the augenrules hoist (version sort, the last bare `-D`/`-b`/`-f` first, the last `-e` last) and the artifact comparison | yes | **no**: fixtures and unit tests only — the reference host runs no auditd |
-| `auditd`: a refused `/etc/audit` published as `denied` with every field null, never "not installed" | a mode-0000 directory | **no** |
-| `auditd`: the audit netlink answered — `state`, `lost`, the reader the kernel registered | the decoder, against a hand-built reply | **no**: every golden container exercises the `EPERM` refusal; the answer needs a root host in the initial namespaces, which is §6.24's own priced-in promise |
+| `auditd`: the augenrules hoist (version sort, the last bare `-D`/`-b`/`-f` first, the last `-e` last) and the artifact comparison | yes | **yes**: one fragment, four control lines, `artifact.generated: true` and `in_sync: true` |
+| `auditd`: a refused `/etc/audit` published as `denied` with every field null, never "not installed" | a mode-0000 directory | **no**: the reference host is audited as root, where 0750 is traversable |
+| `auditd`: the audit netlink answered — `state`, `lost`, the reader the kernel registered | the decoder, against a hand-built reply | **yes**: `enabled: 1`, `failure: 1`, `daemon_pid` non-zero (a reader is registered), `lost: 0`, `backlog: 0/8192`, `backlog_wait_time: 60000`, `loaded_rules: 0` |
+| `auditd`: three declared control values matching three kernel fields — evidence that the decoder is right, not only that it ran | no | **yes**: `-f 1`→`failure`, `-b 8192`→`backlog_limit`, `--backlog_wait_time 60000`→`backlog_wait_time` |
+| `auditd`: `declared.count` and `kernel.loaded_rules` published as two facts, never compared | yes | **yes**: 4 declared lines against 0 loaded rules — a stock control-only policy, where a comparison would have looked like a divergence and was not |
 
 Six consequences worth stating instead of leaving to the reader:
 
@@ -4428,7 +4431,11 @@ Six consequences worth stating instead of leaving to the reader:
   is a category. §6.24 priced it in advance: the decoder is unit-tested
   against the structure it reads, the round-trip is the ledger row above, and
   the first root host either turns it into a `yes` or finds the bug the
-  fixtures could not.
+  fixtures could not. It did both, on the same audit: the reference host's
+  2026-12-06 run turned the kernel row into a `yes` — and published
+  `keys: null` on a policy with no `-k`, the second array initialization that
+  depended on which early path a host took (#50). "Either" was the wrong word
+  in this bullet when it was written; a live run is worth both.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
