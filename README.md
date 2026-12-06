@@ -14,18 +14,18 @@ and how to check it from outside the process in
 
 ## Status
 
-Phase 1 is **feature-complete**: the engine, the contracts and all twenty
+Phase 1 is **feature-complete**: the engine, the contracts and all twenty-five
 collectors are implemented — the thirteen of the v1 scope plus `machine`
-(`SPECS.md` §6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `accounts`
-(§6.20), `provenance` (§6.21), `supervisors` (§6.19) and `vhosts` (§6.22, the
-five web servers behind one model) — and one is specified and not yet written
-(`containers` §6.18). The
-write-and-socket contract of §1.2/§11 is now a gate (`make write-contract`): a
+(`SPECS.md` §6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `containers`
+(§6.18), `supervisors` (§6.19), `accounts` (§6.20), `provenance` (§6.21), `vhosts`
+(§6.22, the five web servers behind one model), `pam` (§6.23), `auditd` (§6.24)
+and `ssh` (§6.25). The
+write-and-socket contract of §1.2/§11 is a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What
-is missing before a release is validation rather than code — the golden
-integration runs of `SPECS.md` §11 (real containers, root and unprivileged) and
-the remaining CI gates of §8.
+is missing before a release is **live coverage, not code**: the fixtures pin
+what a filesystem and a container image can show, and `SPECS.md` §11.1 keeps, as
+a ledger, the hosts and images that would exercise what they cannot.
 
 A first live pass has been run by hand (2026-11-27: one arm64 host, systemd
 259, root and unprivileged, envelope read against the host's own answers). It
@@ -35,8 +35,11 @@ prints, and dpkg entries dropped for lacking a version — all three since
 fixed. A second pass (2026-11-28, macOS — runnable via `kernel_darwin.go`)
 exercised `ip` and caught three defects the Linux fixtures could not: zoned
 IPv6 literals, hex netmasks, and a bare `scopeid` read as an RT_SCOPE byte —
-all three fixed. §11's golden runs are what would turn a hand-checked pass into
-a gate; until then, "works on that host" is one sample, not evidence.
+all three fixed. §11's golden runs are that gate now (`make golden STRICT=1`:
+six images, root and unprivileged, on amd64 in CI, with the arm64 baselines
+compared from an arm64 host); what they cannot reach — a real service manager,
+a non-root run on a hardened tree, an rpm host — is the ledger of §11.1, not a
+missing gate.
 
 A third pass (2026-11-29, Ubuntu 26.04, arm64, root, all twenty collectors)
 exercised `supervisors`: it published the host's real `crond` and tmux server,
@@ -71,15 +74,16 @@ the two are not the same claim.
 | `systemd` | implemented | the should-run rule with the oneshot, crash-loop, active-trigger and template exceptions; `--failed` with causes; file fallback in `--root` |
 | `vpn` | implemented | WireGuard, OpenVPN, IPsec and Tailscale from config files plus `/proc/net/dev` and `IFF_UP` — no exec in the first cut, so it answers without root and inside an image; `sources[]` carries every artefact consulted (`read\|absent\|denied\|unparsable\|not_attempted\|failed`); directives are published from an allowlist, so `secrets[]` names the material an instance carries and never its bytes; CNI overlays are out of scope by an explicit trust-boundary argument |
 | `supervisors` | implemented | the layers that are not the init system — `supervisord`, s6/s6-overlay, runit, dinit, `@reboot` cron, tmux and screen — as *declarations* plus presence markers: `observed` is `up`/`down`/`unknown` and never "running" (a pidfile outlives its daemon), `sessions` is a count of screen files and `null` for tmux, a manager running without a readable config is a row rather than an omission, and `sources[]` names every config and runtime path consulted — including the ones another uid refused |
-| `containers` | specified | which containers run, under which runtime, with what lifecycle promise, and what they are allowed to do (`user`, `mounts`, `namespaces`, `security`); the inventory `packages` used to publish and should not have — §6.18 |
+| `containers` | implemented | which containers run, under which runtime, with what lifecycle promise, and what they are allowed to do: `containers[]` with the image, the `distro` read inside the container's own root, `user`, `mounts` with a volume's driver options kept, `namespaces`, `security` verbatim, `labels` through an allowlist, `pid` and `cgroup` from the kernel, and `writable` — the bytes and paths a container wrote outside every mount, which is the leak metric; `runtimes[]` carries what each daemon says about itself; the inventory `packages` used to publish and should not have — §6.18 |
 | `vhosts` | implemented | the five web servers behind one frozen model: nginx, apache, haproxy, caddy and traefik read through `include`/`Include`/`import` (globs, depth, cycles on the realpath), with the disabled `sites-available`/`sites-enabled` pair published as one row (`enabled: false`, `origin.realpath`); `names[]` normalises five matcher spellings, `listen[]` keeps `ssl`/`default_server`/`udp`/`unix:`, `tls` is `termination` or `passthrough` with `key_present` by Stat and never a key read, and credentials in a target are redacted with only their presence published; caddy publishes the loaded autosave JSON and the declared Caddyfile as two rows, and a traefik provider nobody can read forces `partial` instead of an empty list — §6.22 |
+| `pam` | implemented | the login declaration: the three directories with their own outcomes (`/etc/pam.d`, `/usr/lib/pam.d`, `/usr/share/pam/pam.d`), every service file with its entries **in file order**, and both include arities — Debian's two-token `@include` (`type: null`) and upstream's four-token `include` — published as edges carrying the target's state and never expanded, resolved across the precedence ladder so a vendor file including a target that lives in `/etc/pam.d` is not reported broken; `/etc/pam.conf` is read and published `ignored: true` once `/etc/pam.d` exists, and the six policy files (`nologin`, `securetty`, `access`, `time`, `faillock`, `pwquality`) each carry their own outcome, with a `key = value` parser that accepts the bare-flag form those files use — §6.23 |
 | `auditd` | implemented | the audit policy, declared and observed: `rules.d/*.rules` through the **augenrules model** (`sort -zV`, the last bare `-D`/`-b`/`-f` emitted first, the last `-e` last — so watches after an early `-e 2` do load, and a replay in file order would publish the opposite), `auditd.conf` through a closed allowlist of local keys where a line longer than 160 characters is `unparsed[]` because the daemon skips it, the kernel's own `AUDIT_GET` over `AF_NETLINK` (the three refusals are three facts, and `ECONNREFUSED` is never "disabled"), and `AUDIT_LIST_RULES` as a count compared to nothing since `-w` expands per syscall. `state` is the kernel's or it is `unknown`; a refused `/etc/audit` (0750 on RHEL) is `denied` per path with every field `null`, never "not installed" — §6.24 |
 | `ssh` | implemented | the SSH policy a host *declares*: `sshd_config` walked the way sshd walks it — first obtained value wins, `Include` expanded in place at the line that names it, glob matches in lexical order — so a drop-in read through the Include Debian and Alpine ship at the top of the file overrides the directives below it, and `settings[].status` says which lines are dead (`shadowed` only when the file proves it, `ambiguous` when overlapping Match blocks decide); host keys are a `stat` plus the one `.pub` line, so the private material is never opened, and `permissions_ok` carries the refusal sshd(8) documents; `/etc/conf.d/sshd` declarations are published and never evaluated (`in_force: null`, forcing `partial`); dropbear is detected and published `not_parsed`, never as an empty list — §6.25 |
 
-`make stubs` lists what is left. The binary already produces a complete,
-schema-valid envelope with every collector present, which is what makes parallel
-work possible: a branch that implements one collector never changes the shape of
-the output.
+`make stubs` prints nothing: every row above is implemented. The binary already
+produces a complete, schema-valid envelope with every collector present, which is
+what makes parallel work possible: a branch that implements one collector never
+changes the shape of the output.
 
 ## Usage
 
@@ -133,10 +137,14 @@ make write-contract # strace in a pinned container: no write, only AF_UNIX/AF_NE
 make ci             # all of the above; needs Docker for write-contract
 ```
 
-`.github/workflows/ci.yml` is the same gates, four jobs: static analysis,
-supply chain (`go mod verify`, vendor sync), build and test, and the
-write-and-socket contract (a full live audit under `strace` in a pinned
-`debian:bookworm-slim` container with `SYS_PTRACE`, the tree mounted
+`.github/workflows/ci.yml` is the same gates, nine jobs: static analysis,
+supply chain (`go mod verify`, vendor sync), build and test, the golden
+integration of §11 (six images, root and unprivileged, `STRICT=1`), offline
+equivalence (a live audit and a `--root` one must agree), the full audit under a
+256 MiB ceiling, a real systemd as PID 1 in a privileged container with seven
+fixture units, a kernel that refuses `AF_INET`/`AF_INET6`/`AF_PACKET` at
+`socket(2)`, and the write-and-socket contract (a full live audit under `strace`
+in a pinned `debian:bookworm-slim` container with `SYS_PTRACE`, the tree mounted
 read-only: no write, only `AF_UNIX`/`AF_NETLINK`, no shell). The published
 schema is checked by `make check-schema`, which fails when the probe's output
 and `schema/envelope.schema.json` stop agreeing. Actions are

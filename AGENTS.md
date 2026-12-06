@@ -33,6 +33,9 @@ directory down — the parser registers itself from `init()`, so
 | `internal/vhosts/<your-engine>/` | you, if you took that engine (§6.22) | yes, entirely |
 | `internal/vhosts/` (the model) | platform | no — frozen before the fan-out |
 | `internal/engine/` | platform | no — see *If you need the engine changed* |
+| `internal/svc/` | platform | no — the ladders `init`, `systemd`, `openrc` and `supervisors` all read; same route as the engine |
+| `internal/pkgdb/` | the agent that owns `packages` | no — `provenance` reads its file lists too |
+| `internal/dockerapi/` | platform | no — one client for `packages` and `containers` |
 | `internal/fsx/`, `internal/execx/` | platform | no |
 | `internal/facts/` | platform | no |
 | `internal/config/keywords.yaml` | shared | only to add a tunable your collector needs; say so in the commit message. Under `vhosts:`, the budgets are the platform's and one `<engine>:` sub-block is its owner's |
@@ -210,15 +213,19 @@ A collector is done when:
       directly;
 - [ ] `--list-collectors` still prints it as `ready`;
 - [ ] if you changed the shape of the collector's `data`, you added a row to
-      `DATA-CHANGELOG.md` and bumped `VERSION` — consumers gate capabilities on
-      `probe.version`, so this is the only thing that keeps that promise true;
+      `DATA-CHANGELOG.md` under the version that first ships it — consumers gate
+      capabilities on `probe.version`, which is the release tag
+      (`git describe --tags`), so this is the only thing that keeps that promise
+      true;
 - [ ] `git diff --stat` shows only your package (plus `keywords.yaml` if you
       added a tunable).
 
 ## If you need the engine changed
 
-Do not edit `internal/engine/` inside a collector branch: the conflict is
-guaranteed. Instead:
+Do not edit `internal/engine/` or `internal/svc/` inside a collector branch: the
+conflict is guaranteed, and `internal/svc/` is read by four collectors (`init`,
+`systemd`, `openrc`, `supervisors`) the way the engine is read by all of them.
+Instead:
 
 1. open a small branch `engine/<topic>` from `main`, containing the change and
    its tests;
@@ -255,7 +262,7 @@ are shared contracts, and everyone pays for them.
 | `vhosts` | implemented — the reference for **five grammars behind one frozen model** (`internal/vhosts/`, one package per engine, registered from `init()`), and for a collector that publishes declarations only: no exec, so it answers complete in `--root`; `enabled` is tri-state because haproxy's `-f` and traefik's flags live in ExecStart, which §6.1 refuses to read; and a traefik provider nobody can read is published as a row that forces `partial`, never as an empty list |
 | `pam` | implemented — the reference for two spellings of one include (upstream's four-token `include` against Debian's two-token `@include`, with `type: null` on the second), for a `key = value` file that also accepts a bare flag (`faillock.conf`'s `silent`, published as a setting with an empty value rather than a value the file never wrote), and for publishing an include as an edge carrying its target's outcome instead of expanding the stack |
 | `auditd` | implemented — the reference for a declared policy that is **not the file order** (`augenrules`: version-sorted fragments, the last bare `-D`/`-b`/`-f` hoisted first and the last `-e` last, so watches after an early `-e 2` do load), for a kernel tier whose three refusals are three facts (`EPROTONOSUPPORT` is the only evidence of absence; `ECONNREFUSED` is never "disabled"), and for the first collector whose privileged half no container can exercise (§11.1) |
-| `ssh` | implemented — the reference for a declaration that refuses to run (`Port`/`ListenAddress` are settings; a socket is `network`'s and a service is `supervisors`'s), for publishing no default the host never set, and for detecting dropbear as a `not_parsed` row that forces `partial` rather than parsing an argv grammar or publishing an empty list |
+| `ssh` | implemented — the reference for a declaration that refuses to run (`Port`/`ListenAddress` are settings; a socket is `network`'s and a service is `systemd`'s, `openrc`'s or `supervisors`'s), for publishing no default the host never set, and for detecting dropbear as a `not_parsed` row that forces `partial` rather than parsing an argv grammar or publishing an empty list |
 
 Twenty-five collectors are implemented — the thirteen of the original scope
 plus `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17),
