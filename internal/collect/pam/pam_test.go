@@ -271,6 +271,39 @@ func TestPoliciesAreReadFromTheFixedList(t *testing.T) {
 	}
 }
 
+// faillock.conf's own example writes a flag with no value (`silent`). Reading
+// that as a parse error would turn `partial` into noise on every host that
+// enables lockout, which is exactly the failure §6.20 warns about.
+func TestBareFlagIsASettingAndGarbageStillDegrades(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/pam.d/other":            "auth required pam_deny.so\n",
+		"/etc/security/faillock.conf": "deny=4\nunlock_time=1200\nsilent\n",
+	})
+	res := enginetest.Run(t, lookup(t), dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), want ok: a flag is part of the grammar", res.Status, res.Error)
+	}
+	s := res.Data.(data).Policies.Faillock.Settings
+	if v, ok := s["silent"]; !ok || v != "" {
+		t.Errorf("settings = %v, want `silent` published as a flag with an empty value", s)
+	}
+	if s["deny"] != "4" || s["unlock_time"] != "1200" {
+		t.Errorf("settings = %v, want the values verbatim", s)
+	}
+
+	bad := enginetest.Tree(t, map[string]string{
+		"/etc/pam.d/other":            "auth required pam_deny.so\n",
+		"/etc/security/faillock.conf": "deny 4\n",
+	})
+	res = enginetest.Run(t, lookup(t), bad, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeParseFailed {
+		t.Fatalf("status = %s (%v), want partial/parse_error", res.Status, res.Error)
+	}
+	if len(res.Data.(data).Policies.Faillock.Unparsed) != 1 {
+		t.Error("the unreadable line must be published in unparsed[]")
+	}
+}
+
 // A rule PAM cannot read fails the service, so the line is counted and the first
 // one is named.
 func TestMalformedLinesDegradeAndNameTheFirst(t *testing.T) {

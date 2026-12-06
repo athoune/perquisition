@@ -83,7 +83,10 @@ type rule4 struct {
 }
 
 // keyValuePolicy is the `key = value` grammar faillock.conf and pwquality.conf
-// share. Publishing "pam_faillock is in the stack" while `deny = 0` disables it
+// share, plus the bare-flag form faillock.conf's own example uses (`silent`,
+// `audit`, `even_deny_root`): a flag is published with an empty value, because
+// the key's presence is the fact and writing "1" would be a value the file never
+// wrote. Publishing "pam_faillock is in the stack" while `deny = 0` disables it
 // would be a lockout rule reporting clean, so the settings are published whole.
 type keyValuePolicy struct {
 	Path     string            `json:"path"`
@@ -258,11 +261,12 @@ func (r *run) readTime() timePolicy {
 	return out
 }
 
-// readKeyValue parses the `key = value` files. A line without `=` is published
-// in unparsed[] and *does* degrade the result: a setting we could not read is a
-// lockout or password policy the local phase would otherwise assume absent, and
-// the published list names exactly which lines are missing. Unlike access.conf,
-// the grammar here is unambiguous, so the gap cannot fire on legitimate content.
+// readKeyValue parses the `key = value` files. A bare single word is a flag —
+// faillock.conf's own example writes `silent` that way — and lands in settings
+// with an empty value. A line that is neither is published in unparsed[] *and*
+// degrades the result: a setting we could not read is a lockout or password
+// policy the local phase would otherwise assume absent, and the gap cannot fire
+// on legitimate content once flags are understood.
 func (r *run) readKeyValue(p string) keyValuePolicy {
 	out := keyValuePolicy{
 		Path:     rel(p),
@@ -289,17 +293,20 @@ func (r *run) readKeyValue(p string) keyValuePolicy {
 		k, v, ok := strings.Cut(line, "=")
 		k = strings.TrimSpace(k)
 		v = strings.TrimSpace(v)
-		if !ok || k == "" {
+		switch {
+		case !ok && k != "" && !strings.ContainsAny(k, " \t"):
+			out.Settings[k] = "" // a flag: set, with no value written
+		case !ok || k == "":
 			if len(out.Unparsed) < maxUnparsed {
 				out.Unparsed = append(out.Unparsed, strconv.Itoa(i+1)+": "+truncate(line))
 			}
-			continue
+		default:
+			out.Settings[k] = v
 		}
-		out.Settings[k] = v
 	}
 	if len(out.Unparsed) > 0 {
 		r.gapf(engine.CodeParseFailed,
-			"%s: %d line(s) are not `key = value` and were published as unparsed; the settings they declare are unknown",
+			"%s: %d line(s) are neither `key = value` nor a flag and were published as unparsed; the settings they declare are unknown",
 			out.Path, len(out.Unparsed))
 	}
 	return out
