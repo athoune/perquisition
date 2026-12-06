@@ -4359,8 +4359,11 @@ ledger has seen.
 | `machine`: a KVM guest | yes | **yes**: `vm`/`kvm`, `confidence: high` |
 | `machine`: bare metal, EC2, two sources disagreeing | yes | **no** |
 | `kernelmodules`: a parameter we may not read | yes | **yes**: `md_mod/new_array` is write-only — `permission_denied` and `partial`, which is our limit reported as ours, not as a host defect |
+| `auditd`: the augenrules hoist (version sort, the last bare `-D`/`-b`/`-f` first, the last `-e` last) and the artifact comparison | yes | **no**: fixtures and unit tests only — the reference host runs no auditd |
+| `auditd`: a refused `/etc/audit` published as `denied` with every field null, never "not installed" | a mode-0000 directory | **no** |
+| `auditd`: the audit netlink answered — `state`, `lost`, the reader the kernel registered | the decoder, against a hand-built reply | **no**: every golden container exercises the `EPERM` refusal; the answer needs a root host in the initial namespaces, which is §6.24's own priced-in promise |
 
-Five consequences worth stating instead of leaving to the reader:
+Six consequences worth stating instead of leaving to the reader:
 
 - **A re-run can confirm one fix and not the other.** The 18:31 audit is the
   same host as the 18:22 one and shows the spool fix by absence — but a host
@@ -4400,6 +4403,16 @@ Five consequences worth stating instead of leaving to the reader:
   `incomplete_data` — so a consumer that reads `status` learns "something is
   missing" and nothing more. Grouping by cause is a Phase 2 concern: the
   envelope could say it (§3), and until it does, `status` stays a bare signal.
+- **A container cannot buy this coverage at any price.** `auditd`'s kernel half
+  needs the initial user and pid namespaces plus `CAP_AUDIT_CONTROL`, and every
+  golden case runs in a fresh pid namespace: the suite can exercise the
+  refusal — and does, on every case, which is why the refusal is a closed
+  outcome rather than an error string — but never the answer. The other
+  host-readers are host-shaped (a different CPU, a different uptime); this one
+  is a category. §6.24 priced it in advance: the decoder is unit-tested
+  against the structure it reads, the round-trip is the ledger row above, and
+  the first root host either turns it into a `yes` or finds the bug the
+  fixtures could not.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
