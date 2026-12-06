@@ -171,8 +171,9 @@ Findings, not fixes — the collectors that own them are their owners' to change
 
 ## Not here yet
 
-The rest of §11: the `--root`/live equivalence run (the same image audited
-twice, mounted and live), the memory budget under `--memory=256m`, and
-`systemd` in a privileged container or VM. The `--root` equivalence is the next
-one worth building: it needs no new host, only a second container that mounts
-the first one's filesystem.
+`systemd` in a privileged container or VM is the one §11 promise this harness
+does not keep. The other two are built and gating: the `--root`/live
+equivalence run is `scripts/equivalence.py` (`make equivalence`), and the
+memory budget under `--memory=256m` is `scripts/mem-budget.py`
+(`make mem-budget`) — both are in `make ci`, so leaving them in this list would
+be the drift this file exists to prevent.
