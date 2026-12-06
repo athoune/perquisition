@@ -42,6 +42,10 @@ EQUIVALENT = {
     "distribution",
     "openrc",
     "packages",
+    # `pam` reads files through ctx.Root only — no exec, no /proc, no socket —
+    # so the live run and the --root run read the same bytes; this gate is what
+    # measures that claim on every run.
+    "pam",
     "selinux",
     "sudo",
     "systemd",
