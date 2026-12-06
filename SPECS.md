@@ -3977,7 +3977,7 @@ absent ladder, which `sources[]` makes distinguishable from "we did not look".
         "max_wals": 5,
         "listen_metrics_urls": [ "http://localhost:2381" ],
         "proxy": "off" },
-      "unmapped": [ "ETCD_LOG_OUTPUTS" ],       // sorted; names only, never values
+      "unmapped": [ "log-level" ],      // the flag, whichever grammar spelled it
       "data_dir": {                     // omitted when declared.data_dir is null
         "path": "/var/lib/etcd/default.etcd",
         "present": true,
@@ -4000,27 +4000,35 @@ absent ladder, which `sources[]` makes distinguishable from "we did not look".
 }
 ```
 
-- **`declared` and `unmapped` are omitted on a `not_parsed` row**, and
-  `data_dir` is omitted when null: the omission says "there is no declaration
-  here", where a `null` declaration would say "we looked and it was empty" (§3,
-  the dropbear row's rule).
+- **`declared` is omitted on a `not_parsed` row**, and `data_dir` is omitted when
+  null: the omission says "there is no declaration here", where a `null`
+  declaration would say "we looked and it was empty" (§3, the dropbear row's
+  rule). `unmapped` stays `[]` — there is nothing to name.
 - **`key_present` is a `Stat`, and the key is never opened.** Same line as
   §6.15 and §6.22: a path is a fact, a byte is not, and the audit is archived.
-- **`unmapped[]` carries names, never values.** A flag this build does not model
-  may hold a path to material or a token; its name is enough to say "there is
-  more configuration here than we read".
+- **`unmapped[]` carries names, never values, and the name is the flag's.**
+  `ETCD_LOG_OUTPUTS` and `log-outputs` are one key, so the list is written in
+  the spelling that exists in both grammars; a flag this build does not model
+  may hold a path to material or a token, and its name is enough to say "there
+  is more configuration here than we read".
 - **`initial_cluster` parses or the instance is `unparsable`.** The flag is a
   comma-separated list of `name=peer_url`; a token without `=` makes the daemon
   refuse the configuration, so publishing the remaining tokens would describe a
   member that cannot start. The whole instance is `unparsable`, with the token
   named, and the other keys are not published either: half a declaration reads
   like the whole one.
-- **`role` is `member` unless `proxy` says otherwise**, and `unknown` when the
-  file is silent and the packaging's unit would pass it — a proxy is not a
-  member, and calling it one puts a host in a quorum it never joined.
+- **`role` follows the documented default of `proxy`, which is `off`.** Silence
+  means a member: etcd documents `--proxy 'off'`, and this is the one default in
+  this section that does not depend on the daemon's working directory. A value
+  this build does not know (`on`, `readonly`) is a `proxy`, and anything else is
+  `unknown` rather than a member — calling a proxy a member puts a host in a
+  quorum it never joined.
 - **`data_dir` is a listing, not a walk.** `member/wal` and `member/snap` are
   read with a cap; `db_bytes` is one `Stat`. A cap that fires sets
-  `truncated: true` and is named in a note (AGENTS rule 8).
+  `truncated: true` and is named in a note (AGENTS rule 8). The counts are
+  null when the directory is not there or refused us, and `0` is reserved for a
+  directory we listed and found empty: a member we never saw is not an empty
+  one.
 - **No modification time, in this cut.** Staleness — a member whose backend has
   not changed in weeks — is the one fact a timestamp would buy; it costs a
   normalisation rule in the golden harness (no collector publishes one today
@@ -4031,10 +4039,14 @@ absent ladder, which `sources[]` makes distinguishable from "we did not look".
 found parsed; `partial`/`permission_denied` when a file was refused — RHEL ships
 `/etc/etcd/etcd.conf` as `0640 root:etcd`, which is the common case and is named
 in `sources[]`; `partial`/`parse_error` when a file was read and not understood;
-`partial`/`incomplete_data` when two declaration files exist, because which one
-the unit passes is `ExecStart`; `partial`/`not_implemented` when a static pod
-manifest is detected. `skipped`/`not_found` only when no ladder path, no binary
-and no data directory exist. Evidence without a declaration is `ok` **with a
+`partial`/`budget_exceeded` when a file or a member listing hit our cap, the cap
+named; `partial`/`incomplete_data` when two declaration files exist, because
+which one the unit passes is `ExecStart`, and when the files declare a relative
+`data_dir` or a `wal-dir` — two facts a file cannot decide, with the WAL count
+null rather than taken from a directory we know is the wrong one;
+`partial`/`not_implemented` when a static pod manifest is detected;
+`skipped`/`not_found` only when no ladder path, no binary and no data directory
+exist. Evidence without a declaration is `ok` **with a
 note**: the host runs etcd and the declaration is argv — our limit, not a
 property of the host (AGENTS rule 8), and the note says so in those words.
 
@@ -4146,11 +4158,12 @@ guess from the check's name.
       "/etc/consul.d/10-common.hcl", "/etc/consul.d/20-server.hcl" ],
     "outcome": "read",                  // read|denied|unparsable|absent
     "role": "server",                   // server|client|unknown
-    "declared": {
+    "declared": {                       // null when no file could be read
       "datacenter": "dc1",
       "node_name": "web-01",
       "node_id": "6f1c…",               // null when the files are silent
       "server": true,
+      "bootstrap": null,
       "bootstrap_expect": 3,
       "retry_join": [ "10.0.0.1", "10.0.0.2" ],       // union across files, sorted
       "retry_join_wan": [],
@@ -4171,7 +4184,9 @@ guess from the check's name.
                              "key_present": true,
                              "verify_incoming": true,
                              "verify_outgoing": true },
-               "https": { "enabled": true, … } } },
+               "https": { "enabled": true, "ca_file": null, "cert_file": null,
+                          "key_file": null, "key_present": null,
+                          "verify_incoming": null, "verify_outgoing": null } } },
     "unmapped": [ "telemetry.prometheus_retention_time" ],  // sorted; names only
     "secrets": [ "acl.tokens.agent", "encrypt" ],           // names only
     "data_dir": {                       // omitted when declared.data_dir is null
@@ -4184,26 +4199,50 @@ guess from the check's name.
       "source_path": "/etc/consul.d/web.hcl",
       "address": "10.0.0.5", "port": 8080,
       "tags": [ "http", "v1" ], "meta_keys": [ "team" ],
-      "checks": [ { "name": "web health", "kind": "http",
+      "checks": [ { "name": "web health", "service_name": "web",
+                    "kind": "http",
                     "target": "http://127.0.0.1:8080/health",  // userinfo redacted
                     "header_keys": [ "Authorization" ],        // names only
                     "interval": "10s", "timeout": "3s",
                     "tls_skip_verify": null, "notes": null },
-                  { "name": "restart web", "kind": "script",
+                  { "name": "restart web", "service_name": "web",
+                    "kind": "script",
                     "target": null, "header_keys": [],
                     "program": "/usr/local/bin/check-web",     // first token only
-                    "args_count": 2,
+                    "args_count": 2,                           // the count, never the argv
                     "interval": "30s", "timeout": "5s" } ] } ],
+  "checks": [                           // node-level: declared outside any service
+    { "name": "disk", "kind": "script", "source_path": "/etc/consul.d/node.hcl",
+      "target": null, "header_keys": [], "program": "/usr/local/bin/df-check",
+      "args_count": 2, "interval": "60s", "timeout": null,
+      "tls_skip_verify": null, "notes": null } ],
   "conflicts": [                        // scalar keys declared twice, with the winner they have
     { "key": "server",
-      "values": [ { "path": "/etc/consul.d/10-common.hcl", "value": false },
-                  { "path": "/etc/consul.d/20-server.hcl", "value": true } ],
+      "values": [ { "path": "/etc/consul.d/10-common.hcl", "value": "false" },
+                  { "path": "/etc/consul.d/20-server.hcl", "value": "true" } ],
       "winner_path": "/etc/consul.d/20-server.hcl" } ],   // null when argv decides
   "sources": [ { "source": "consul", "path": "/etc/consul.d", "outcome": "read",
-                 "detail": "3 file(s)" } ]
+                 "detail": "3 file(s)" } ],
+  "evidence": [                         // sorted by (kind, path): why we say consul is here
+    { "kind": "binary", "path": "/usr/bin/consul", "outcome": "present" } ]
 }
 ```
 
+- **A node-level check is not a service's.** `check`/`checks` declared outside
+  any `service` block are real declarations (a disk check, a leader check), so
+  they are published in `checks[]` with their own `source_path` and no
+  `service_name`; a service's checks stay in `services[].checks[]` and carry the
+  service's name. Dropping the node-level half would be a silent gap in the one
+  place the section promises a catalogue.
+- **`agent.declared` is null when no file could be read**, and the outcome says
+  why: a refused tree and an agent with an empty configuration are different
+  facts, and a `declared` full of nulls would blur them.
+- **`conflicts[].values[].value` is the value as the file spelled it**, a string.
+  Two files disagreeing about `ports.http` and about `server` are one row shape,
+  and a per-key JSON type would be a second schema for no reader.
+- **`tls.defaults` has no `enabled`.** The switch lives on the listener blocks,
+  and inventing one in `defaults` would publish a field the file cannot set.
+  `tls.https` carries it because consul does.
 - **`services[]` is a declaration, not the catalogue.** A service registered
   through the HTTP API or the catalogue's `catalog` table is not a file, and
   this collector cannot see it. What it sees is what the agent would register
@@ -4233,9 +4272,11 @@ guess from the check's name.
 **Status**: `ok` when every ladder path answered and every file parsed; `partial`/
 `permission_denied` when a file or directory was refused — Consul's packaging
 keeps `/etc/consul.d` `0750 consul:consul` on some distributions, named in
-`sources[]`; `partial`/`parse_error` when a file is outside the HCL subset or
-invalid JSON; `partial`/`incomplete_data` when two ladder directories contribute
-(the inter-directory order is argv). `skipped`/`not_found` only when no ladder
+`sources[]`; `partial`/`parse_error` when a file is outside the HCL subset,
+invalid JSON, a `service` key that is not a block (a file the agent would refuse
+too), or a value that is not the type its key requires — a boolean manufactured
+from a string is the kind of guess a reader acts on; `partial`/`incomplete_data`
+when two ladder directories contribute (the inter-directory order is argv). `skipped`/`not_found` only when no ladder
 path exists at all — and a binary at `/usr/bin/consul` with no configuration is
 `ok` with a note, because a `-config-dir` we do not know about is our limit.
 
@@ -4287,7 +4328,7 @@ tested per construct rather than assumed.
 | ssh | no* | `sshd_config` and its includes complete on default permissions (world-readable on Debian and Alpine; a host key's mode is a `stat`, never a read); a root-only config or a refused include → `partial`, named in `sources[]`; a `/etc/conf.d/sshd` declaration → `partial` (`incomplete_data`); dropbear installed → `partial` (`not_implemented`) |
 | auditd | yes (0750 `/etc/audit`, `CAP_AUDIT_CONTROL` for the kernel half) | files `denied` per path → `partial`, every field `null` — never "not installed"; the kernel half `denied`/`unsupported` in a container → `partial` with the errno named; `skipped` only when the tree is absent *and* the kernel has no `CONFIG_AUDIT` |
 | etcd | yes (`0640 root:etcd` env file, `0700 etcd` data dir) | `partial` with the refused path in `sources[]`; `evidence[]` (binary, conventional data dir) is still published, so "installed and unreadable" never reads as "not installed" |
-| consul | yes (`0750 consul:consul` on `/etc/consul.d` on some distributions) | `partial` with the refused directory in `sources[]`; a directory that answered is published completely |
+| consul | yes (`0750 consul:consul` on `/etc/consul.d` on some distributions) | `partial` with the refused directory in `sources[]`; a directory that answered is published completely, and the binary is still named in `evidence[]` |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
 `skipped` + explicit reason on hardening. **Every degradation must carry a
