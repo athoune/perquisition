@@ -52,6 +52,13 @@ EQUIVALENT = {
     # that never booted". A host key's owner is a stat, and the same tree
     # answers it identically both ways.
     "ssh",
+    # `etcd` and `consul` are the same shape: the ladder, the declaration files
+    # and the data-directory Stats all go through ctx.Root, with no exec, no
+    # /proc and no socket — §6.26 publishes a declaration and the *shape* of a
+    # member directory, §6.27 a declaration and the service catalogue the files
+    # register. The live and the exported tree answer the same bytes.
+    "etcd",
+    "consul",
     "selinux",
     "sudo",
     "systemd",
