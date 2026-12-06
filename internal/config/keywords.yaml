@@ -558,3 +558,50 @@ vhosts:
       - /etc/traefik/traefik.yml
       - /etc/traefik/traefik.yaml
       - /etc/traefik/traefik.toml
+
+etcd:
+  # Detection ladder (SPECS.md 6.26). Every entry is consulted on every host, so
+  # "absent" and "not looked at" stay two findings. Each one is a packaging
+  # convention, not a discovery mechanism: a declaration passed with
+  # --config-file lives in argv, which 6.1 refuses.
+  config:
+    - /etc/etcd/etcd.conf            # RHEL/Fedora: EnvironmentFile of ETCD_* variables
+    - /etc/default/etcd              # Debian/Ubuntu convention, older packages; sid's etcd-server ships none
+    - /etc/etcd/etcd.conf.yml        # a --config-file copied from etcd's shipped sample
+    - /etc/etcd/etcd.yaml
+  # Not a configuration ladder: what proves etcd is installed when no file
+  # declares it. A data directory found here is evidence, never a member's data
+  # directory: the default is ${name}.etcd under a cwd we cannot read.
+  evidence:
+    binaries: [/usr/bin/etcd, /usr/local/bin/etcd]
+    data_dirs: [/var/lib/etcd, /var/lib/etcd/default.etcd]
+    # The Kubernetes control plane is the `cluster` candidate's (SPECS.md 12).
+    # Detected here, published `not_parsed`, never parsed: a kubeadm host must
+    # not read as "no etcd".
+    static_pods: [/etc/kubernetes/manifests/etcd.yaml]
+  budget:
+    max_config_files: 4
+    max_config_bytes: 65536          # ReadFileLimited; a truncated read is not parsed
+    max_dir_entries: 1024            # member/wal and member/snap listings
+
+consul:
+  # The agent merges files in lexical order *within* a directory, so each
+  # directory is its own merge scope. Across two directories the order is argv,
+  # which is why two contributing directories force `partial` (SPECS.md 6.27).
+  config_dirs:
+    - /etc/consul.d                  # the documented convention and HashiCorp's package
+    - /etc/consul/config             # the docker image's staging directory, and some packagings
+  config_files:
+    - /etc/consul.json
+    - /etc/consul/consul.hcl
+  # The closed set of suffixes the reader attempts. A file outside it is not
+  # read and is named as such: consul itself only loads .hcl and .json.
+  extensions: [.hcl, .json]
+  evidence:
+    binaries: [/usr/bin/consul, /usr/local/bin/consul]
+  budget:
+    max_config_files: 64
+    max_config_bytes: 65536
+    max_services: 256
+    max_checks: 512
+    max_unmapped: 256

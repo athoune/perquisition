@@ -3881,6 +3881,383 @@ were never found. Reading the key files here would give one fact two owners.
 host key, optionally two `stat`s of `conf.d` — a few milliseconds, no exec, no
 dependency, no walk.
 
+### 6.26 etcd (`etcd`)
+
+**Goal** (per user): the standalone etcd member this host *declares* — which
+configuration file is in force, which cluster and member names it claims, which
+endpoints and TLS material it would use, and whether a member's data directory
+says this host holds state. **The Kubernetes control plane is not this
+section's.** A kubeadm etcd is a static pod whose declaration lives in
+`/etc/kubernetes/manifests/etcd.yaml`, an artefact of the `cluster` candidate
+(§12); this collector detects it, publishes it as `not_parsed` and forces
+`partial`, and never parses it. One fact, one owner — the same line §6.25 draws
+for §6.20's credentials.
+
+**Three refusals, spelled out because each is a temptation.**
+
+- **The store is out.** `/var/lib/etcd/member/snap/db` is a bbolt file inside a
+  Raft cluster's journal, version-encoded, and §6.22 already refused it by name.
+  What is published is the *shape* of the data directory: the backend's size,
+  how many WAL segments and snapshots are beside it. A parser there would be a
+  wrong-positive machine (AGENTS rule 7), while "this member has 0 snapshots"
+  is a fact a consumer can act on.
+- **The flags are out.** A unit's `ExecStart` is not read (§6.1), and that is
+  the whole story of the Debian and Ubuntu `etcd-server` package: its file list
+  carries the two binaries, the unit, `sysusers`/`tmpfiles` and documentation —
+  **no configuration file at all**. Its declaration is argv, so on that host
+  this collector publishes `evidence[]` and a note naming our own limit. It
+  never reports "no etcd here".
+- **The API is out.** `etcdctl endpoint status` is an exec and an `AF_INET`
+  connection (§1.2, §8). Quorum, leader, revision and alarms are the local
+  phase's, and only a body that never boots could not answer them anyway.
+
+**Two file grammars, and the mapping between them.** The RHEL-family packaging
+ships `/etc/etcd/etcd.conf` as an `EnvironmentFile`: one `ETCD_<FLAG>` per line,
+with the flag's dashes turned into underscores and its letters upper-cased
+(`ETCD_INITIAL_CLUSTER_STATE` is `--initial-cluster-state`). The flag spelling is
+also what a `--config-file` YAML carries as a key — etcd unmarshals both into the
+same flag set, so `log-outputs` is a list in YAML because the flag became one in
+3.4. One allowlist serves both, which is why the mapping is written once.
+
+That mapping is coherent only because etcd itself refuses to start when a flag
+and its environment variable are both set (`CHANGELOG-3.4`: *"exit on shadowed
+environment variables"*, `ETCD_NAME=abc etcd --name=def`). So a declared env
+file is the declaration *unless* the unit passes the same flag — which is
+exactly what a body cannot see. Every value here is `declared`, never
+`effective`, and the difference is not a footnote: it is the field's meaning.
+
+**No default is invented.** An instance that declares no `data_dir` gets
+`data_dir: null` and a note: the default is `${name}.etcd` relative to the
+daemon's working directory, and a working directory is a process property
+(§6.17), not a file property. `/var/lib/etcd` is published as an `evidence[]`
+row — "something keeps state here" — and never as a member's data directory,
+because a directory we guessed is not a fact about this instance.
+
+A `--config-file` path can be anywhere; the ladder is a set of conventions, not
+a discovery mechanism. A host that keeps its configuration elsewhere shows an
+absent ladder, which `sources[]` makes distinguishable from "we did not look".
+
+**Data**:
+
+```jsonc
+{
+  "instances": [                        // sorted by (kind, id); one row per declaration file
+    { "id": "packaged:/etc/etcd/etcd.conf",
+      "kind": "packaged",               // packaged|static_pod
+      "role": "member",                 // member|proxy|unknown — from proxy=
+      "format": "env",                  // env|yaml|kubernetes
+      "outcome": "read",                // read|denied|unparsable|not_parsed|absent
+      "config_paths": [ "/etc/etcd/etcd.conf" ],     // read order
+      "declared": {
+        "name": "default",
+        "data_dir": "/var/lib/etcd/default.etcd",       // null when the file is silent
+        "listen_client_urls": [ "http://localhost:2379" ],
+        "advertise_client_urls": [ "http://localhost:2379" ],
+        "listen_peer_urls": [ "http://localhost:2380" ],
+        "initial_advertise_peer_urls": [ "http://localhost:2380" ],
+        "initial_cluster": [ { "name": "default",
+                               "peer_url": "http://localhost:2380" } ],  // sorted by name
+        "initial_cluster_token": "etcd-cluster",
+        "initial_cluster_state": "new",
+        "client_cert_auth": true,       // null when the file is silent, never false
+        "trusted_ca_file": "/etc/etcd/ca.crt",
+        "cert_file": "/etc/etcd/server.crt",
+        "key_file": "/etc/etcd/server.key",
+        "key_present": true,            // a Stat on key_file; the bytes are never read
+        "peer_client_cert_auth": true,
+        "peer_trusted_ca_file": "/etc/etcd/ca.crt",
+        "peer_cert_file": "/etc/etcd/peer.crt",
+        "peer_key_file": "/etc/etcd/peer.key",
+        "peer_key_present": true,
+        "quota_backend_bytes": 8589934592,
+        "auto_compaction_mode": "periodic",
+        "auto_compaction_retention": "24h",
+        "snapshot_count": 10000,
+        "max_snapshots": 5,
+        "max_wals": 5,
+        "listen_metrics_urls": [ "http://localhost:2381" ],
+        "proxy": "off" },
+      "unmapped": [ "ETCD_LOG_OUTPUTS" ],       // sorted; names only, never values
+      "data_dir": {                     // omitted when declared.data_dir is null
+        "path": "/var/lib/etcd/default.etcd",
+        "present": true,
+        "db_present": true,
+        "db_bytes": 245760,             // member/snap/db, a Stat
+        "wal_segments": 1,              // member/wal entries
+        "snapshots": 0,                 // member/snap/*.snap entries
+        "truncated": false } },         // our listing cap, not the host's
+    { "id": "static_pod:/etc/kubernetes/manifests/etcd.yaml",
+      "kind": "static_pod",
+      "format": "kubernetes",
+      "outcome": "not_parsed",
+      "config_paths": [ "/etc/kubernetes/manifests/etcd.yaml" ] } ],
+  "sources": [                          // sorted by (source, path): the ladder, every entry
+    { "source": "etcd", "path": "/etc/etcd/etcd.conf", "outcome": "read" },
+    { "source": "etcd", "path": "/etc/default/etcd", "outcome": "absent" } ],
+  "evidence": [                         // sorted by (kind, path): why we say etcd is here
+    { "kind": "binary", "path": "/usr/bin/etcd", "outcome": "present" },
+    { "kind": "data_dir", "path": "/var/lib/etcd", "outcome": "present" } ]
+}
+```
+
+- **`declared` and `unmapped` are omitted on a `not_parsed` row**, and
+  `data_dir` is omitted when null: the omission says "there is no declaration
+  here", where a `null` declaration would say "we looked and it was empty" (§3,
+  the dropbear row's rule).
+- **`key_present` is a `Stat`, and the key is never opened.** Same line as
+  §6.15 and §6.22: a path is a fact, a byte is not, and the audit is archived.
+- **`unmapped[]` carries names, never values.** A flag this build does not model
+  may hold a path to material or a token; its name is enough to say "there is
+  more configuration here than we read".
+- **`initial_cluster` parses or the instance is `unparsable`.** The flag is a
+  comma-separated list of `name=peer_url`; a token without `=` makes the daemon
+  refuse the configuration, so publishing the remaining tokens would describe a
+  member that cannot start. The whole instance is `unparsable`, with the token
+  named, and the other keys are not published either: half a declaration reads
+  like the whole one.
+- **`role` is `member` unless `proxy` says otherwise**, and `unknown` when the
+  file is silent and the packaging's unit would pass it — a proxy is not a
+  member, and calling it one puts a host in a quorum it never joined.
+- **`data_dir` is a listing, not a walk.** `member/wal` and `member/snap` are
+  read with a cap; `db_bytes` is one `Stat`. A cap that fires sets
+  `truncated: true` and is named in a note (AGENTS rule 8).
+- **No modification time, in this cut.** Staleness — a member whose backend has
+  not changed in weeks — is the one fact a timestamp would buy; it costs a
+  normalisation rule in the golden harness (no collector publishes one today
+  except `boot_time_unix`, which §6.17 justifies by boot identity) and §12
+  records it as a candidate rather than a gap.
+
+**Status**: `ok` when every path in the ladder answered and every declaration it
+found parsed; `partial`/`permission_denied` when a file was refused — RHEL ships
+`/etc/etcd/etcd.conf` as `0640 root:etcd`, which is the common case and is named
+in `sources[]`; `partial`/`parse_error` when a file was read and not understood;
+`partial`/`incomplete_data` when two declaration files exist, because which one
+the unit passes is `ExecStart`; `partial`/`not_implemented` when a static pod
+manifest is detected. `skipped`/`not_found` only when no ladder path, no binary
+and no data directory exist. Evidence without a declaration is `ok` **with a
+note**: the host runs etcd and the declaration is argv — our limit, not a
+property of the host (AGENTS rule 8), and the note says so in those words.
+
+**Non-root**: `0644` on a sample YAML, `0640 root:etcd` on the RHEL env file,
+`0700 etcd:etcd` on the data directory. The full answer therefore needs root;
+unprivileged, the refusal is `partial` with the path named and `evidence[]` is
+still published.
+
+**Offline (`--root`)**: `RuntimeOnly: false`. Every read goes through `ctx.Root`,
+so an image answers it completely — including a data directory that was captured
+with the image.
+
+**Meta**: `Priority` 50 (declaration only, nothing joins on it inside the
+probe), `RuntimeOnly: false`, `Privileged: true`, not prerequisite, not
+exclusive.
+
+**Envelope consequence**: a new `etcd` key under `results`; `schema_version`
+does not move (`results` is open in the schema), `probe.version` moves, and one
+`DATA-CHANGELOG.md` row appears at the version that first ships it.
+
+**The neighbours.** The binary's version is §6.10's, the file's owner §6.21's,
+the unit §6.1's, the listening ports §6.9's, the upgrade history §6.21's. This
+section owns one thing: what etcd would do if it started from these files, and
+that the host holds member state.
+
+**Costs**: at most four configuration paths consulted, one small read each, two
+directory listings and four `Stat`s — a few milliseconds, no exec, no walk. No
+dependency: the YAML parser is already the second entry of the allowlist.
+
+### 6.27 Consul (`consul`)
+
+**Goal** (per user): the Consul agent this host *declares* — datacenter, node,
+server or client, bootstrap expectation, join targets, addresses, ports, TLS
+material, ACL *names* — plus the services and checks it registers. Same shape as
+§6.26: a declaration, never a runtime fact, and never the catalogue the cluster
+actually holds.
+
+**The merge order is the grammar, and it is documented.** Consul states the
+precedence in one sentence — *"Command line arguments, configuration files"* —
+and the file rule in another: the agent *"loads the configuration from files and
+directories in lexical order… Configurations specified later are merged into
+configuration specified earlier. In most cases, 'merge' means that the later
+version overrides the earlier one. In some cases, such as event handlers,
+merging appends."* Three consequences, and each one shapes the data:
+
+1. `config_paths[]` is in **read order**, not sorted — the second list in this
+   spec exempted from AGENTS rule 5, for the reason §6.25 gives: a sorted list
+   is the same names with the winner's identity removed.
+2. A scalar declared in two files of one directory has a **decidable winner**
+   (the later file), so `conflicts[]` publishes both paths and the winner. It is
+   a finding, not an error: two files disagreeing about `server` is how a
+   half-migrated host looks.
+3. A key whose documented merge **appends** is accumulated, never deduplicated,
+   and never reported as a conflict — this build does not keep a per-key table
+   upstream is free to change, so list keys (`retry_join`, `services`, `checks`)
+   are published as the union of what the files declare, with their sources.
+
+Across two ladder directories the precedence is **not** decidable: which
+`-config-dir` the agent is given, and in which order, is argv. So a host where
+two directories contribute gets `conflicts[]` rows with `winner_path: null`, and
+`partial`/`incomplete_data` — the §6.11 `unresolved_aliases` discipline, applied
+to a merge instead of an alias.
+
+**Both formats, and one bounded HCL reader.** The agent accepts HCL and JSON for
+the same keys. JSON goes through `encoding/json`. HCL is read by a subset parser
+whose supported constructs are exactly these: `#`/`//`/`/* */` comments; `key =
+value`; `key { … }` blocks, repeated occurrences accumulating into a list;
+`key = { … }`; lists; quoted strings with escapes; numbers; booleans; `null`;
+dotted keys (`tls.defaults.ca_file = "…"`, which HCL reads as nesting); heredocs
+(`<<EOF`, `<<-EOF`) read as opaque strings. Anything else — a function call, a
+`%{ if }` template directive, an unquoted value with a space, HCL2 `for` — makes
+the **whole file** `unparsable` with the line named. A partial parse of a policy
+file is how a collector invents a service the host never registered.
+
+`${…}` interpolation is kept verbatim and never expanded: a two-file
+configuration whose values are computed needs the template and its variables, and
+a probe that expanded them would publish a guess with the confidence of a fact.
+
+**Secrets: names, never bytes.** `encrypt` (the gossip key) and every
+`acl.tokens.*` entry (`initial_management`, `agent`, `agent_recovery`, `default`,
+`replication`, `dns`, `config_file_service_registration`) are published in
+`secrets[]` as **field names**. This is §6.15's allowlist rule, and the reason
+the parser cannot dump the file as read: a whole-file dump would archive the
+gossip key and the management token.
+
+The persisted token store is a fourth case: with `acl.enable_token_persistence`
+on, `<data_dir>/acl-tokens.json` holds agent tokens and **outranks the
+configuration** (upstream: a token in both places logs a warning and the
+persisted one is used). The collector publishes `persisted_acl_tokens` as a
+`Stat` and never opens the file — the one artefact in this section whose entire
+content is secret.
+
+**Checks are published by shape, not by body.** A check's `http` URL is published
+with userinfo redacted (§6.22's rule for `ProxyPass`); its `header` block
+publishes the header **names** only, because a check header is where a bearer
+token lives in practice; a `script` check publishes the program (its first
+token) and `args_count`, never the argv, which is arbitrary code and carries
+credentials more often than not. `kind` is a closed vocabulary —
+`http`|`tcp`|`grpc`|`script`|`docker`|`alias`|`ttl`|`unknown` — derived from the
+keys the block sets, and `unknown` when it sets none of them, rather than a
+guess from the check's name.
+
+**Data**:
+
+```jsonc
+{
+  "agent": {                            // null when no ladder path exists
+    "config_paths": [                   // READ ORDER: lexical within a directory
+      "/etc/consul.d/10-common.hcl", "/etc/consul.d/20-server.hcl" ],
+    "outcome": "read",                  // read|denied|unparsable|absent
+    "role": "server",                   // server|client|unknown
+    "declared": {
+      "datacenter": "dc1",
+      "node_name": "web-01",
+      "node_id": "6f1c…",               // null when the files are silent
+      "server": true,
+      "bootstrap_expect": 3,
+      "retry_join": [ "10.0.0.1", "10.0.0.2" ],       // union across files, sorted
+      "retry_join_wan": [],
+      "bind_addr": "0.0.0.0",
+      "advertise_addr": "10.0.0.5",
+      "client_addr": "127.0.0.1",
+      "domain": "consul",
+      "data_dir": "/opt/consul",
+      "ports": { "dns": 8600, "http": 8500, "https": null, "grpc": 8502,
+                 "serf_lan": 8301, "serf_wan": 8302, "server": 8300 },
+      "enable_script_checks": false,    // null when the files are silent
+      "enable_local_script_checks": null,
+      "acl": { "enabled": true, "default_policy": "deny", "down_policy": null,
+               "enable_token_persistence": true, "tokens_declared": [ "agent" ] },
+      "tls": { "defaults": { "ca_file": "/etc/consul.d/ca.crt",
+                             "cert_file": "/etc/consul.d/server.crt",
+                             "key_file": "/etc/consul.d/server.key",
+                             "key_present": true,
+                             "verify_incoming": true,
+                             "verify_outgoing": true },
+               "https": { "enabled": true, … } } },
+    "unmapped": [ "telemetry.prometheus_retention_time" ],  // sorted; names only
+    "secrets": [ "acl.tokens.agent", "encrypt" ],           // names only
+    "data_dir": {                       // omitted when declared.data_dir is null
+      "path": "/opt/consul", "present": true,
+      "raft_db_present": true, "raft_db_bytes": 32768,   // server state
+      "serf_dir_present": true,
+      "persisted_acl_tokens": false } }, // a Stat; the file is never opened
+  "services": [                         // sorted by (name, id, source_path)
+    { "name": "web", "id": "web-1",     // both null-able: we do not re-judge the agent
+      "source_path": "/etc/consul.d/web.hcl",
+      "address": "10.0.0.5", "port": 8080,
+      "tags": [ "http", "v1" ], "meta_keys": [ "team" ],
+      "checks": [ { "name": "web health", "kind": "http",
+                    "target": "http://127.0.0.1:8080/health",  // userinfo redacted
+                    "header_keys": [ "Authorization" ],        // names only
+                    "interval": "10s", "timeout": "3s",
+                    "tls_skip_verify": null, "notes": null },
+                  { "name": "restart web", "kind": "script",
+                    "target": null, "header_keys": [],
+                    "program": "/usr/local/bin/check-web",     // first token only
+                    "args_count": 2,
+                    "interval": "30s", "timeout": "5s" } ] } ],
+  "conflicts": [                        // scalar keys declared twice, with the winner they have
+    { "key": "server",
+      "values": [ { "path": "/etc/consul.d/10-common.hcl", "value": false },
+                  { "path": "/etc/consul.d/20-server.hcl", "value": true } ],
+      "winner_path": "/etc/consul.d/20-server.hcl" } ],   // null when argv decides
+  "sources": [ { "source": "consul", "path": "/etc/consul.d", "outcome": "read",
+                 "detail": "3 file(s)" } ]
+}
+```
+
+- **`services[]` is a declaration, not the catalogue.** A service registered
+  through the HTTP API or the catalogue's `catalog` table is not a file, and
+  this collector cannot see it. What it sees is what the agent would register
+  from this host's configuration at start; the difference is the local phase's
+  to draw, and the field is named for the declaration side only.
+- **`conflicts[]` publishes values for allowlisted, non-secret keys only.** A
+  conflict about a key in `secrets[]` is published as the key with both paths and
+  no value — the awkward case, and the only one where a conflict row is less
+  informative than the two files would be to their owner.
+- **`header_keys` and `meta_keys` are names.** Service `meta` is an arbitrary bag
+  and a check header is a credential slot; the name of the field is the audit
+  fact, its value is the operator's.
+- **A `service` block with no `name` is published with `name: null`.** The agent
+  is the one that validates service definitions, and a collector that refused the
+  file would be running a second, staler validator — the §6.24 rule for a policy
+  the daemon owns.
+- **`data_dir` is a listing of two `Stat`s and one `ReadDir`.** `raft/raft.db` is
+  server state and its size is worth publishing; `serf/` says whether a node
+  identity exists. Neither is parsed.
+- **`unmapped[]` is dotted paths of keys we saw and do not model**, sorted, names
+  only: telemetry and UI blocks are large, versioned and irrelevant to "what is
+  this host", and their *presence* is the fact.
+- **`acl.tokens_declared[]` names which token slots the files set** — a name list,
+  so a consumer can say "this agent carries a management token in its config"
+  without the probe ever archiving it.
+
+**Status**: `ok` when every ladder path answered and every file parsed; `partial`/
+`permission_denied` when a file or directory was refused — Consul's packaging
+keeps `/etc/consul.d` `0750 consul:consul` on some distributions, named in
+`sources[]`; `partial`/`parse_error` when a file is outside the HCL subset or
+invalid JSON; `partial`/`incomplete_data` when two ladder directories contribute
+(the inter-directory order is argv). `skipped`/`not_found` only when no ladder
+path exists at all — and a binary at `/usr/bin/consul` with no configuration is
+`ok` with a note, because a `-config-dir` we do not know about is our limit.
+
+**Non-root**: `0750 consul:consul` on `/etc/consul.d` is common and is a
+refusal, not an absence; `0644` is the documentation's example. `Privileged:
+true`; unprivileged gives `partial` with the path named.
+
+**Offline (`--root`)**: `RuntimeOnly: false` — the whole answer is file reads,
+and an image's `data_dir` stats answer as they do live.
+
+**Meta**: `Priority` 50, `RuntimeOnly: false`, `Privileged: true`, not
+prerequisite, not exclusive.
+
+**Envelope consequence**: a new `consul` key under `results`; `schema_version`
+does not move, `probe.version` moves, one `DATA-CHANGELOG.md` row at the version
+that first ships it.
+
+**Costs**: three ladder paths, at most 64 files, 64 KiB each, one HCL/JSON parse
+per file, three `Stat`s. No dependency: the HCL reader is ours, and the JSON path
+is stdlib. The parser is the risk this section carries, and its refusals are
+tested per construct rather than assumed.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -3909,6 +4286,8 @@ dependency, no walk.
 | pam | no | complete (`/etc/pam.d` and `/etc/security/*.conf` are world-readable); a hardened tree degrades per file → `partial`, named in `files[]` |
 | ssh | no* | `sshd_config` and its includes complete on default permissions (world-readable on Debian and Alpine; a host key's mode is a `stat`, never a read); a root-only config or a refused include → `partial`, named in `sources[]`; a `/etc/conf.d/sshd` declaration → `partial` (`incomplete_data`); dropbear installed → `partial` (`not_implemented`) |
 | auditd | yes (0750 `/etc/audit`, `CAP_AUDIT_CONTROL` for the kernel half) | files `denied` per path → `partial`, every field `null` — never "not installed"; the kernel half `denied`/`unsupported` in a container → `partial` with the errno named; `skipped` only when the tree is absent *and* the kernel has no `CONFIG_AUDIT` |
+| etcd | yes (`0640 root:etcd` env file, `0700 etcd` data dir) | `partial` with the refused path in `sources[]`; `evidence[]` (binary, conventional data dir) is still published, so "installed and unreadable" never reads as "not installed" |
+| consul | yes (`0750 consul:consul` on `/etc/consul.d` on some distributions) | `partial` with the refused directory in `sources[]`; a directory that answered is published completely |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
 `skipped` + explicit reason on hardening. **Every degradation must carry a

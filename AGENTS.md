@@ -263,13 +263,17 @@ are shared contracts, and everyone pays for them.
 | `pam` | implemented — the reference for two spellings of one include (upstream's four-token `include` against Debian's two-token `@include`, with `type: null` on the second), for a `key = value` file that also accepts a bare flag (`faillock.conf`'s `silent`, published as a setting with an empty value rather than a value the file never wrote), and for publishing an include as an edge carrying its target's outcome instead of expanding the stack |
 | `auditd` | implemented — the reference for a declared policy that is **not the file order** (`augenrules`: version-sorted fragments, the last bare `-D`/`-b`/`-f` hoisted first and the last `-e` last, so watches after an early `-e 2` do load), for a kernel tier whose three refusals are three facts (`EPROTONOSUPPORT` is the only evidence of absence; `ECONNREFUSED` is never "disabled"), and for the first collector whose privileged half no container can exercise (§11.1) |
 | `ssh` | implemented — the reference for a declaration that refuses to run (`Port`/`ListenAddress` are settings; a socket is `network`'s and a service is `systemd`'s, `openrc`'s or `supervisors`'s), for publishing no default the host never set, and for detecting dropbear as a `not_parsed` row that forces `partial` rather than parsing an argv grammar or publishing an empty list |
+| `etcd` | stub — the reference-to-be for a declaration a *distribution* does not ship (Debian's `etcd-server` carries no configuration file: binaries, unit, sysusers/tmpfiles only), where the honest answer is `evidence[]` plus a note naming §6.1's refusal, and for a `partial` that distinguishes "this is the Kubernetes control plane, and that artefact has another owner" from "there is no etcd here" |
+| `consul` | stub — the reference-to-be for a documented merge order (lexical within a directory, later file wins a scalar, the command line outranks every file), for a conflict published with its winner instead of averaged, and for a bounded HCL reader whose unsupported constructs make the whole file `unparsable` rather than half-parsed |
 
 Twenty-five collectors are implemented — the thirteen of the original scope
 plus `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17),
 `accounts` (§6.20), `provenance` (§6.21), `supervisors` (§6.19), `vhosts`
 (§6.22), `containers` (§6.18), `pam` (§6.23), `auditd` (§6.24) and `ssh`
-(§6.25). `make stubs` prints nothing today, and every row of the table above is
-`implemented`.
-`Meta.Stub` stays in the contract for the day a collector is registered before
-it is written: it must answer `not_implemented`, never `ok` with an empty list.
+(§6.25) — and `etcd` (§6.26) and `consul` (§6.27) are registered as stubs on
+`main`: the platform landed the ladder in `keywords.yaml`, the envelope key and
+these two sections, so the two implementations proceed in parallel without
+touching a shared file.
+`Meta.Stub` stays in the contract for exactly this: it must answer
+`not_implemented`, never `ok` with an empty list.
 New collector work still follows the one-agent-one-package rule above.

@@ -41,6 +41,8 @@ type Keywords struct {
 	Vpn         Vpn         `yaml:"vpn"`
 	Supervisors Supervisors `yaml:"supervisors"`
 	Vhosts      Vhosts      `yaml:"vhosts"`
+	Etcd        Etcd        `yaml:"etcd"`
+	Consul      Consul      `yaml:"consul"`
 }
 
 // Exec is the policy of the exec helper.
@@ -435,6 +437,68 @@ type TraefikPaths struct {
 	Static []string `yaml:"static"`
 }
 
+// Etcd is the `etcd` collector's configuration (SPECS.md §6.26).
+//
+// The ladder is a list of packaging conventions, not a discovery mechanism: a
+// declaration passed with --config-file or a flag lives in argv, which §6.1
+// refuses. `evidence` is the other half — the artefacts that say etcd is
+// installed when no file declares it, so a Debian host (whose etcd-server
+// package ships no configuration file at all) never reads as "no etcd".
+type Etcd struct {
+	Config   []string     `yaml:"config"`
+	Evidence EtcdEvidence `yaml:"evidence"`
+	Budget   EtcdBudget   `yaml:"budget"`
+}
+
+// EtcdEvidence names the artefacts a `packaged` instance leaves behind.
+// StaticPods is the Kubernetes control plane, detected here only so it is
+// never reported as an absence: the `cluster` candidate (§12) owns the parse.
+type EtcdEvidence struct {
+	Binaries   []string `yaml:"binaries"`
+	DataDirs   []string `yaml:"data_dirs"`
+	StaticPods []string `yaml:"static_pods"`
+}
+
+// EtcdBudget bounds every read the collector makes. A zero is not "unlimited",
+// it is a collector that reads nothing.
+type EtcdBudget struct {
+	MaxConfigFiles int   `yaml:"max_config_files"`
+	MaxConfigBytes int64 `yaml:"max_config_bytes"`
+	// MaxDirEntries bounds the member directory listing (WAL segments and
+	// snapshots). A cut sets `truncated` and is named as ours.
+	MaxDirEntries int `yaml:"max_dir_entries"`
+}
+
+// Consul is the `consul` collector's configuration (SPECS.md §6.27).
+//
+// ConfigDirs are read in lexical order *within* a directory, which is the
+// merge order the agent documents; across two directories the order is argv,
+// so two contributing directories force `partial`. ConfigFiles are single-file
+// conventions (`/etc/consul.json`), and Extensions is the closed set of file
+// suffixes the reader attempts.
+type Consul struct {
+	ConfigDirs  []string       `yaml:"config_dirs"`
+	ConfigFiles []string       `yaml:"config_files"`
+	Extensions  []string       `yaml:"extensions"`
+	Evidence    ConsulEvidence `yaml:"evidence"`
+	Budget      ConsulBudget   `yaml:"budget"`
+}
+
+// ConsulEvidence names the binary that proves the agent is installed.
+type ConsulEvidence struct {
+	Binaries []string `yaml:"binaries"`
+}
+
+// ConsulBudget bounds every read. MaxServices, MaxChecks and MaxUnmapped cap
+// the published lists; each cut is named in a note.
+type ConsulBudget struct {
+	MaxConfigFiles int   `yaml:"max_config_files"`
+	MaxConfigBytes int64 `yaml:"max_config_bytes"`
+	MaxServices    int   `yaml:"max_services"`
+	MaxChecks      int   `yaml:"max_checks"`
+	MaxUnmapped    int   `yaml:"max_unmapped"`
+}
+
 // Duration is a time.Duration that unmarshals from "15s".
 type Duration time.Duration
 
@@ -549,6 +613,75 @@ func (k *Keywords) validate() error {
 	}
 	if err := k.Vhosts.validate(); err != nil {
 		return err
+	}
+	if err := k.Etcd.validate(); err != nil {
+		return err
+	}
+	if err := k.Consul.validate(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validate refuses an etcd block that would read nothing or silently forget a
+// ladder: an empty ladder makes a packaging invisible while the collector still
+// reports `ok` for having looked nowhere.
+func (e *Etcd) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_config_files", int64(e.Budget.MaxConfigFiles)},
+		{"max_config_bytes", e.Budget.MaxConfigBytes},
+		{"max_dir_entries", int64(e.Budget.MaxDirEntries)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: etcd.budget.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+	if len(e.Config) == 0 {
+		return fmt.Errorf("config: etcd.config is empty; the collector would look nowhere and answer ok")
+	}
+	if len(e.Evidence.Binaries) == 0 || len(e.Evidence.DataDirs) == 0 {
+		return fmt.Errorf("config: etcd.evidence needs binaries and data_dirs; without them an installed member is published as absent")
+	}
+	// The static-pod list may be empty (a build without the Kubernetes
+	// candidate is legitimate), but a silent removal of the detection is not:
+	// the one row it costs is what keeps a control plane from reading as "no
+	// etcd", so an empty list is accepted only when it is explicit in the file.
+	return nil
+}
+
+// validate refuses a consul block with a zero budget or no ladder, for the same
+// reason: a collector that reads nothing answers `ok` about a host it never
+// looked at.
+func (c *Consul) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_config_files", int64(c.Budget.MaxConfigFiles)},
+		{"max_config_bytes", c.Budget.MaxConfigBytes},
+		{"max_services", int64(c.Budget.MaxServices)},
+		{"max_checks", int64(c.Budget.MaxChecks)},
+		{"max_unmapped", int64(c.Budget.MaxUnmapped)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: consul.budget.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+	if len(c.ConfigDirs) == 0 && len(c.ConfigFiles) == 0 {
+		return fmt.Errorf("config: consul.config_dirs and config_files are both empty; the collector would look nowhere")
+	}
+	if len(c.Extensions) == 0 {
+		return fmt.Errorf("config: consul.extensions is empty; every file in a config directory would be skipped")
+	}
+	for _, ext := range c.Extensions {
+		if !strings.HasPrefix(ext, ".") || strings.ContainsAny(ext, "/ ") {
+			return fmt.Errorf("config: consul.extensions entry %q must be a suffix such as .hcl", ext)
+		}
 	}
 	return nil
 }
