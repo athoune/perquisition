@@ -343,10 +343,21 @@
       "outcome": "denied",
       "path": "etc/shadow",
       "source": "file"
+     },
+     {
+      "outcome": "denied",
+      "path": "root/.ssh/authorized_keys",
+      "source": "file"
+     },
+     {
+      "outcome": "denied",
+      "path": "root/.ssh/authorized_keys2",
+      "source": "file"
      }
     ],
     "users": [
      {
+      "authorized_keys": null,
       "gid": 0,
       "home": "/root",
       "locked": null,
@@ -355,6 +366,7 @@
       "uid": 0
      },
      {
+      "authorized_keys": [],
       "gid": 1,
       "home": "/",
       "locked": null,
@@ -363,6 +375,7 @@
       "uid": 1
      },
      {
+      "authorized_keys": [],
       "gid": 2,
       "home": "/",
       "locked": null,
@@ -371,6 +384,7 @@
       "uid": 2
      },
      {
+      "authorized_keys": [],
       "gid": 12,
       "home": "/var/spool/mail",
       "locked": null,
@@ -379,6 +393,7 @@
       "uid": 8
      },
      {
+      "authorized_keys": [],
       "gid": 11,
       "home": "/srv/ftp",
       "locked": null,
@@ -387,6 +402,7 @@
       "uid": 14
      },
      {
+      "authorized_keys": [],
       "gid": 33,
       "home": "/srv/http",
       "locked": null,
@@ -395,6 +411,7 @@
       "uid": 33
      },
      {
+      "authorized_keys": [],
       "gid": 81,
       "home": "/",
       "locked": null,
@@ -403,6 +420,7 @@
       "uid": 81
      },
      {
+      "authorized_keys": [],
       "gid": 970,
       "home": "/var/lib/libuuid",
       "locked": null,
@@ -411,6 +429,7 @@
       "uid": 970
      },
      {
+      "authorized_keys": [],
       "gid": 971,
       "home": "/",
       "locked": null,
@@ -419,6 +438,7 @@
       "uid": 971
      },
      {
+      "authorized_keys": [],
       "gid": 972,
       "home": "/",
       "locked": null,
@@ -427,6 +447,7 @@
       "uid": 972
      },
      {
+      "authorized_keys": [],
       "gid": 973,
       "home": "/",
       "locked": null,
@@ -435,6 +456,7 @@
       "uid": 973
      },
      {
+      "authorized_keys": [],
       "gid": 974,
       "home": "/",
       "locked": null,
@@ -443,6 +465,7 @@
       "uid": 974
      },
      {
+      "authorized_keys": [],
       "gid": 975,
       "home": "/",
       "locked": null,
@@ -451,6 +474,7 @@
       "uid": 975
      },
      {
+      "authorized_keys": [],
       "gid": 976,
       "home": "/",
       "locked": null,
@@ -459,6 +483,7 @@
       "uid": 976
      },
      {
+      "authorized_keys": [],
       "gid": 977,
       "home": "/",
       "locked": null,
@@ -467,6 +492,7 @@
       "uid": 977
      },
      {
+      "authorized_keys": [],
       "gid": 978,
       "home": "/",
       "locked": null,
@@ -475,6 +501,7 @@
       "uid": 978
      },
      {
+      "authorized_keys": [],
       "gid": 979,
       "home": "/",
       "locked": null,
@@ -483,6 +510,7 @@
       "uid": 979
      },
      {
+      "authorized_keys": [],
       "gid": 65534,
       "home": "/",
       "locked": null,
@@ -497,6 +525,14 @@
     "code": "permission_denied",
     "message": "etc/shadow could not be read (permission denied): locked is null on every row"
    },
+   "notes": [
+    {
+     "message": "2 authorized_keys file(s) could not be read (permission denied): authorized_keys is null for the 1 account(s) whose every lookup refused"
+    },
+    {
+     "message": "2 key file(s) could not be read without root; the first 2 by path are in sources[]"
+    }
+   ],
    "status": "partial"
   },
   "ansible": {

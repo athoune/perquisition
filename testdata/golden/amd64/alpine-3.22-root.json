@@ -320,6 +320,7 @@
     ],
     "users": [
      {
+      "authorized_keys": [],
       "gid": 0,
       "home": "/root",
       "locked": true,
@@ -328,6 +329,7 @@
       "uid": 0
      },
      {
+      "authorized_keys": [],
       "gid": 1,
       "home": "/bin",
       "locked": true,
@@ -336,6 +338,7 @@
       "uid": 1
      },
      {
+      "authorized_keys": [],
       "gid": 2,
       "home": "/sbin",
       "locked": true,
@@ -344,6 +347,7 @@
       "uid": 2
      },
      {
+      "authorized_keys": [],
       "gid": 7,
       "home": "/var/spool/lpd",
       "locked": true,
@@ -352,6 +356,7 @@
       "uid": 4
      },
      {
+      "authorized_keys": [],
       "gid": 0,
       "home": "/sbin",
       "locked": true,
@@ -360,6 +365,7 @@
       "uid": 5
      },
      {
+      "authorized_keys": [],
       "gid": 0,
       "home": "/sbin",
       "locked": true,
@@ -368,6 +374,7 @@
       "uid": 6
      },
      {
+      "authorized_keys": [],
       "gid": 0,
       "home": "/sbin",
       "locked": true,
@@ -376,6 +383,7 @@
       "uid": 7
      },
      {
+      "authorized_keys": [],
       "gid": 12,
       "home": "/var/mail",
       "locked": true,
@@ -384,6 +392,7 @@
       "uid": 8
      },
      {
+      "authorized_keys": [],
       "gid": 13,
       "home": "/usr/lib/news",
       "locked": true,
@@ -392,6 +401,7 @@
       "uid": 9
      },
      {
+      "authorized_keys": [],
       "gid": 14,
       "home": "/var/spool/uucppublic",
       "locked": true,
@@ -400,6 +410,7 @@
       "uid": 10
      },
      {
+      "authorized_keys": [],
       "gid": 16,
       "home": "/var/spool/cron",
       "locked": true,
@@ -408,6 +419,7 @@
       "uid": 16
      },
      {
+      "authorized_keys": [],
       "gid": 21,
       "home": "/var/lib/ftp",
       "locked": true,
@@ -416,6 +428,7 @@
       "uid": 21
      },
      {
+      "authorized_keys": [],
       "gid": 22,
       "home": "/dev/null",
       "locked": true,
@@ -424,6 +437,7 @@
       "uid": 22
      },
      {
+      "authorized_keys": [],
       "gid": 35,
       "home": "/usr/games",
       "locked": true,
@@ -432,6 +446,7 @@
       "uid": 35
      },
      {
+      "authorized_keys": [],
       "gid": 123,
       "home": "/var/empty",
       "locked": true,
@@ -440,6 +455,7 @@
       "uid": 123
      },
      {
+      "authorized_keys": [],
       "gid": 100,
       "home": "/dev/null",
       "locked": true,
@@ -448,6 +464,7 @@
       "uid": 405
      },
      {
+      "authorized_keys": [],
       "gid": 65534,
       "home": "/",
       "locked": true,
