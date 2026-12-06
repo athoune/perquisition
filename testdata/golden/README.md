@@ -40,6 +40,30 @@ An image update is therefore a reviewed change: `--print-pins` prints the curren
 digests as `digest=` values to paste, `make golden-update` regenerates, and the
 diff between the two is the review.
 
+## Regenerating: a button for amd64, a host for arm64
+
+A baseline belongs to the machine that generated it — `--update` refuses an
+emulated architecture — so the two halves come from different places:
+
+- **amd64** — `.github/workflows/golden-update.yml`:
+  `gh workflow run golden-update.yml --ref main`. It regenerates, prints
+  `git diff --stat testdata/golden/amd64` in the step summary, and publishes the
+  set as the `golden-amd64` artifact. It **never commits**: a baseline is
+  evidence, and the review that reads the diff is what makes it one. Then
+  `gh run download <run-id> -n golden-amd64`, copy over
+  `testdata/golden/amd64/`, read the diff, commit.
+- **arm64** — a local job on an arm64 host: `make golden-update` writes
+  `testdata/golden/arm64/` and nothing else. There is no button for it, because
+  the runner is not an arm64 host.
+
+**The artifact is a snapshot of the binary at the ref it ran on.** Generate it
+after the last merge that changes the binary, or expect one more lap: a
+regeneration at `b645696` was merged after another branch had changed
+`accounts`' data shape, and the gate stayed red on one field (`authorized_keys`,
+13 to 21 rows per case) until a second artifact carried it. The "never commit"
+rule is what makes that lap safe — the second artifact is a review of one field,
+not a rewrite of twelve files.
+
 ## Layout
 
 `<arch>/<case>-<mode>.json`, one per case and mode, where mode is `root`
