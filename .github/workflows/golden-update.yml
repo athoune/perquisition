@@ -1,0 +1,56 @@
+# The amd64 half of a baseline regeneration (SPECS.md §11).
+#
+# `make golden-update` writes `testdata/golden/$(docker_arch)` and refuses a
+# baseline that is not the generating host's, so the amd64 set needs an amd64
+# machine — and this runner is one, which is how the *first* set came to be.
+# Every new collector changes every baseline, which is why this is a job and not
+# a person's laptop: the golden PR of the next collector should not have to ask
+# where the amd64 host is.
+#
+# The job publishes the regenerated set as an artifact and never commits: a
+# baseline is evidence, and the review that reads the diff (the Makefile's
+# golden-update comment) is what makes it one. Copy the artifact's files over
+# `testdata/golden/amd64/`, read `git diff --stat`, and commit.
+#
+# The arm64 set stays a local job, exactly as §11 says: its baseline is only the
+# arm64 host's, and this runner cannot produce it.
+#
+# Actions are pinned by commit SHA, not by a floating major tag: this repository
+# asks a server owner to verify exactly what runs, and a tag that can move
+# answers that question with "whatever the maintainer pushed today". The version
+# is in the trailing comment for Dependabot to bump.
+name: golden-update
+
+on:
+  workflow_dispatch:
+
+# The workflow only reads the repository; the artifact it publishes is the
+# regenerated data. Nothing here needs a token that can write.
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    name: regenerate the amd64 baselines
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          # vendor/ carries every dependency the build reads, so
+          # setup-go's module cache is ~218 MB of Actions egress
+          # per job that is never consulted — and the account is
+          # metered on it (run 46486368246 lost the restore and
+          # every job still passed).
+          cache: false
+      - name: six distributions, root and unprivileged, rewritten
+        run: make golden-update
+      - name: what changed
+        run: git diff --stat testdata/golden/amd64 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: golden-amd64
+          path: testdata/golden/amd64/
