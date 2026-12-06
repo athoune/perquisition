@@ -569,7 +569,7 @@ func cutSorted(values []string, n int) []string {
 
 func uniqueKeys(rows []ruleRow) []string {
 	seen := map[string]bool{}
-	var out []string
+	out := []string{}
 	for _, row := range rows {
 		for _, k := range row.Keys {
 			if !seen[k] {

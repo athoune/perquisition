@@ -250,6 +250,26 @@ func TestCollectAuditRulesOnlyHost(t *testing.T) {
 	}
 }
 
+// TestCollectRulesWithoutKeysPublishAnEmptyArray is the second array bug the
+// first real audit found, and the one no container image can produce: the
+// stock Ubuntu policy is four control lines with no -k anywhere, and the run
+// published `keys: null`. The golden baselines hold no rules at all, so they
+// exercised the empty-stream path and never this one.
+func TestCollectRulesWithoutKeysPublishAnEmptyArray(t *testing.T) {
+	c := enginetest.Lookup(t, "auditd")
+	files := map[string]string{
+		"etc/audit/rules.d/audit.rules": "-D\n-b 8192\n-f 1\n--backlog_wait_time 60000\n",
+	}
+	res := enginetest.Run(t, c, enginetest.Tree(t, files), enginetest.Options{Offline: true})
+	out := res.Data.(data)
+	if out.Declared.Keys == nil || len(out.Declared.Keys) != 0 {
+		t.Fatalf("keys = %#v, want an empty array on a policy without -k", out.Declared.Keys)
+	}
+	if out.Declared.Count != 4 || out.Declared.Backlog == nil || *out.Declared.Backlog != 8192 {
+		t.Errorf("declared = count %d backlog %v, want 4 and 8192", out.Declared.Count, out.Declared.Backlog)
+	}
+}
+
 func TestCollectUnparsableLinesDegrade(t *testing.T) {
 	c := enginetest.Lookup(t, "auditd")
 	files := fixture()
