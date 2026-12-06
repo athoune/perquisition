@@ -234,6 +234,11 @@ func TestCollectAuditRulesOnlyHost(t *testing.T) {
 	if out.Declared.Source.Outcome != outcomeAbsent {
 		t.Errorf("source = %+v, want absent", out.Declared.Source)
 	}
+	// The absent path returns before the parser runs, and it must still
+	// publish an array: the golden regeneration caught a null here.
+	if out.Config.Unparsed == nil || len(out.Config.Unparsed) != 0 {
+		t.Errorf("config.unparsed = %#v, want an empty array on the absent path", out.Config.Unparsed)
+	}
 	if out.Declared.Basis == nil || *out.Declared.Basis != "audit.rules" {
 		t.Fatalf("basis = %v, want audit.rules", out.Declared.Basis)
 	}
