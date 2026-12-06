@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.17 (2026-12-06) — v1 scope is decided and **twenty-three**
+Status: draft v0.18 (2026-12-06) — v1 scope is decided and **twenty-three**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -12,6 +12,18 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.18: §6.24 (`auditd`) is specified and **not yet implemented**. It is
+a new section rather than a §12 promotion, and like §6.23 it lands before the
+collector so the contract is reviewed on its own. It publishes the *policy* —
+the declared rules, the daemon configuration, and the kernel's own answer — and
+states seven things it refuses to claim (that the daemon runs, that a rule was
+loaded, that `-e 2` is in force, that a watch is effective, that a record is
+kept, that a plugin forwards, that two rule counts compare). Two implementation
+orders are fixed here because they are where a naive version is wrong: the
+`augenrules` hoist that decides what the declared policy even is, and the three
+distinct refusals of the audit netlink. The collector is the first whose
+privileged half no container can exercise; §6.24 says so, and §11.1 will owe the
+host rather than the fixture.
 Changes in v0.17: §6.23 (`pam`) is implemented — the section specified in v0.16
 lands unchanged, plus one sentence the code forced: a bare word in
 `faillock.conf` is a flag, not a parse error (`faillock.conf(5)`'s own example
@@ -3233,6 +3245,274 @@ row with the collector, not with this section.
 **Costs**: four directory consultations and ~30–80 small file reads, no exec, no
 dependency, no walk, about 20–60 KiB of `data` on a Debian host.
 
+### 6.24 Linux audit (`auditd`)
+
+**Goal** (per user): what this host *records about itself* — the rules the kernel
+audit subsystem was given, the daemon configuration that decides what happens to
+those records when something goes wrong, and the kernel's own answer on whether
+any of it is switched on. The name is the daemon's because it is the word an
+operator types; the subject is the **policy**, and a policy can be configured for
+a host whose daemon never read it.
+
+**Why now**: `systemd` (§6.1) says whether `auditd.service` is active,
+`processes` (§6.17) says whether the process exists, `packages` (§6.10) says
+whether the package is installed, and not one of them can answer the question
+that matters — *is this host auditing, and what*. Four facts have nowhere else to
+live:
+
+- A running daemon with `-e 0` audits nothing, and `systemd` still reports the
+  unit active.
+- A kernel with auditing enabled and no registered reader fills its queue and
+  drops records; `lost` counts them, and only the kernel holds the number.
+- A host can carry forty watches **and** `-a never,task`, which makes every new
+  process skip every rule. Upstream ships it as `10-no-audit.rules`; auditctl(8)
+  documents it under "DISABLED BY DEFAULT" and tells the administrator to look
+  for it by hand when rules "are not matching when they should". That is the
+  auditd form of the defect §6.23 names: configuration that looks like a policy
+  and is not one.
+- `auditd.service` declares `Wants=audit-rules.service` — a weak dependency, with
+  the upstream comment that a rules failure "will not fail starting the main
+  service". A host whose rules never loaded is a supported state, not a broken
+  one, and nothing in the audit can see it.
+
+**What it does not claim.** Each line is a verdict this section refuses to make.
+
+- **that the daemon runs.** `systemd` owns the unit, `processes` owns the
+  process. `kernel.daemon_pid` is a different fact, published because it is the
+  *reader the kernel registered*: `0` means nobody drains the queue, whatever the
+  service manager believes.
+- **that a declared rule was loaded.** The declared stream is what a file asks
+  for; the kernel's rule count is what it got. `auditctl -R` executes a stream
+  line by line and stops at the first error unless `-c` or `-i` says otherwise,
+  so one bad line unloads everything after it — which is why an unparsable line
+  is a `parse_error` with a consequence, not a warning.
+- **that `-e 2` is in force.** Immutability is kernel state, only clearable by a
+  reboot (auditctl(8)). The file records that somebody asked for it; `state` is
+  the kernel's answer and nothing else.
+- **that a watch is effective.** Watch resolution, `-W`/`-d` removals and the
+  resolved set are deferred (§12): a removal deletes a rule only when it matches
+  "exactly", in auditctl(8)'s own words — every field name and value — and
+  reimplementing that comparison is not a field of this collector. The stream is
+  published; the resolved set is not invented.
+- **that a record is kept.** `max_log_file_action`, `space_left_action`,
+  `disk_full_action` and `flush` are promises about a disk nobody measures here
+  (§12).
+- **that a plugin forwards anything.** `plugins.d` and `audisp` are a second
+  process contract, deferred (§12).
+- **that two counts are comparable.** `AUDIT_LIST_RULES` counts what the kernel
+  holds *after* auditctl's own expansion — `-w /etc/shadow -p wa` becomes one
+  rule per matching syscall — so `kernel.loaded_rules` is published as a number
+  and compared to nothing. `0` with `enabled != 0` is the finding; 37 against 37
+  would be a coincidence.
+
+**The declared policy is not the file order.** `auditd` does not read
+`/etc/audit/rules.d`; the service runs `augenrules`, which builds
+`/etc/audit/audit.rules` from it, and augenrules is not `cat`:
+
+- files are sorted with **`sort -zV`** (version order), not lexicographically:
+  `2-early.rules` precedes `10-base.rules` although a plain sort inverts them;
+- blank lines, comments and a trailing `\r` are dropped;
+- the **last** bare `-D` is emitted first, then the last `-b`, then the last
+  `-f`, and the last `-e` **last**; a `-D` carrying options stays where it is.
+
+Two consequences, and both correct the obvious implementation. A `-e 2` in
+`11-immutable.rules` followed by watches in `99-site.rules` is hoisted *behind*
+those watches, so the site's rules do load and the host then locks; a replay in
+file order would publish "the rules after the lock never loaded" and be wrong.
+And because the hoist puts the last bare `-D` on the first line, no
+`-a never,task` in the stream can be deleted by it — `never_task` is a presence
+test over the hoisted stream, not a replay.
+
+`basis` names the file `stream[]` was built from: `rules.d`, or `audit.rules` on a
+host with no fragment directory. When both exist and `audit.rules` does not carry
+augenrules' `## This file is automatically generated` header, the two files claim
+the policy and we cannot tell which one the init script loaded — that choice lives
+in `ExecStart`, which §6.1 refuses to publish. `artifact.generated: false` is
+published as the disagreement; `in_sync` compares our own recomputation against
+the artifact's stream, and is `null` on a hand-maintained file.
+
+**The kernel half is one socket and three refusals.** `AUDIT_GET` and
+`AUDIT_LIST_RULES` are `AF_NETLINK`/`NETLINK_AUDIT` messages — the family `ip`
+(§6.16) already uses, and the write-and-socket contract of §11 admits by name.
+They are not available to everyone, and the three refusals are three facts:
+
+| errno | cause | published as |
+|---|---|---|
+| `EPROTONOSUPPORT` | the kernel was built without `CONFIG_AUDIT` | `unsupported`; the only evidence that audit is *absent* |
+| `ECONNREFUSED` | not the initial **user** namespace (a container) | `unsupported`, note naming the namespace |
+| `EPERM` | not the initial **pid** namespace, or no `CAP_AUDIT_CONTROL` | `denied`, note naming both candidates |
+
+The kernel answers `ECONNREFUSED` in a container deliberately — so that PAM stacks
+do not reject logins on a host without audit — and `auditctl` turns that into "The
+audit system is disabled". A collector that copied the sentence would publish a
+disabled host it never saw; `state: "disabled"` requires `enabled: 0` from the
+kernel and nothing else.
+
+There is no exec tier. `auditctl -s` asks the same socket with the same
+capability and answers in a human format: one more grammar to parse and one more
+binary to miss, for a subset of what the socket already returns.
+
+**Data**:
+
+```jsonc
+{
+  "state": "locked",                 // locked|enabled|disabled|unknown — kernel only
+  "kernel": {                        // null when the query was not possible
+    "outcome": "read",               // read|denied|unsupported|offline|failed
+    "enabled": 2,                    // 0 off | 1 on | 2 locked — the primitive `state` derives from
+    "failure": 1,                    // 0 silent | 1 printk | 2 panic
+    "daemon_pid": 812,               // the reader the kernel registered; 0 = nobody drains the queue
+    "rate_limit": 0,                 // records/second, 0 = no limit
+    "backlog_limit": 8192,
+    "backlog": 0,                    // records queued right now
+    "lost": 0,                       // records the kernel dropped since boot
+    "backlog_wait_time": 6000,
+    "loaded_rules": 37               // AUDIT_LIST_RULES count, compared to nothing
+  },
+  "declared": {                      // null when neither file was readable
+    "basis": "rules.d",              // rules.d|audit.rules: where `stream[]` came from
+    "source": {"path": "etc/audit/rules.d", "outcome": "read", "files": 4,
+               "truncated": false},
+    "artifact": {"path": "etc/audit/audit.rules", "outcome": "read",
+                 "generated": true, "in_sync": true},
+    "enabled": 2,                    // the last `-e` after the hoist
+    "failure": 1,
+    "backlog": 8192,
+    "rate_limit": 0,
+    "loginuid_immutable": false,     // a line in the stream asks for it, or none does
+    "never_task": true,              // `-a never,task` in the hoisted stream
+    "count": 37,                     // rows in `stream[]`; `unparsed[]` is counted apart
+    "truncated": false,              // our budget cut the stream (AGENTS rule 8)
+    "stream": [                      // FILE ORDER after the hoist: the sequence is the fact
+      {"file": "etc/audit/rules.d/10-base-config.rules", "line": 8,
+       "kind": "watch", "op": "add",
+       "text": "-w /etc/shadow -p wa -k identity",
+       "path": "etc/shadow", "perm": "wa", "key": "identity"},
+      {"file": "etc/audit/rules.d/10-base-config.rules", "line": 12,
+       "kind": "control", "op": null, "text": "-D",
+       "control": {"option": "-D", "value": null}},
+      {"file": "etc/audit/rules.d/30-exec.rules", "line": 3,
+       "kind": "syscall", "op": "add",
+       "text": "-a always,exit -F arch=b64 -S execve -k exec",
+       "action": "always", "list": "exit", "syscalls": ["execve"], "key": "exec"}
+    ],
+    "keys": ["exec", "identity"],    // sorted, distinct
+    "unparsed": [                    // file order, never dropped
+      {"file": "etc/audit/rules.d/50-site.rules", "line": 9,
+       "text": "-F nonsense",
+       "reason": "no recognised option before the first field"}
+    ]
+  },
+  "config": {
+    "path": "etc/audit/auditd.conf",
+    "outcome": "read",               // read|absent|denied|unparsable
+    "settings": {                    // local keys only; typed where the grammar is closed
+      "local_events": true, "write_logs": true, "log_file": "/var/log/audit/audit.log",
+      "log_format": "ENRICHED", "log_group": "root", "flush": "INCREMENTAL_ASYNC",
+      "freq": 50, "num_logs": 5, "max_log_file": 8, "max_log_file_action": "ROTATE",
+      "space_left": "75", "space_left_action": "SYSLOG",
+      "admin_space_left": "50", "admin_space_left_action": "SINGLE",
+      "disk_full_action": "SUSPEND", "disk_error_action": "SUSPEND",
+      "q_depth": 2000, "overflow_action": "SYSLOG"
+    },
+    "unparsed": [{"line": 7, "reason": "longer than 160 characters: auditd skips the line"}]
+  },
+  "boot": {"path": "proc/cmdline", "outcome": "read", "audit": null}
+}
+```
+
+- **`state` is one word because Phase 2 branches on it**, and it has one source.
+  `locked` is `-e 2`, `enabled` is `1`, `disabled` is `0`; anything else is
+  `unknown`. When the kernel is readable and disagrees with a known
+  `declared.enabled`, a note carries both — the kernel is the truth, the file is
+  the intent, and §6.7's rule applies unchanged.
+- **Paths are root-relative**, like every other section (§6.22), and `text` is the
+  rule as written: that is the string an administrator will search for.
+- **`kind` is the auditctl family**, and `op` says what the line does to it:
+  `control` for the options that configure the subsystem (`-D`, `-e`, `-f`, `-b`,
+  `-r`), `watch` for `-w`/`-W`, `syscall` for `-a`/`-A`/`-d`/`-S`/`-F`. `op` is
+  `add` (`-a`, `-w`), `prepend` (`-A`) or `remove` (`-W`, `-d`), because `-A` and
+  `-a` differ in evaluation order and `-W` removes rather than adds. A row that
+  cannot be placed goes to `unparsed[]` with its line, and the status follows.
+- **`enabled`, `failure`, `backlog` and `rate_limit` are the last assignment of
+  that option in the hoisted stream** — which is what auditctl does with them,
+  and what the hoist exists to guarantee. The row that set each one is in
+  `stream[]` with its `file` and `line`; a second `_origin` field would be a
+  second truth about the same line. `loginuid_immutable` and `never_task` are
+  presence switches: `false` means no line asks for it, never that the kernel
+  lacks it.
+- **`settings` is a closed allowlist of local keys.** The remote half
+  (`tcp_listen_port`, `transport`, `tls_*`, `krb5_*`, `distribute_network`,
+  `action_mail_acct`) is not read: it is a different question, and `network` and
+  `vpn` own the transport facts (§12). Keys outside the list are ignored by name.
+- **`yes`/`no` becomes a boolean and a decimal becomes a number**; `space_left`
+  and `admin_space_left` stay strings because auditd accepts `5%` there, and
+  turning that into a number would invent a partition size.
+- **The 160-column rule is the daemon's**, not ours: auditd.conf(5) says a longer
+  line "will be skipped", so publishing it as configuration would publish
+  something the daemon never read. It goes to `unparsed[]`.
+- **The union in the kernel's reply is one field, not two.** `struct audit_status`
+  overlays the deprecated `version` with `feature_bitmap`; on any kernel that sets
+  the bitmap, publishing `version` would publish it under a name that means
+  something else. Only the bitmap is read, and it is not published: no consumer
+  asks.
+- **`mask` is not a reply field.** It names the fields a *request* sets
+  (`AUDIT_SET`); the reply zeroes the structure and fills every member, so there
+  is no absent-field logic on the way in: a zero `backlog` is a zero.
+- **`boot.audit` is the kernel command line's `audit=` value, verbatim**, because
+  `audit=0` makes `auditd.service` unschedulable — the unit carries
+  `ConditionKernelCommandLine=!audit=0` — so the daemon is not even attempted.
+  `null` means the parameter is absent, which is the default boot, not a disabled
+  host.
+
+**Status**: `ok` when every consulted path answered and the kernel either answered
+or did not exist to be asked; `partial`/`permission_denied` when `/etc/audit` or
+`auditd.conf` refused — every field stays `null` and the path is named, because
+"there are no audit rules" and "I could not look" are the two answers this
+collector must never confuse (AGENTS rule 8); `partial` with `unsupported` or
+`permission_denied` when the socket refused, the declared half being complete;
+`partial`/`parse_error` when a line matched no form, with the count, the first
+`file:line`, and the consequence above; `skipped`/`not_found` only when
+`/etc/audit` is absent **and** the kernel answered `EPROTONOSUPPORT`. A missing
+tree plus a refusal is not absence of audit.
+
+**Non-root**: `Privileged: true`. RHEL's packaging gives `/etc/audit` mode 0750
+`root:root`, `auditd.conf` 0640 and the seeded `rules.d/audit.rules` 0600
+(audit.spec), so an unprivileged probe cannot traverse the directory at all. A
+directory shipped 0755 lets the listing through and refuses the reads per file —
+a different row (`denied` on `config`, not on `source`), and both are published
+as they are. `Stat`/`ReadDir` and their errno, never `Exists()`: it returns
+`false` on `EACCES`, which would publish "auditd is not installed" about a host
+that refused us.
+
+**Offline (`--root`)**: `RuntimeOnly: false`. `kernel` is null with
+`outcome: "offline"`, `state` is `unknown`, `boot.outcome` is `offline`, and
+`declared` and `config` are complete: an image's audit policy is a config-level
+question of §4's kind, and "this image would audit nothing until somebody starts
+the daemon" is the answer it supports.
+
+**Meta**: `Priority` 50, `RuntimeOnly: false`, `Privileged: true`, not
+prerequisite, not exclusive.
+
+**Coverage, stated before the code exists.** No golden case can exercise the
+success path of the kernel half: `AUDIT_GET` is answered only in the initial user
+and pid namespaces with `CAP_AUDIT_CONTROL`, and every container baseline runs
+outside both. What every golden *does* exercise is the refusal — `ECONNREFUSED`
+in a container — which is why the refusal is a closed outcome rather than an
+error string. The success path is one decoder over `struct audit_status` and one
+`AUDIT_LIST_RULES` count; the decoder is unit-tested against a hand-built reply,
+and the round-trip is named as owed in §11.1 with the collector, not claimed
+here.
+
+**Envelope consequence**: a new collector key — `probe.version` moves and one
+`DATA-CHANGELOG.md` row appears at the version that first ships it;
+`schema_version` does not move (`results` is open in the schema). §7 gains its
+row with the collector, not with this section.
+
+**Costs**: five to eight path consultations, ~4–70 small file reads, two netlink
+round-trips, no exec, no dependency, no walk, a few KiB of `data` except on a host
+with a very large rule set.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -3979,6 +4259,35 @@ is why it is written here rather than folded into §6.22.
 - **the remaining module grammars**: `limits.conf` (resource limits, session
   phase), `pam_env.conf`, `namespace.conf`, `sepermit.conf`, `group.conf`. Each
   is a grammar with its own semantics, not a stretch of the two §6.23 parses.
+
+### Audit tiers deferred from §6.24
+
+- **the resolved rule set.** A removal deletes a rule only when it matches
+  "exactly", in auditctl(8)'s own words: every field name and value. A stream that
+  adds the same watch twice, or clears a key with `-D -k`, therefore carries
+  removals whose target is a comparison we would have to reimplement — and getting
+  it wrong guesses in the direction of an audit that is not there. `stream[]` is
+  published as it is; the local phase resolves it with tests.
+- **the decoded loaded rules.** `AUDIT_LIST_RULES` returns `struct audit_rule_data`
+  — syscall masks, field and value arrays, and a buffer of strings — and turning a
+  mask back into `-S openat` needs the per-architecture syscall tables the kernel
+  was built with. That is a data asset, not a parser, and a wrong table publishes
+  a rule the host does not have. The count is published; the content is not.
+- **the dispatcher.** `plugins.d/*.conf` and `audispd`: a plugin that is
+  `active = yes` and whose binary is missing forwards nothing, silently. A small
+  grammar and a second process contract, which is why it is a section of its own
+  rather than a corner of this one.
+- **remote aggregation.** `tcp_listen_port`, `transport` (`TCP`/`TLS`/`KRB5`),
+  `tls_*`, `krb5_*`, `distribute_network`: a receiver is a network service, and
+  `network` (§6.9) and `vpn` (§6.15) own the transport facts. Reading a TLS
+  pre-shared-key path here would add a secret-bearing surface to a collector that
+  needs none.
+- **the audit partition's free space.** `space_left`, `admin_space_left` and
+  `disk_full_action` are thresholds against a measurement: a `statvfs` of the
+  `log_file` filesystem is live, cheap, and different between two runs of the same
+  host — a sampled fact (§6.5's shape), not a declaration.
+- **the audit log itself.** `ausearch`/`aureport` content, `lost` over time, the
+  journal: the record of what happened, which is a log, not a policy.
 
 ### `initrd` (v2) — design kept, deferred
 
