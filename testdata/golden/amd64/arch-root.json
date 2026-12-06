@@ -363,6 +363,7 @@
     ],
     "users": [
      {
+      "authorized_keys": [],
       "gid": 0,
       "home": "/root",
       "locked": true,
@@ -371,6 +372,7 @@
       "uid": 0
      },
      {
+      "authorized_keys": [],
       "gid": 1,
       "home": "/",
       "locked": true,
@@ -379,6 +381,7 @@
       "uid": 1
      },
      {
+      "authorized_keys": [],
       "gid": 2,
       "home": "/",
       "locked": true,
@@ -387,6 +390,7 @@
       "uid": 2
      },
      {
+      "authorized_keys": [],
       "gid": 12,
       "home": "/var/spool/mail",
       "locked": true,
@@ -395,6 +399,7 @@
       "uid": 8
      },
      {
+      "authorized_keys": [],
       "gid": 11,
       "home": "/srv/ftp",
       "locked": true,
@@ -403,6 +408,7 @@
       "uid": 14
      },
      {
+      "authorized_keys": [],
       "gid": 33,
       "home": "/srv/http",
       "locked": true,
@@ -411,6 +417,7 @@
       "uid": 33
      },
      {
+      "authorized_keys": [],
       "gid": 81,
       "home": "/",
       "locked": true,
@@ -419,6 +426,7 @@
       "uid": 81
      },
      {
+      "authorized_keys": [],
       "gid": 970,
       "home": "/var/lib/libuuid",
       "locked": true,
@@ -427,6 +435,7 @@
       "uid": 970
      },
      {
+      "authorized_keys": [],
       "gid": 971,
       "home": "/",
       "locked": true,
@@ -435,6 +444,7 @@
       "uid": 971
      },
      {
+      "authorized_keys": [],
       "gid": 972,
       "home": "/",
       "locked": true,
@@ -443,6 +453,7 @@
       "uid": 972
      },
      {
+      "authorized_keys": [],
       "gid": 973,
       "home": "/",
       "locked": true,
@@ -451,6 +462,7 @@
       "uid": 973
      },
      {
+      "authorized_keys": [],
       "gid": 974,
       "home": "/",
       "locked": true,
@@ -459,6 +471,7 @@
       "uid": 974
      },
      {
+      "authorized_keys": [],
       "gid": 975,
       "home": "/",
       "locked": true,
@@ -467,6 +480,7 @@
       "uid": 975
      },
      {
+      "authorized_keys": [],
       "gid": 976,
       "home": "/",
       "locked": true,
@@ -475,6 +489,7 @@
       "uid": 976
      },
      {
+      "authorized_keys": [],
       "gid": 977,
       "home": "/",
       "locked": true,
@@ -483,6 +498,7 @@
       "uid": 977
      },
      {
+      "authorized_keys": [],
       "gid": 978,
       "home": "/",
       "locked": true,
@@ -491,6 +507,7 @@
       "uid": 978
      },
      {
+      "authorized_keys": [],
       "gid": 979,
       "home": "/",
       "locked": true,
@@ -499,6 +516,7 @@
       "uid": 979
      },
      {
+      "authorized_keys": [],
       "gid": 65534,
       "home": "/",
       "locked": true,

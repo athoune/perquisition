@@ -293,6 +293,7 @@
     ],
     "users": [
      {
+      "authorized_keys": [],
       "gid": 0,
       "home": "/root",
       "locked": true,
@@ -301,6 +302,7 @@
       "uid": 0
      },
      {
+      "authorized_keys": [],
       "gid": 1,
       "home": "/usr/sbin",
       "locked": true,
@@ -309,6 +311,7 @@
       "uid": 1
      },
      {
+      "authorized_keys": [],
       "gid": 2,
       "home": "/bin",
       "locked": true,
@@ -317,6 +320,7 @@
       "uid": 2
      },
      {
+      "authorized_keys": [],
       "gid": 3,
       "home": "/dev",
       "locked": true,
@@ -325,6 +329,7 @@
       "uid": 3
      },
      {
+      "authorized_keys": [],
       "gid": 65534,
       "home": "/bin",
       "locked": true,
@@ -333,6 +338,7 @@
       "uid": 4
      },
      {
+      "authorized_keys": [],
       "gid": 60,
       "home": "/usr/games",
       "locked": true,
@@ -341,6 +347,7 @@
       "uid": 5
      },
      {
+      "authorized_keys": [],
       "gid": 12,
       "home": "/var/cache/man",
       "locked": true,
@@ -349,6 +356,7 @@
       "uid": 6
      },
      {
+      "authorized_keys": [],
       "gid": 7,
       "home": "/var/spool/lpd",
       "locked": true,
@@ -357,6 +365,7 @@
       "uid": 7
      },
      {
+      "authorized_keys": [],
       "gid": 8,
       "home": "/var/mail",
       "locked": true,
@@ -365,6 +374,7 @@
       "uid": 8
      },
      {
+      "authorized_keys": [],
       "gid": 9,
       "home": "/var/spool/news",
       "locked": true,
@@ -373,6 +383,7 @@
       "uid": 9
      },
      {
+      "authorized_keys": [],
       "gid": 10,
       "home": "/var/spool/uucp",
       "locked": true,
@@ -381,6 +392,7 @@
       "uid": 10
      },
      {
+      "authorized_keys": [],
       "gid": 13,
       "home": "/bin",
       "locked": true,
@@ -389,6 +401,7 @@
       "uid": 13
      },
      {
+      "authorized_keys": [],
       "gid": 33,
       "home": "/var/www",
       "locked": true,
@@ -397,6 +410,7 @@
       "uid": 33
      },
      {
+      "authorized_keys": [],
       "gid": 34,
       "home": "/var/backups",
       "locked": true,
@@ -405,6 +419,7 @@
       "uid": 34
      },
      {
+      "authorized_keys": [],
       "gid": 38,
       "home": "/var/list",
       "locked": true,
@@ -413,6 +428,7 @@
       "uid": 38
      },
      {
+      "authorized_keys": [],
       "gid": 39,
       "home": "/run/ircd",
       "locked": true,
@@ -421,6 +437,7 @@
       "uid": 39
      },
      {
+      "authorized_keys": [],
       "gid": 65534,
       "home": "/nonexistent",
       "locked": true,
@@ -429,6 +446,7 @@
       "uid": 42
      },
      {
+      "authorized_keys": [],
       "gid": 65534,
       "home": "/nonexistent",
       "locked": true,
