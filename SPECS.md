@@ -1,18 +1,31 @@
 # SPECS — perquisition
 
-Status: draft v0.23 (2026-12-06) — v1 scope is decided and **twenty-five**
+Status: draft v0.24 (2026-12-06) — v1 scope is decided and **twenty-seven**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
-`accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`, `ssh`): engine,
-contracts and collector code are feature-complete for them, and `make stubs`
-prints nothing.
+`accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`, `ssh`,
+`etcd`, `consul`): engine and contracts are feature-complete, and the last two
+came with §6.26 and §6.27 implemented by `collect/etcd` and `collect/consul` —
+`make stubs` names whichever of the two is not in the tree you are on.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
 arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.24: §6.26 (`etcd`) and §6.27 (`consul`) add the two coordinators a
+host declares. Both publish declarations, never runtime facts: the bbolt and raft
+stores are out by §6.22's own precedent, `ExecStart` is out by §6.1's, and the
+API is out by §1.2's. Three decisions are written into the sections because they
+are the ones a reader would otherwise have to re-derive: the Debian `etcd-server`
+package ships **no** configuration file, so `evidence[]` plus a note is the
+honest answer there; the Kubernetes static pod belongs to the `cluster` candidate
+of §12 and is detected, never parsed; and Consul's documented merge order (lexical
+within a directory, later file wins a scalar, the command line outranks every
+file) is what makes `config_paths` the second list in this spec exempted from
+sorting and `conflicts[]` a finding with a winner rather than an average. A
+bounded HCL reader carries the subset it supports and the refusals it makes.
 Changes in v0.23: §11.1 records the 2026-12-06 17:51 run — the reference host, as
 root, with `pam` and `ssh` linked — and gives the two sections the rows they
 were owed: the two include arities on one host, the ladder that resolves an
