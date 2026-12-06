@@ -188,7 +188,10 @@ fixture: build
 # line prints the two commands. TAG is a version or a bump keyword.
 # `python3 scripts/release.py <version> --dry-run` is the rehearsal.
 release-tag:
-	@test -n "$(TAG)" || { echo "usage: make release-tag TAG=vX.Y.Z | major|minor|patch" >&2; exit 2; }
+	@test -n "$(TAG)" || { \
+		echo "usage: make release-tag TAG=<vX.Y.Z|major|minor|patch>" >&2; \
+		echo "       TAG is a make variable, not an argument: 'make release-tag TAG=minor'" >&2; \
+		exit 2; }
 	@python3 scripts/release.py "$(TAG)"
 
 # The invariant release-tag produces, asserted from the tag rather than from
