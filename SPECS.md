@@ -1,17 +1,28 @@
 # SPECS — perquisition
 
-Status: draft v0.19 (2026-12-06) — v1 scope is decided and **twenty-three**
+Status: draft v0.20 (2026-12-06) — v1 scope is decided and **twenty-four**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
-`accounts`, `provenance`, `supervisors`, `vhosts`, `pam`): engine, contracts and
-collector code are feature-complete for them, and `make stubs` prints nothing.
+`accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`): engine,
+contracts and collector code are feature-complete for them, and `make stubs`
+prints nothing.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
 arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.20: §6.24 (`auditd`) is implemented — the section specified in
+v0.18 lands, and the code forced four corrections the section now carries: the
+`kernel` and `declared` blocks are always present (an outcome of `denied` is a
+row, and a null block would erase it), `config.outcome` loses its `unparsable`
+value (parsing is line-granular and lives in `unparsed[]`), a rule row carries
+`keys[]` because auditctl allows more than one key, and every published array
+is `[]`, never `null`, on a refused tree. The status paragraph, the list and §7
+count it because the binary now links it. The golden baselines follow
+separately, as they did for `pam` (§11): a new collector key changes every
+baseline, and a baseline is only the host's that generated it.
 Changes in v0.19: §6.25 (`ssh`) is specified and **not yet implemented**, and
 §6.20 (`accounts`) gains a field it does not publish yet. The two halves are one
 decision: §6.25 publishes the SSH policy this host *declares* — `Include` expanded
@@ -3419,7 +3430,7 @@ binary to miss, for a subset of what the socket already returns.
 ```jsonc
 {
   "state": "locked",                 // locked|enabled|disabled|unknown — kernel only
-  "kernel": {                        // null when the query was not possible
+  "kernel": {                        // always present: `outcome` carries the refusal
     "outcome": "read",               // read|denied|unsupported|offline|failed
     "enabled": 2,                    // 0 off | 1 on | 2 locked — the primitive `state` derives from
     "failure": 1,                    // 0 silent | 1 printk | 2 panic
@@ -3431,8 +3442,8 @@ binary to miss, for a subset of what the socket already returns.
     "backlog_wait_time": 6000,
     "loaded_rules": 37               // AUDIT_LIST_RULES count, compared to nothing
   },
-  "declared": {                      // null when neither file was readable
-    "basis": "rules.d",              // rules.d|audit.rules: where `stream[]` came from
+  "declared": {                      // always present: `source`/`artifact` carry the outcomes
+    "basis": "rules.d",              // rules.d|audit.rules|null: where `stream[]` came from
     "source": {"path": "etc/audit/rules.d", "outcome": "read", "files": 4,
                "truncated": false},
     "artifact": {"path": "etc/audit/audit.rules", "outcome": "read",
@@ -3449,14 +3460,14 @@ binary to miss, for a subset of what the socket already returns.
       {"file": "etc/audit/rules.d/10-base-config.rules", "line": 8,
        "kind": "watch", "op": "add",
        "text": "-w /etc/shadow -p wa -k identity",
-       "path": "etc/shadow", "perm": "wa", "key": "identity"},
+       "path": "etc/shadow", "perm": "wa", "keys": ["identity"]},
       {"file": "etc/audit/rules.d/10-base-config.rules", "line": 12,
        "kind": "control", "op": null, "text": "-D",
        "control": {"option": "-D", "value": null}},
       {"file": "etc/audit/rules.d/30-exec.rules", "line": 3,
        "kind": "syscall", "op": "add",
        "text": "-a always,exit -F arch=b64 -S execve -k exec",
-       "action": "always", "list": "exit", "syscalls": ["execve"], "key": "exec"}
+       "action": "always", "list": "exit", "syscalls": ["execve"], "keys": ["exec"]}
     ],
     "keys": ["exec", "identity"],    // sorted, distinct
     "unparsed": [                    // file order, never dropped
@@ -3467,7 +3478,8 @@ binary to miss, for a subset of what the socket already returns.
   },
   "config": {
     "path": "etc/audit/auditd.conf",
-    "outcome": "read",               // read|absent|denied|unparsable
+    "outcome": "read",               // read|absent|denied|failed — a bad line is
+                                     // in `unparsed[]`, not an unparsable file
     "settings": {                    // local keys only; typed where the grammar is closed
       "local_events": true, "write_logs": true, "log_file": "/var/log/audit/audit.log",
       "log_format": "ENRICHED", "log_group": "root", "flush": "INCREMENTAL_ASYNC",
@@ -3496,6 +3508,15 @@ binary to miss, for a subset of what the socket already returns.
   `add` (`-a`, `-w`), `prepend` (`-A`) or `remove` (`-W`, `-d`), because `-A` and
   `-a` differ in evaluation order and `-W` removes rather than adds. A row that
   cannot be placed goes to `unparsed[]` with its line, and the status follows.
+- **A row carries `keys[]`, not a `key`.** auditctl(8): "You may have more than
+  one key on a rule", so a single field would publish one and drop the rest. Out
+  of `-F` the typed fields are `path`, `dir`, `perm` and `key` — the modern watch
+  spelling is `-a always,exit -F path=… -F perm=wa`, and those four are what an
+  audit branches on; the other fields stay in `text`, verbatim.
+- **Every published array is an array.** `stream[]`, `keys[]`, `unparsed[]` and
+  `config.unparsed[]` are `[]` on a host where nothing was read, never `null` —
+  the 0.9.1 lesson, learned on `coverage.managers`, restated here because a
+  refused tree is exactly the host that would publish nulls.
 - **`enabled`, `failure`, `backlog` and `rate_limit` are the last assignment of
   that option in the hoisted stream** — which is what auditctl does with them,
   and what the hoist exists to guarantee. The row that set each one is in
@@ -3529,14 +3550,22 @@ binary to miss, for a subset of what the socket already returns.
 
 **Status**: `ok` when every consulted path answered and the kernel either answered
 or did not exist to be asked; `partial`/`permission_denied` when `/etc/audit` or
-`auditd.conf` refused — every field stays `null` and the path is named, because
-"there are no audit rules" and "I could not look" are the two answers this
-collector must never confuse (AGENTS rule 8); `partial` with `unsupported` or
-`permission_denied` when the socket refused, the declared half being complete;
-`partial`/`parse_error` when a line matched no form, with the count, the first
-`file:line`, and the consequence above; `skipped`/`not_found` only when
-`/etc/audit` is absent **and** the kernel answered `EPROTONOSUPPORT`. A missing
-tree plus a refusal is not absence of audit.
+`auditd.conf` refused — the outcomes carry the refusal and the typed fields stay
+`null`, because "there are no audit rules" and "I could not look" are the two
+answers this collector must never confuse (AGENTS rule 8); `partial` with
+`unsupported` or `permission_denied` when the socket refused, the declared half
+being complete; `partial`/`parse_error` when a line matched no form, with the
+count, the first `file:line`, and the consequence above; `partial`/
+`budget_exceeded` when one of our caps fired, the cap named in the message;
+`skipped`/`not_found` when `/etc/audit` is absent **and** the kernel answered
+`EPROTONOSUPPORT` — or when an image carries no audit at all, the same evidence
+rule as §6.23's, with the three paths named in the message. A missing tree plus
+a refusal is not absence of audit.
+
+**Budgets**: 64 fragments, 64 KiB per file, 4096 stream rows, 32 unparsed rows
+kept with the dropped count in the message, 256 keys sorted then cut, 4096
+counted rules from the kernel. Over any of them → `partial`/`budget_exceeded`
+with our cap in the note (AGENTS rule 8).
 
 **Non-root**: `Privileged: true`. RHEL's packaging gives `/etc/audit` mode 0750
 `root:root`, `auditd.conf` 0640 and the seeded `rules.d/audit.rules` 0600
@@ -3547,7 +3576,7 @@ as they are. `Stat`/`ReadDir` and their errno, never `Exists()`: it returns
 `false` on `EACCES`, which would publish "auditd is not installed" about a host
 that refused us.
 
-**Offline (`--root`)**: `RuntimeOnly: false`. `kernel` is null with
+**Offline (`--root`)**: `RuntimeOnly: false`. `kernel` carries
 `outcome: "offline"`, `state` is `unknown`, `boot.outcome` is `offline`, and
 `declared` and `config` are complete: an image's audit policy is a config-level
 question of §4's kind, and "this image would audit nothing until somebody starts
@@ -3820,6 +3849,7 @@ dependency, no walk.
 | vpn | yes (0700 configs, tailscaled state) | world-readable configs published, interfaces complete; a refused directory is `denied` and named in `sources[]` (`partial`) |
 | vhosts | no* | configs complete (world-readable on a default install); caddy's `autosave.json` (0600) and a hardened haproxy directory refused → `partial`, named in `sources[]` |
 | pam | no | complete (`/etc/pam.d` and `/etc/security/*.conf` are world-readable); a hardened tree degrades per file → `partial`, named in `files[]` |
+| auditd | yes (0750 `/etc/audit`, `CAP_AUDIT_CONTROL` for the kernel half) | files `denied` per path → `partial`, every field `null` — never "not installed"; the kernel half `denied`/`unsupported` in a container → `partial` with the errno named; `skipped` only when the tree is absent *and* the kernel has no `CONFIG_AUDIT` |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
 `skipped` + explicit reason on hardening. **Every degradation must carry a
