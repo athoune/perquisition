@@ -3724,7 +3724,7 @@
         "args": [],
         "control": "include",
         "control_flags": null,
-        "include_outcome": "absent",
+        "include_outcome": "read",
         "line": 3,
         "module": "system-login",
         "type": "account"
@@ -3752,7 +3752,7 @@
         "args": [],
         "control": "include",
         "control_flags": null,
-        "include_outcome": "absent",
+        "include_outcome": "read",
         "line": 7,
         "module": "system-auth",
         "type": "session"
