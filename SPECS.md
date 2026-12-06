@@ -4035,7 +4035,10 @@ absent ladder, which `sources[]` makes distinguishable from "we did not look".
   this section that does not depend on the daemon's working directory. A value
   this build does not know (`on`, `readonly`) is a `proxy`, and anything else is
   `unknown` rather than a member — calling a proxy a member puts a host in a
-  quorum it never joined.
+  quorum it never joined. A `not_parsed` row publishes `unknown`
+  unconditionally: a manifest this build refuses to read says nothing about
+  `proxy`, and the difference between "the file was silent" and "the file was
+  not read" is the whole point of the row.
 - **`data_dir` is a listing, not a walk.** `member/wal` and `member/snap` are
   read with a cap; `db_bytes` is one `Stat`. A cap that fires sets
   `truncated: true` and is named in a note (AGENTS rule 8). The counts are
