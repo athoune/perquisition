@@ -270,10 +270,11 @@ Twenty-five collectors are implemented — the thirteen of the original scope
 plus `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17),
 `accounts` (§6.20), `provenance` (§6.21), `supervisors` (§6.19), `vhosts`
 (§6.22), `containers` (§6.18), `pam` (§6.23), `auditd` (§6.24) and `ssh`
-(§6.25) — and `etcd` (§6.26) and `consul` (§6.27) are registered as stubs on
-`main`: the platform landed the ladder in `keywords.yaml`, the envelope key and
-these two sections, so the two implementations proceed in parallel without
-touching a shared file.
+(§6.25) — and `etcd` (§6.26) and `consul` (§6.27) are registered: the platform
+landed the ladder in `keywords.yaml`, the envelope key, the `DATA-CHANGELOG.md`
+rows and these two sections, so the two implementations proceed on
+`collect/etcd` and `collect/consul` without touching a shared file.
+`make stubs` prints whichever of the two is still a stub in the tree you are on.
 `Meta.Stub` stays in the contract for exactly this: it must answer
 `not_implemented`, never `ok` with an empty list.
 New collector work still follows the one-agent-one-package rule above.
