@@ -1,10 +1,10 @@
 # SPECS — perquisition
 
-Status: draft v0.20 (2026-12-06) — v1 scope is decided and **twenty-four**
+Status: draft v0.21 (2026-12-06) — v1 scope is decided and **twenty-five**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
-`accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`): engine,
+`accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`, `ssh`): engine,
 contracts and collector code are feature-complete for them, and `make stubs`
 prints nothing.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
@@ -13,6 +13,16 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.21: §6.25 (`ssh`) is implemented — the section specified in
+v0.19 lands, and the code forced two corrections the section now carries:
+`host_keys[].named_by` gains a third value, `not_loaded`, because a `HostKey`
+directive is authoritative over the conventional path — sshd loads only what
+the directives name, so a key sitting in `/etc/ssh` uninvited is dead weight the
+operator should see, and `default_path` would claim the daemon comes to load it —
+and the budget list gains a Match cap of 256, which the settings cap cannot
+imply: a `Match` line adds a row to `matches[]` without one in `settings[]`. The
+status paragraph, the list and §7 count it because the binary now links it. The
+golden baselines follow separately, as they did for `pam` and `auditd` (§11).
 Changes in v0.20: §6.24 (`auditd`) is implemented — the section specified in
 v0.18 lands, and the code forced four corrections the section now carries: the
 `kernel` and `declared` blocks are always present (an outcome of `denied` is a
@@ -3710,7 +3720,10 @@ is not a fact about this host's SSH server.
       "host_keys": [                    // sorted by path
         { "path": "etc/ssh/ssh_host_ed25519_key",
           "type": "ed25519",            // from the file name; an unknown type is published verbatim
-          "named_by": "default_path",   // directive|default_path — how sshd comes to load it
+          "named_by": "default_path",   // directive|default_path|not_loaded — how sshd
+                                        // comes to load it, or does not: a HostKey
+                                        // directive is authoritative, so a key it
+                                        // does not name is not loaded
           "public": true,               // the .pub exists (a stat, not a parse)
           "fingerprint": "SHA256:…",    // over the public blob; null when .pub is absent or unreadable
           "mode": "0600",               // 4-digit octal string, never a number
@@ -3770,7 +3783,9 @@ is not a fact about this host's SSH server.
   once as the setting that names it, once as the key it proves exists. The second
   row exists only because the first does, and both carry their own origin.
 - **Budgets**: 64 configuration files, 1 MiB per file, include depth 16, 64 host
-  keys, 2048 settings. Over → `partial`/`budget_exceeded` with our cap in the note
+  keys, 2048 settings, 256 Match blocks — the last one a cap the settings budget
+  cannot imply, because a `Match` line adds a row to `matches[]` without one in
+  `settings[]`. Over → `partial`/`budget_exceeded` with our cap in the note
   (AGENTS rule 8). A file cut by the cap is `failed` in `sources[]`, the cap named,
   and is **not parsed**: half a policy file can invent a grant the host never made
   (the §6.11 rule for a truncated sudoers).
@@ -3849,6 +3864,7 @@ dependency, no walk.
 | vpn | yes (0700 configs, tailscaled state) | world-readable configs published, interfaces complete; a refused directory is `denied` and named in `sources[]` (`partial`) |
 | vhosts | no* | configs complete (world-readable on a default install); caddy's `autosave.json` (0600) and a hardened haproxy directory refused → `partial`, named in `sources[]` |
 | pam | no | complete (`/etc/pam.d` and `/etc/security/*.conf` are world-readable); a hardened tree degrades per file → `partial`, named in `files[]` |
+| ssh | no* | `sshd_config` and its includes complete on default permissions (world-readable on Debian and Alpine; a host key's mode is a `stat`, never a read); a root-only config or a refused include → `partial`, named in `sources[]`; a `/etc/conf.d/sshd` declaration → `partial` (`incomplete_data`); dropbear installed → `partial` (`not_implemented`) |
 | auditd | yes (0750 `/etc/audit`, `CAP_AUDIT_CONTROL` for the kernel half) | files `denied` per path → `partial`, every field `null` — never "not installed"; the kernel half `denied`/`unsupported` in a container → `partial` with the errno named; `skipped` only when the tree is absent *and* the kernel has no `CONFIG_AUDIT` |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
