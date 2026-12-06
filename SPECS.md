@@ -3855,7 +3855,7 @@ dependency, no walk.
 | containers (docker, podman) | root or the runtime's group | `partial`: sockets denied, the cgroup tier still names the containers |
 | containers (containerd, CRI, k3s) | no | anonymous containers — cgroup only, `name`/`image` null, named as a gap |
 | supervisors | no | `/var/spool/cron` and per-user `/run/screen`, `/tmp/tmux-*` `denied` (`partial`) |
-| accounts | no* | `/etc/passwd` + `/etc/group` complete (world-readable), `locked` `null` (`partial`) |
+| accounts | no* | `/etc/passwd` + `/etc/group` complete (world-readable); `locked` `null` and, for every home that is not the probe's own, `authorized_keys` `null` too (`partial`, the first 64 refused paths by path in `sources[]`) |
 | packages (host) | no | complete (package DBs world-readable) |
 | packages (containers) | root or docker group | that container's packages only; the inventory is `containers` (§6.18) |
 | provenance | no* | ownership complete (file lists are world-readable); a foreign `/proc/<pid>/exe` is refused → `partial` with the count, and those paths are absent rather than guessed |
