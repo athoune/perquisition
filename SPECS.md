@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.22 (2026-12-06) — v1 scope is decided and **twenty-five**
+Status: draft v0.23 (2026-12-06) — v1 scope is decided and **twenty-five**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -13,6 +13,15 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.23: §11.1 records the 2026-12-06 17:51 run — the reference host, as
+root, with `pam` and `ssh` linked — and gives the two sections the rows they
+were owed: the two include arities on one host, the ladder that resolves an
+include from `usr/lib/pam.d` to a target in `etc/pam.d`, the `.pub`-only
+host-key read, the keywords a closed arity table leaves `unmodelled`, and the
+forms no host has reached yet (a bare `faillock.conf` flag, a proven `shadowed`
+line, a `Match`, dropbear). Two corrections came with the rows: §6.25 named the
+collectors that own "enabled or up" without §6.1, the one that publishes a
+unit's own state, and the ledger said four runs where it now holds five.
 Changes in v0.22: §6.19 publishes the s6-rc **oneshot**, in `declared[].oneshot`.
 The ladder keyed on `run` and called it a longrun; an exported
 `lscr.io/linuxserver/baseimage-alpine:3.20` showed that v3 images keeping a v2
@@ -3732,9 +3741,10 @@ uncommented; nothing is coded for that — the resolver reports them as declared
 and the fixture pins it.
 
 **Declared, not observed, and never "running".** `Port`/`ListenAddress` are
-settings; whether a socket listens is §6.9's, and whether the service is enabled or
-up is §6.2's and §6.19's. `/etc/ssh/ssh_config` is the *client* configuration and
-is not a fact about this host's SSH server.
+settings; whether a socket listens is §6.9's, and whether the service is enabled
+or up is §6.1's, §6.2's or §6.19's — whichever manager would start it.
+`/etc/ssh/ssh_config` is the *client* configuration and is not a fact about this
+host's SSH server.
 
 **Data**:
 
@@ -4298,8 +4308,8 @@ difference would be §1.3's silently incomplete answer, one level up from the
 payload.
 
 **The runs.** One host — Ubuntu 26.04.1 LTS, `arm64` (aarch64), a KVM guest with
-`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live four
-times, three as root and once as an unprivileged user:
+`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live five
+times, four as root and once as an unprivileged user:
 
 | Run | Probe | What it covers |
 |---|---|---|
@@ -4307,6 +4317,7 @@ times, three as root and once as an unprivileged user:
 | 2026-12-01 18:28 | 0.8.0, `f469576` | every collector, **as root**: 19 `ok`, 1 `partial` (`kernelmodules`: a write-only module parameter), 2 `skipped` (`openrc`: not the init system; `selinux`: absent) |
 | 2026-12-04 11:08 | 0.9.1+6, `4084b20` | the same host and every collector, **as a user**: 8 `ok`, 11 `partial`, 3 `skipped` — what a refusal costs, named one row at a time below |
 | 2026-12-06 15:53 | 0.10.0+25, `c06d2ac` | the same host, every collector, **as root**: 21 `ok`, 2 `partial` (`containers`: one write layer past our 256-path cap, named; `kernelmodules`: the write-only parameter), 2 `skipped` (`openrc`, `selinux`) — the first run with `pam`, `auditd` and `ssh` linked, and the one that observed `auditd`'s kernel half |
+| 2026-12-06 17:51 | 0.10.0+55, `522f366` | the same host, every collector, **as root**, after #36 and #54: the same 21 `ok`, 2 `partial`, 2 `skipped` and the same two partials — the run whose `pam` and `ssh` rows are below |
 
 The audit files are not committed: §3 makes the envelope confidential and
 `.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
@@ -4392,6 +4403,35 @@ ledger has seen.
 | `tls.certificate` from a file, `null` where the config does not say which name it serves | yes | **yes**: one host names its certificate; the others carry the note rather than a guess |
 | a refused site file → fewer declarations and `enabled` unknown | yes | **yes**: 12-04, 12 of 30 sources `denied`, 10 hosts instead of 40, `enabled: null` on every one |
 | nginx, apache, haproxy, traefik on a real host | yes | **no**: all four answered `absent` — caddy is the only engine that has read a production file here |
+
+**`pam` (§6.23)** — the include ladder, and the two arities one host carries.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| the three directories, each with its own outcome | yes | **yes**: `etc/pam.d` read (23 files), `usr/lib/pam.d` read (2), `usr/share/pam/pam.d` `absent` |
+| both include arities: Debian's two-token `@include` with `type: null`, upstream's four-token `include` with a type | yes | **yes**: 48 `@include` rows (`type: null`) against 6 `include` rows (`su-l`, `runuser-l`) |
+| an include published as an edge carrying its target's state, never expanded | yes | **yes**: 54 edges, every one `read` |
+| an include resolved across the ladder, not as the sibling | yes | **yes**: `usr/lib/pam.d/polkit-1` and `systemd-user` include `common-auth`, `common-account` and `common-session-noninteractive`, which live in `etc/pam.d` — the defect #54 fixed, on a host that has the layout |
+| `/etc/pam.conf` read and published `ignored: true` once `/etc/pam.d` exists | yes | **yes**: read, `ignored: true`, no entries |
+| a bracketed control published verbatim | yes | **yes**: 11 rows in four spellings, `[default=1]` to `[success=1 new_authtok_reqd=done default=ignore]` |
+| the policy files, each with its own outcome | yes | **yes**: `access` and `time` read with no rules, `faillock` and `pwquality` read with no settings, `nologin` and `securetty` `absent` |
+| a bare flag in a `key = value` file (`faillock.conf`'s `silent`) | yes | **no**: both files are read and hold no key at all, so the form is still fixture-only |
+| a hardened tree degrading per file | yes (mode 0000) | **no**: the reference host is audited as root |
+| an unparsable line counted, its first location published | yes | **no**: no line failed to parse on this host |
+
+**`ssh` (§6.25)** — one OpenSSH server, three host keys, and no dead line to find.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| `Include` expanded at the line that names it, `config_paths` in read order | yes | **yes**: `Include /etc/ssh/sshd_config.d/*.conf` read, the directory present and its glob matching no file, so one path is in force and `sources[]` says why |
+| a dead line the file can prove (`shadowed`) | yes | **no**: no keyword is set twice on this host |
+| host keys: the `.pub` line read for the fingerprint, the private key `stat`ed and never opened | yes | **yes**: three keys (`ecdsa`, `ed25519`, `rsa`), all `default_path` and `permissions_ok`; `sources[]` names the three `.pub` files and none of the private ones |
+| `HostKey` authoritative over the conventional name (`named_by: directive`) | yes | **no**: every key is loaded from its default path |
+| a keyword outside the arity table published verbatim, `unmodelled` | yes | **yes**: `PrintMotd no`, and the `Include` line itself |
+| accumulating keywords | yes | **yes**: `AcceptEnv LANG LC_* COLORTERM NO_COLOR`, `Subsystem sftp /usr/lib/openssh/sftp-server` |
+| `Match` blocks, `shadowed` and `ambiguous` | yes | **no**: no `Match` on this host |
+| `/etc/conf.d/sshd` declarations (`in_force: null`, forcing `partial`) | yes | **no**: Alpine's packaging only |
+| dropbear detected and published `not_parsed`, forcing `partial` | yes | **no**: OpenSSH is the only server here |
 
 **The rest of the host**, one row each.
 
