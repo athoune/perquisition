@@ -253,12 +253,16 @@ are shared contracts, and everyone pays for them.
 | `containers` | implemented — the reference for an inventory that owns one fact (the list left `packages`, §6.10), for reading a container's own root as a second `Root` instead of entering it, for a cgroup tier that publishes what the kernel can name, and for a socket ladder whose identity is the *resolved* path: `/var/run` and `/run` are one daemon, and a real host published twelve rows for six containers before that was fixed |
 | `supervisors` | implemented — the reference for splitting the declaration from the observation (`observed` is `up`/`down`/`unknown`, never "running"), for a marker vocabulary kept in configuration rather than in code, and for attributing a host-level marker set to one instance instead of all of them |
 | `vhosts` | implemented — the reference for **five grammars behind one frozen model** (`internal/vhosts/`, one package per engine, registered from `init()`), and for a collector that publishes declarations only: no exec, so it answers complete in `--root`; `enabled` is tri-state because haproxy's `-f` and traefik's flags live in ExecStart, which §6.1 refuses to read; and a traefik provider nobody can read is published as a row that forces `partial`, never as an empty list |
+| `pam` | implemented — the reference for two spellings of one include (upstream's four-token `include` against Debian's two-token `@include`, with `type: null` on the second), for a `key = value` file that also accepts a bare flag (`faillock.conf`'s `silent`, published as a setting with an empty value rather than a value the file never wrote), and for publishing an include as an edge carrying its target's outcome instead of expanding the stack |
+| `auditd` | implemented — the reference for a declared policy that is **not the file order** (`augenrules`: version-sorted fragments, the last bare `-D`/`-b`/`-f` hoisted first and the last `-e` last, so watches after an early `-e 2` do load), for a kernel tier whose three refusals are three facts (`EPROTONOSUPPORT` is the only evidence of absence; `ECONNREFUSED` is never "disabled"), and for the first collector whose privileged half no container can exercise (§11.1) |
+| `ssh` | implemented — the reference for a declaration that refuses to run (`Port`/`ListenAddress` are settings; a socket is `network`'s and a service is `supervisors`'s), for publishing no default the host never set, and for detecting dropbear as a `not_parsed` row that forces `partial` rather than parsing an argv grammar or publishing an empty list |
 
-Twenty-two collectors are implemented — the thirteen of the original scope
+Twenty-five collectors are implemented — the thirteen of the original scope
 plus `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17),
 `accounts` (§6.20), `provenance` (§6.21), `supervisors` (§6.19), `vhosts`
-(§6.22) and `containers` (§6.18). `make stubs` prints nothing today, and every
-row of the table above is `implemented`.
+(§6.22), `containers` (§6.18), `pam` (§6.23), `auditd` (§6.24) and `ssh`
+(§6.25). `make stubs` prints nothing today, and every row of the table above is
+`implemented`.
 `Meta.Stub` stays in the contract for the day a collector is registered before
 it is written: it must answer `not_implemented`, never `ok` with an empty list.
 New collector work still follows the one-agent-one-package rule above.
