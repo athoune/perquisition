@@ -46,6 +46,12 @@ EQUIVALENT = {
     # so the live run and the --root run read the same bytes; this gate is what
     # measures that claim on every run.
     "pam",
+    # `ssh` is the same shape: sshd_config and its includes, a stat of the
+    # host keys and the one .pub line, never the private bytes, never an
+    # exec — §6.25's "one of the few questions this tool can ask of an image
+    # that never booted". A host key's owner is a stat, and the same tree
+    # answers it identically both ways.
+    "ssh",
     "selinux",
     "sudo",
     "systemd",
