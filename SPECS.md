@@ -1,10 +1,10 @@
 # SPECS — perquisition
 
-Status: draft v0.16 (2026-12-06) — v1 scope is decided and **twenty-two**
+Status: draft v0.17 (2026-12-06) — v1 scope is decided and **twenty-three**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
-`accounts`, `provenance`, `supervisors`, `vhosts`): engine, contracts and
+`accounts`, `provenance`, `supervisors`, `vhosts`, `pam`): engine, contracts and
 collector code are feature-complete for them, and `make stubs` prints nothing.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
@@ -12,6 +12,13 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.17: §6.23 (`pam`) is implemented — the section specified in v0.16
+lands unchanged, plus one sentence the code forced: a bare word in
+`faillock.conf` is a flag, not a parse error (`faillock.conf(5)`'s own example
+writes `silent` that way). The status paragraph, the list and §7 count it
+because the binary now links it. The golden baselines and the offline reference
+fixture follow separately: a new collector key changes every baseline, and a
+baseline is only the host's that generated it (§11).
 Changes in v0.16: §6.23 (`pam`) is specified and **not yet implemented**. It is
 a new section rather than a §12 promotion — the candidate list never named PAM —
 and it lands before the collector deliberately: the contract is reviewed without
@@ -3186,7 +3193,10 @@ make, and the reason it publishes a token rather than a boolean:
   matching origins (`(group)`, `@netgroup`, CIDR, tty globs) is a judgment.
   `faillock.conf` and `pwquality.conf` share one `key = value` parser, because
   publishing "`pam_faillock` is in the stack" while `deny = 0` disables it would
-  be a lockout rule reporting clean. Nothing outside the list is opened:
+  be a lockout rule reporting clean. The bare-flag form those files use —
+  `faillock.conf(5)`'s own example writes `silent` with no value — is published
+  as a setting with an empty value: the key's presence is the fact, and writing
+  `1` would be a value the file never wrote. Nothing outside the list is opened:
   `/etc/raddb/server` (a RADIUS shared secret) and `/etc/security/opasswd` (old
   hashes) are module configuration the audit does not need.
 - **Budgets**: 256 files per directory, 64 KiB per file, 2048 entries per file,
@@ -3248,6 +3258,7 @@ dependency, no walk, about 20–60 KiB of `data` on a Debian host.
 | ansible | no* | `/etc` scanned, root/home trees missing (`partial`) |
 | vpn | yes (0700 configs, tailscaled state) | world-readable configs published, interfaces complete; a refused directory is `denied` and named in `sources[]` (`partial`) |
 | vhosts | no* | configs complete (world-readable on a default install); caddy's `autosave.json` (0600) and a hardened haproxy directory refused → `partial`, named in `sources[]` |
+| pam | no | complete (`/etc/pam.d` and `/etc/security/*.conf` are world-readable); a hardened tree degrades per file → `partial`, named in `files[]` |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
 `skipped` + explicit reason on hardening. **Every degradation must carry a
