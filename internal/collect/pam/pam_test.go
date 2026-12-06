@@ -439,6 +439,25 @@ func TestSecretsOutsideTheListAreNeverRead(t *testing.T) {
 	}
 }
 
+// An edge is resolved the way PAM resolves a service name: every configuration
+// directory in precedence order, first match wins — not the sibling of the
+// including file. Arch's /usr/lib/pam.d/systemd-user includes system-login from
+// /etc/pam.d, and the sibling reading published that working edge as broken.
+func TestIncludeTargetFollowsThePrecedenceLadder(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/pam.d/system-login":     "auth required pam_unix.so\n",
+		"/usr/lib/pam.d/systemd-user": "account include system-login\n",
+	})
+	res := enginetest.Run(t, lookup(t), dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), want ok", res.Status, res.Error)
+	}
+	sd := row(t, res.Data.(data), "systemd-user", "lib")
+	if e := sd.Entries[0]; e.IncludeOutcome != outcomeRead {
+		t.Errorf("include_outcome = %q, want read (etc/pam.d/system-login exists: the ladder, not the sibling)", e.IncludeOutcome)
+	}
+}
+
 // The filename is the service name, so an uppercase one is loaded by nobody.
 func TestUppercaseServiceNameIsNoted(t *testing.T) {
 	dir := enginetest.Tree(t, map[string]string{

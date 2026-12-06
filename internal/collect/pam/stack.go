@@ -1,7 +1,6 @@
 package pam
 
 import (
-	"path"
 	"strings"
 )
 
@@ -225,16 +224,10 @@ func parseControlFlags(control string) (map[string]string, bool) {
 	return flags, true
 }
 
-// includeTarget resolves an include edge the way PAM's configuration directory
-// does: an absolute token is a path inside the audited root, a relative one is a
-// sibling of the including file. The result is root-relative, so it can be
-// compared with the rows we published.
-func includeTarget(origin, module string) string {
-	if strings.HasPrefix(module, "/") {
-		return rel(path.Clean(module))
-	}
-	return rel(path.Join(path.Dir("/"+origin), module))
-}
+// includeTarget is gone: an include target is resolved the way PAM resolves a
+// service name, across the directory ladder in precedence order, and the
+// sibling-of-the-including-file reading was wrong for exactly the host that has
+// files in two tiers (see run.edgeOutcome).
 
 // splitLines splits a file into physical lines, dropping the empty tail a final
 // newline leaves and, when the read was cut, the fragment our budget produced.

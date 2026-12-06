@@ -360,18 +360,51 @@ func (r *run) resolveIncludes() {
 		}
 		for j := range f.Entries {
 			e := &f.Entries[j]
-			if !isIncludeControl(e.Control) {
-				continue
+			if isIncludeControl(e.Control) {
+				e.IncludeOutcome = r.edgeOutcome(e.Module)
 			}
-			e.IncludeOutcome = r.edgeOutcome(includeTarget(f.Path, e.Module))
 		}
 	}
 }
 
-// edgeOutcome prefers what a published row already answered; a target outside
-// the three directories is stat'ed, and says `present` rather than claiming a
-// read we did not do.
-func (r *run) edgeOutcome(target string) string {
+// edgeOutcome resolves an include target the way PAM resolves a service name:
+// each configuration directory in precedence order, first match wins
+// (pam.conf(5) — "All files in /etc/pam.d override files with the same name in
+// other directories"). It is not the sibling of the including file, which is
+// what the first draft did and what an Arch host corrected: systemd-user lives
+// in /usr/lib/pam.d and includes system-login, which lives in /etc/pam.d, so a
+// sibling lookup publishes a working edge as broken — the direction a consumer
+// would read as "this service cannot authenticate".
+//
+// A published row's own answer wins over a stat: a row that was read is `read`,
+// one that was refused is `denied`, whatever a fresh stat would say.
+func (r *run) edgeOutcome(module string) string {
+	if strings.HasPrefix(module, "/") {
+		return r.pathOutcome(rel(path.Clean(module)))
+	}
+	for _, d := range pamDirs {
+		if outcome, ok := r.rows[rel(path.Join(d.path, module))]; ok {
+			return outcome
+		}
+	}
+	for _, d := range pamDirs {
+		_, err := r.ctx.Root.Stat(path.Join(d.path, module))
+		switch {
+		case err == nil:
+			return outcomePresent
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		default:
+			return outcomeOf(err) // denied or failed: we could not look there
+		}
+	}
+	return outcomeAbsent
+}
+
+// pathOutcome is the absolute-token form of the same question: a path outside
+// the ladder is stat'ed, and says `present` rather than claiming a read we did
+// not do.
+func (r *run) pathOutcome(target string) string {
 	if outcome, ok := r.rows[target]; ok {
 		return outcome
 	}
