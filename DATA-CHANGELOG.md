@@ -6,7 +6,8 @@ schema deliberately does not describe: the `data` payload of each collector
 (`SPECS.md` §6).
 
 Rule: if you change the shape of a collector's `data` — add a field, rename one,
-change a type, change what a `null` means — add a row here and bump `VERSION`.
+change a type, change what a `null` means — add a row here under the version
+that first ships it: the release tag, normalised as the paragraph below says.
 Consumers gate capabilities on `probe.version`; a field they cannot trace to a
 row here is a field they must treat as absent, forever.
 
