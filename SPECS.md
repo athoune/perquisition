@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.18 (2026-12-06) — v1 scope is decided and **twenty-three**
+Status: draft v0.19 (2026-12-06) — v1 scope is decided and **twenty-three**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -12,6 +12,18 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.19: §6.25 (`ssh`) is specified and **not yet implemented**, and
+§6.20 (`accounts`) gains a field it does not publish yet. The two halves are one
+decision: §6.25 publishes the SSH policy this host *declares* — `Include` expanded
+in place, first-obtained resolution, `Match` shadowing decided only where the file
+can decide it, host-key permissions — and detects dropbear without parsing it,
+while the credential half (`authorized_keys`) is §6.20's, because the account is
+the row and the key is its credential. A second owner for "which key logs in as
+this user" would be the five-status split §6.22 spent a section undoing. Neither
+section's §7 row moves until its collector does, and the status line keeps
+`twenty-three`: two sections landed, no collector key yet. The SSH section is
+numbered §6.25 because §6.24 is auditd's: the two were written in parallel, and a
+number is cheaper to take after one than to renumber under it.
 Changes in v0.18: §6.24 (`auditd`) is specified and **not yet implemented**. It is
 a new section rather than a §12 promotion, and like §6.23 it lands before the
 collector so the contract is reviewed on its own. It publishes the *policy* —
@@ -2389,10 +2401,11 @@ in §6.18, not twice.
 ### 6.20 Accounts (`accounts`)
 
 **Goal**: which accounts this host's files declare, which of them may log in,
-and which of them hold a privileged group. Three questions, three file reads,
-and no collector has ever answered any of them — `users: shells (/etc/passwd),
-locked accounts, sudo group membership` has sat in §12's candidate list since
-the first draft.
+with which credential, and which of them hold a privileged group. Four questions,
+four file reads — `/etc/passwd`, `/etc/group`, `/etc/shadow` when it is readable,
+and one `authorized_keys` per home — and no collector has ever answered any of
+them — `users: shells (/etc/passwd), locked accounts, sudo group membership` has
+sat in §12's candidate list since the first draft.
 
 **Why now**: `containers[].user` (§6.18) publishes the uid a container runs
 as, and a uid is not a verdict. On a host where the daemon has no user
@@ -2413,11 +2426,19 @@ lives.
   "users": [                              // sorted by (uid, name)
     { "name": "root", "uid": 0, "gid": 0, "home": "/root",
       "shell": "/bin/bash",               // verbatim; the verdict is the consumer's
-      "locked": null },                   // true | false | null — shadow was
+      "locked": null,                     // true | false | null — shadow was
                                            // refused (sources[]), so no row
                                            // claims a password state
+      "authorized_keys": [                // [] = looked, none; null = could not look
+        { "file": "root/.ssh/authorized_keys", "line": 2,
+          "type": "ssh-ed25519",          // verbatim; never a closed list
+          "fingerprint": "SHA256:…",      // recomputed over the public blob
+          "comment": "backup@laptop",     // verbatim, bounded; null when absent
+          "options": [ { "name": "from", "value": "10.0.0.0/8" },
+                       { "name": "restrict", "value": null } ] } ] },
     { "name": "svc-forgejo", "uid": 991, "gid": 991, "home": "/nonexistent",
-      "shell": "/usr/sbin/nologin", "locked": null }
+      "shell": "/usr/sbin/nologin", "locked": null,
+      "authorized_keys": [] }             // home absent: looked, nothing there
   ],
   "groups": [                             // sorted by (gid, name)
     { "name": "docker", "gid": 999, "members": ["mlecarme", "ci"] }
@@ -2442,6 +2463,42 @@ lives.
   a shadow that could not be read: reporting "I could not look" as "the
   password is set" is the same lie as its opposite, and it is the direction a
   lockout-hardening report happens to want.
+- **`authorized_keys` is read where the documented default says, and nowhere
+  else.** `.ssh/authorized_keys` and `.ssh/authorized_keys2`, resolved against
+  the user's `home` from `/etc/passwd` — the two paths `AuthorizedKeysFile` names
+  when nobody changed it. A host whose `sshd_config` points the lookup elsewhere
+  is published there (§6.25's `authorizedkeysfile` row) and joined in Phase 2:
+  reading that file here would give one fact two owners, and §3.1 forbids the
+  join inside the probe. `AuthorizedKeysCommand` is the same boundary from the
+  other side — what it *returns* is a runtime answer, and this collector
+  publishes files.
+- **A per-user `null` is the third value, and the one that matters.** `[]` means
+  the home was looked at and holds no key file — including a `nologin` account
+  whose home does not exist, which is a definite answer; `null` means it could
+  not be looked at — a `0700` home belonging to another uid, a home this process
+  cannot open. `[]` for "I could not look" would be the `locked` lie in a second
+  column, and it is the direction a "no keys are authorized" report happens to
+  want.
+- **The options are parsed, not split on commas.** `authorized_keys` separates
+  options with commas, but a quoted value may contain one (`command="a,b"`), so
+  `strings.Split(line, ",")` invents options out of a command line. Names are
+  published whole; `command` and `from` carry their value, because they decide
+  *what runs* and *who may offer the key*; `environment=` is published by name
+  only, because its value is by construction a variable some administrator
+  believed was secret (§6.15's allowlist discipline). A line the parser cannot
+  read is counted and its number published: `sshd` ignores such a line, but a
+  parser bug that dropped a valid key would make an account look safer than it
+  is, which is the asymmetry this collector refuses.
+- **The fingerprint is recomputed, never copied.** SHA-256 over the decoded blob,
+  base64 without padding, `SHA256:` prefix — the string `ssh-keygen -lf` prints,
+  so an operator compares it with the host's own output without a second tool.
+  The type stays verbatim (`ssh-rsa`, `ssh-ed25519`,
+  `ssh-ed25519-cert-v01@openssh.com`): a type list here would be the closed
+  vocabulary §6.8 warns about, and `ssh-dss` is a finding precisely because the
+  consumer, not the probe, knows it is dead.
+- **`comment` is verbatim and bounded.** It is attacker-influenced text on a host
+  nobody has audited yet, it is the field a human uses to recognise whose key it
+  is, and it is the reason a key row is readable at all.
 - **`groups` is where root-equivalence is published.** `docker`, `lxd`,
   `podman`, `sudo`, `wheel` — a member of the runtime's group reaches uid 0
   without a single password. The list is published whole rather than filtered
@@ -2458,7 +2515,8 @@ lives.
   a consumer that needs the directory asks for it another way rather than
   reading `users[]` as exhaustive.
 - **Budgets**: 4096 users, 1024 groups, 4096 members per group, 256 chars of
-  shell path (truncated, named in a note), 4 MiB per file. Over →
+  shell path (truncated, named in a note), 2 key files per home, 64 KiB per key
+  file, 4096 key rows, 4 MiB per file. Over →
   `partial`/`budget_exceeded`, the rows kept **after** sorting (§1.6, so two
   runs cut the same subset rather than whatever order the file happened to
   have), with our cap in the note (AGENTS rule 8). The row caps are
@@ -2473,13 +2531,17 @@ when it was consulted and is absent, with `sources[]` naming it — the line
 §6.15 draws and §6.19 repeats, since `skipped` is never the code for "nothing
 found"; `partial`/`not_found` when `/etc/passwd` was read but `/etc/group` was
 absent, because a root that declares accounts and no group file is not a system
-this tool knows; `partial`/`permission_denied` when `/etc/group` or
-`/etc/shadow` refused, with the path in `sources[]`. `gshadow` is never a
-fallback: the membership this collector publishes is `/etc/group`'s.
+this tool knows; `partial`/`permission_denied` when `/etc/group`, `/etc/shadow`
+or a home refused, with the path in `sources[]` — the first 64 refused homes by
+path are named and the note carries the total, so a thousand `0700` homes do not
+become a thousand rows. `gshadow` is never a fallback: the membership this
+collector publishes is `/etc/group`'s.
 
 **Non-root**: `/etc/passwd` and `/etc/group` are world-readable on every
 supported distro, so the inventory and the `docker` group are complete
-unprivileged; only `locked` needs root. That is a `partial`, not a skip —
+unprivileged; `locked` needs root, and so does `authorized_keys` for every home
+that is not the probe's own — an unprivileged run publishes the invoking user's
+keys and `null` for everybody else's. That is a `partial`, not a skip —
 `Privileged: true` in Meta says the *full* answer needs root, which is what the
 column in §7 is for.
 
@@ -2496,9 +2558,10 @@ config-level question of exactly §4's kind. Same paths, rooted at the image.
 candidate is spent by this section, and §6.18's `user` bullet is the reason it
 was written now rather than later.
 
-**Costs**: three file reads, no dependency, no exec, no walk — `/etc/passwd`,
-`/etc/group`, `/etc/shadow` when readable — and about 1 KiB of `data` on a
-normal host.
+**Costs**: three file reads, two `stat`s per account, one bounded read per key
+file that exists, no dependency, no exec, no walk — `/etc/passwd`, `/etc/group`,
+`/etc/shadow` and `~/.ssh/authorized_keys*` when readable — and a few KiB of
+`data` on a normal host.
 ### 6.21 Provenance (`provenance`)
 
 §6.20 is `accounts` (the host's own uid→account table), specified in the
@@ -3110,9 +3173,8 @@ match its distribution's default.
 **What it does not claim.** Each line is a verdict this collector refuses to
 make, and the reason it publishes a token rather than a boolean:
 
-- **that a service uses PAM.** `UsePAM` lives in `sshd_config` (§12's `sshd`
-  candidate). A service file with no caller is dead configuration, and the probe
-  cannot see the caller.
+- **that a service uses PAM.** `UsePAM` lives in `sshd_config` (§6.25). A service
+  file with no caller is dead configuration, and the probe cannot see the caller.
 - **that the stack is the effective one.** `include` and `substack` are
   published as edges with their target's outcome, never expanded (§3.1).
   Type-filtered inclusion and a substack's jump semantics are exactly where a
@@ -3512,6 +3574,225 @@ row with the collector, not with this section.
 **Costs**: five to eight path consultations, ~4–70 small file reads, two netlink
 round-trips, no exec, no dependency, no walk, a few KiB of `data` except on a host
 with a very large rule set.
+
+### 6.25 SSH server (`ssh`)
+
+**Goal** (per user): the SSH policy this host *declares* — which server implements
+it, which files are in force, which of their lines are dead, and whether the host
+keys would let the daemon start. OpenSSH is parsed; a dropbear server is detected
+and published, not parsed.
+
+**Why this is not a `grep`.** `sshd_config(5)` opens with the rule that decides
+every other one: *"for each keyword, the first obtained value will be used"*, and
+`Include` is expanded **in place**, glob matches in lexical order, relative paths
+resolved against `/etc/ssh`. Debian, Ubuntu, Fedora **and Alpine** ship
+`Include /etc/ssh/sshd_config.d/*.conf` *before* the directives of the main file;
+Alpine's `include-config-dir.patch` says so in the comment it adds: "to allow the
+snippets to override directives set in this file". A reader that appends includes
+at the end inverts the effective policy on those distributions and reports the
+dead `PasswordAuthentication yes` as the live one. That is the fact this section
+exists for: `grep` cannot tell a live line from a dead one, and the dead one is
+what a 3 a.m. reader trusts.
+
+**Why one collector and not two.** *Who may log in over SSH, under which policy*
+is one fact whatever implements it; two `results` keys would publish two statuses
+for one question, which is the split §6.22 spent a section undoing. OpenSSH is
+parsed. Dropbear has no configuration file — `/etc/conf.d/dropbear` and
+`/usr/sbin/dropbear ${DROPBEAR_OPTS}` are an argv grammar with server-side
+defaults of its own — so it is published as a `servers[]` row with `outcome:
+"not_parsed"` that forces `partial`, never as an empty list and never as a silent
+absence. That is §6.22's traefik-provider rule, applied to a server instead of a
+provider.
+
+**The grammar, and the rules a naive reader gets wrong.**
+
+| Rule | Consequence for the collector |
+|---|---|
+| first obtained value wins; `Include` expanded in place, lexical glob order, relative paths under `/etc/ssh` | the winner is decided by *read order*, so `config_paths` is published in that order rather than sorted |
+| `Match` opens a block whose keywords apply only to matching connections | published as `matches[]`; every setting carries `scope: global` or `scope: match:<id>` |
+| a keyword already obtained earlier cannot be overridden inside `Match` | `status: "shadowed"` **only when the file can prove it** — the earlier occurrence is global, or is in the same block. Two different `Match` blocks may overlap (`User` × `Address`), and no file can say which wins: `status: "ambiguous"`, published without a verdict (the `unresolved_aliases` discipline of §6.11) |
+| no line continuation; `#` is a comment **only** at the start of a line; keywords are case-insensitive, arguments are case-sensitive | `PasswordAuthentication no # why` is a broken line whose argument is `no # why`, and is published as such rather than silently repaired |
+
+**Arity is modelled for a closed list, and the list is closed in this build.**
+`Port`, `ListenAddress`, `HostKey`, `AcceptEnv`, `Subsystem`, `AllowUsers`,
+`AllowGroups`, `DenyUsers` and `DenyGroups` accumulate (`status:
+"accumulated"`); for every other keyword in the table, first-obtained applies,
+and that judgment is only made for a keyword whose man page entry describes a
+single value. A keyword outside the table — or one whose arity the man page
+leaves to the implementation, which is `AuthorizedKeysFile`'s case — is
+published verbatim with `status: "unmodelled"`, never dropped. An unknown keyword
+is our limit, not a fact about the host (§6.8's lesson, applied to a vocabulary
+upstream keeps growing).
+
+**`Match` is published, not evaluated.** Criteria need the account list and the
+client addresses, and the answer is combinatorial. What is decidable from the
+file is published; what is not is published without a verdict. The question "may
+this keyword appear inside `Match`?" is not judged either: that list grows between
+releases (`RefuseConnection` is recent), so a 2026 list applied to an older binary
+would be a wrong positive. *`sshd` refuses its own configuration* is a fact only
+the binary can state, and that is §12's.
+
+**Defaults are not invented.** Nothing here says `PasswordAuthentication` is `yes`
+because this year's man page says so. A keyword the host never sets is absent from
+`settings[]`, and that absence is the truth; the mapping version ↔ defaults needs
+the packaged version and belongs to the local phase, for the same reason the EOL
+base does (§12). A hard-coded defaults table would be the stale table
+`/etc/services` already is.
+
+**Host keys: `stat`, and the `.pub` only.** `ssh_host_*_key` is stat'ed for mode
+and ownership and **never opened**; `ssh_host_*_key.pub` is read for its one line,
+which yields the type and the SHA-256 fingerprint. `sshd(8)` states that the daemon
+does not start when a private host key is group- or world-accessible, so
+`permissions_ok` is published; ownership is published as `owned_by_root` and not
+judged, because the man page says such files "should" be root-owned, not that the
+daemon refuses otherwise. A `HostKey` directive is authoritative over the
+conventional name, so `named_by` says which of the two named the key: a key in
+force that the directory listing would not have found is the finding.
+
+**Alpine, and any `conf.d` that can move the configuration.** The Alpine packaging
+reads `/etc/conf.d/sshd`, whose `cfgfile=` and `command_args=` can point the daemon
+at another file or add `-o` overrides. That file is shell, and §6.1 already refuses
+`ExecStart` for the same reason: this collector publishes the declaration
+(`overrides[]`, `in_force: null`) and never evaluates it. A declared override
+forces `partial`, because the file we read may not be the file in force. Alpine
+also ships `AllowTcpForwarding no`, `GatewayPorts no` and `X11Forwarding no`
+uncommented; nothing is coded for that — the resolver reports them as declared,
+and the fixture pins it.
+
+**Declared, not observed, and never "running".** `Port`/`ListenAddress` are
+settings; whether a socket listens is §6.9's, and whether the service is enabled or
+up is §6.2's and §6.19's. `/etc/ssh/ssh_config` is the *client* configuration and
+is not a fact about this host's SSH server.
+
+**Data**:
+
+```jsonc
+{
+  "servers": [                          // sorted by (engine, instance)
+    { "id": "openssh:system",           // <engine>:<instance>
+      "engine": "openssh",              // openssh|dropbear
+      "instance": "system",             // one daemon per host in this cut
+      "binary": "usr/sbin/sshd",        // null when the path does not exist
+      "config_paths": [                 // READ ORDER, not sorted: the order is the fact
+        "etc/ssh/sshd_config.d/50-hardening.conf",
+        "etc/ssh/sshd_config" ],
+      "outcome": "read",                // read|denied|absent|not_parsed
+      "detected_by": [ "binary", "config" ],   // sorted; what proves the server is there
+      "host_keys": [                    // sorted by path
+        { "path": "etc/ssh/ssh_host_ed25519_key",
+          "type": "ed25519",            // from the file name; an unknown type is published verbatim
+          "named_by": "default_path",   // directive|default_path — how sshd comes to load it
+          "public": true,               // the .pub exists (a stat, not a parse)
+          "fingerprint": "SHA256:…",    // over the public blob; null when .pub is absent or unreadable
+          "mode": "0600",               // 4-digit octal string, never a number
+          "owned_by_root": true,        // null when the stat is refused
+          "permissions_ok": true } ] } ],   // false when group/world-accessible (sshd(8))
+  "settings": [                         // sorted by (keyword, scope, origin.path, origin.line)
+    { "keyword": "permitrootlogin",     // lowercased: the keyword is case-insensitive
+      "verbatim": "PermitRootLogin no", // the line as read, trimmed
+      "args": ["no"],                   // tokenised, quotes stripped
+      "scope": "global",                // global|match:<id>
+      "status": "shadowed",             // effective|shadowed|accumulated|ambiguous|unmodelled
+      "shadowed_by": { "path": "etc/ssh/sshd_config.d/50-hardening.conf",
+                       "realpath": "etc/ssh/sshd_config.d/50-hardening.conf",
+                       "line": 3 },
+      "origin": { "path": "etc/ssh/sshd_config",
+                  "realpath": "etc/ssh/sshd_config", "line": 41 } } ],
+  "matches": [                          // sorted by id; id is the read-order index
+    { "id": 1, "criteria": "User alice", "args": ["User", "alice"],
+      "origin": { "path": "etc/ssh/sshd_config",
+                  "realpath": "etc/ssh/sshd_config", "line": 55 } } ],
+  "overrides": [                        // /etc/conf.d declarations; [] where none
+    { "path": "etc/conf.d/sshd", "line": 4, "kind": "cfgfile",   // cfgfile|args|binary
+      "variable": "cfgfile", "args": ["/etc/ssh/other.conf"],
+      "in_force": null } ],             // never true/false in this cut: that needs a shell
+  "sources": [                          // sorted by (source, path) — files opened or refused
+    { "source": "openssh", "path": "etc/conf.d/sshd", "outcome": "read" },
+    { "source": "openssh", "path": "etc/ssh/sshd_config.d", "outcome": "read",
+      "detail": "directory present; the Include glob matched no file" } ]
+}
+```
+
+- **`config_paths` is in read order, and that is the one list this collector does
+  not sort.** Which occurrence wins is decided by that order; a sorted list would
+  be the same information with its meaning removed. It is deterministic on the
+  same tree, which is what §1.6 asks of an array.
+- **Paths we open are root-relative; a path inside a directive's value is
+  verbatim.** `etc/ssh/sshd_config` is the §6.22 spelling of an artefact; the
+  `cfgfile` argument above keeps its leading slash because it is data read from
+  the file, not a path this collector opened.
+- **`sources[]` is the files opened or refused**, not every path touched: a host
+  key the collector only stat'ed lives in `host_keys[]`, a binary in
+  `servers[].binary`, and the proof that a server is there in `detected_by`. One
+  fact in two places is how a reader learns to distrust both.
+- **`keyword` is lowercased, `verbatim` is not.** Keywords are case-insensitive
+  and arguments are not, so the key a consumer filters on has one spelling and
+  the line keeps its own.
+- **`args[]` is tokenised, not split.** A double-quoted argument carries spaces;
+  `strings.Fields` truncates `AuthorizedKeysCommand` arguments, and silent
+  truncation in a security policy is the wrong kind of cheap.
+- **`shadowed_by` points at the winner**, not merely at its keyword: a consumer
+  that wants to say "this line is dead because of that one" has both origins and
+  nothing to re-derive.
+- **`host_keys[].type` is not a closed list.** It is read from the file name, and
+  a name this build has never heard of (`ssh_host_mldsa44_ed25519_key` is already
+  in `sshd(8)`) is published verbatim rather than dropped.
+- **A `HostKey` directive outside the conventional directory is published twice**:
+  once as the setting that names it, once as the key it proves exists. The second
+  row exists only because the first does, and both carry their own origin.
+- **Budgets**: 64 configuration files, 1 MiB per file, include depth 16, 64 host
+  keys, 2048 settings. Over → `partial`/`budget_exceeded` with our cap in the note
+  (AGENTS rule 8). A file cut by the cap is `failed` in `sources[]`, the cap named,
+  and is **not parsed**: half a policy file can invent a grant the host never made
+  (the §6.11 rule for a truncated sudoers).
+- **A glob this build cannot expand is named, not swallowed.** `Include` takes
+  `glob(7)` patterns; the subset implemented is the one the shipped files use
+  (`*`, `?`, bracket expressions — no `**`). A pattern outside it is published
+  `not_attempted` with the pattern and forces `partial`: the alternative is an
+  include that silently matched nothing, which reads exactly like a host that never
+  wrote one.
+- **A directory that exists and holds no drop-in is `ok`, not `absent`.** The
+  `sources[]` row distinguishes "the packaging created `sshd_config.d` and nothing
+  is in it" from "this host has no such directory", which is how a reader tells a
+  distribution default from a local change.
+
+**Status**: `ok` when every consulted path answered and every detected server was
+parsed; `partial`/`permission_denied` when a config, an include or a host key was
+refused, named in `sources[]`; `partial`/`budget_exceeded` when a cap or an
+unexpandable glob cut the scan, the limit named; `partial`/`incomplete_data` when
+`/etc/conf.d/sshd` declares an override; `partial`/`not_implemented` when a
+dropbear server is detected; `skipped`/`not_found` only when no configuration, no
+binary and no key directory exists for either server — "nothing here" and "I did
+not look" stay two different findings (§1.3).
+
+**Non-root**: the file tier is complete on a default install — `sshd_config` is
+world-readable on Debian and Alpine, `/etc/ssh` is 0755, and a host key's mode is
+a `stat`, not a read. Some hardened packagings ship the file readable only by
+root; that is a `partial` naming the path, never a skip. `Privileged: true` says
+the *full* answer needs root, which is what the §7 column is for.
+
+**Offline (`--root`)**: `RuntimeOnly: false`. The whole answer is file reads, so a
+mounted image answers it completely — "what would this image's SSH policy be" is a
+config-level question of exactly §4's kind, and one of the few this tool can ask of
+an image that never booted.
+
+**Meta**: `Priority` 50 (nothing joins on it inside the probe), `RuntimeOnly:
+false`, `Privileged: true`, not prerequisite, not exclusive.
+
+**Envelope consequence**: a new collector key — `probe.version` moves and one
+`DATA-CHANGELOG.md` row appears at the version that first ships it;
+`schema_version` does not move (`results` is open in the schema). §7 gains its row
+with the collector, not with this section.
+
+**The credential half is §6.20's.** `authorized_keys` is not published here: the
+account is the row and the key is its credential, and §6.20 already owns the
+account. What §6.25 owes that join is the `authorizedkeysfile` row, verbatim, so
+the local phase can tell a host whose file lookup was moved from one whose keys
+were never found. Reading the key files here would give one fact two owners.
+
+**Costs**: one main config, its includes, one directory listing, one `stat` per
+host key, optionally two `stat`s of `conf.d` — a few milliseconds, no exec, no
+dependency, no walk.
 
 ## 7. Root / non-root coverage matrix
 
@@ -4104,8 +4385,14 @@ From this spec's discussion:
   the whole `/etc/group` for `docker`/`sudo`/`wheel` membership — the
   membership is the same fact read from the file where it lives). Nothing of
   this line is left outside that section.
-- sshd configuration (`/etc/ssh/sshd_config`, root for full `Include` scan):
-  `PermitRootLogin`, `PasswordAuthentication`
+- ~~sshd configuration (`/etc/ssh/sshd_config`, root for full `Include` scan):
+  `PermitRootLogin`, `PasswordAuthentication`~~ **promoted to §6.25** (`ssh`: the
+  file tier — `Include` expanded in place, first-obtained resolution, `Match`
+  shadowing, host-key permissions, and dropbear detection). Two things the
+  candidate line had wrong are worth keeping visible: `Include` needs no root,
+  and `PermitRootLogin`/`PasswordAuthentication` are two rows of a table rather
+  than the question. What §6.25 leaves open is named in *SSH tiers deferred from
+  §6.25*.
 - TLS certificate expiry: scan PEM/DER under `/etc/ssl`, `/etc/letsencrypt`,
   web server configs with `crypto/x509`
 - time sync: chrony/ntpd/timesyncd units + drift evidence
@@ -4288,6 +4575,29 @@ is why it is written here rather than folded into §6.22.
   host — a sampled fact (§6.5's shape), not a declaration.
 - **the audit log itself.** `ausearch`/`aureport` content, `lost` over time, the
   journal: the record of what happened, which is a log, not a policy.
+
+### SSH tiers deferred from §6.25
+
+- **`sshd -T` and `sshd -t`.** The effective configuration *including this
+  binary's defaults*, and the daemon's own verdict on its file, are the two facts
+  a file read cannot produce — and the only way to know that a configuration which
+  parses is one `sshd` would accept. A documented resumption, not a gap to fill
+  with a guess: the answer depends on the host's OpenSSH version, the helper is
+  root-sensitive, and the file tier answers without it.
+- **defaults, by version.** The value of a keyword the host never set is a
+  property of the release, not of the host. It belongs to the local phase with the
+  packaged version, next to the EOL base; a table in the probe would be wrong on
+  every host older than the probe.
+- **evaluating `Match`.** Resolving `User`/`Group`/`Address`/`LocalPort` against
+  the account list and the client addresses is a per-connection queue, not a
+  parse. It is the one place a probe bug would be published as an access policy.
+- **`AuthorizedKeysCommand` and `AuthorizedPrincipalsCommand`.** What a command
+  *returns* is a runtime answer; what the file declares is published, and that is
+  the boundary. A dangling `AuthorizedKeysCommandUser` is a configuration `sshd`
+  refuses to start with, and reading it needs the same binary §6.25 does not run.
+- **the client side.** `/etc/ssh/ssh_config` and `~/.ssh/config` are how this host
+  *connects out*: a different question with a different risk rule, and not a fact
+  about this host's SSH server.
 
 ### `initrd` (v2) — design kept, deferred
 
