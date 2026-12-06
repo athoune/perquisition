@@ -2,17 +2,17 @@
   "schema_version": "1.0.0",
   "probe": {
     "name": "perquisition",
-    "version": "0.10.0",
-    "commit": "1aee344",
-    "built_at": "2026-12-04T20:27:17Z",
+    "version": "0.10.0+51.gb848f94",
+    "commit": "b848f94",
+    "built_at": "2026-12-06T16:39:10Z",
     "config_sha256": "2bfbe29c59986dde9c1708bbd710e09b4494b3c5f38a0375f62260a478b007ac"
   },
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-12-04T20:27:19.334Z",
-    "finished_at": "2026-12-04T20:27:19.339Z",
-    "duration_ms": 4,
+    "started_at": "2026-12-06T16:39:12.190Z",
+    "finished_at": "2026-12-06T16:39:12.195Z",
+    "duration_ms": 5,
     "hostname": "fixture",
     "machine_id": null,
     "boot_id": null,
@@ -53,6 +53,7 @@
       "accounts",
       "ansible",
       "apparmor",
+      "auditd",
       "containers",
       "cpu",
       "distribution",
@@ -64,9 +65,11 @@
       "network",
       "openrc",
       "packages",
+      "pam",
       "processes",
       "provenance",
       "selinux",
+      "ssh",
       "sudo",
       "supervisors",
       "systemd",
@@ -85,7 +88,7 @@
           "message": "etc/shadow has no entry for 1 of the inventoried accounts: locked is null for them"
         }
       ],
-      "duration_ms": 1,
+      "duration_ms": 0,
       "data": {
         "users": [
           {
@@ -94,7 +97,8 @@
             "gid": 0,
             "home": "/root",
             "shell": "/bin/bash",
-            "locked": false
+            "locked": false,
+            "authorized_keys": []
           },
           {
             "name": "daemon",
@@ -102,7 +106,8 @@
             "gid": 1,
             "home": "/usr/sbin",
             "shell": "/usr/sbin/nologin",
-            "locked": true
+            "locked": true,
+            "authorized_keys": []
           },
           {
             "name": "bin",
@@ -110,7 +115,8 @@
             "gid": 2,
             "home": "/bin",
             "shell": "/usr/sbin/nologin",
-            "locked": true
+            "locked": true,
+            "authorized_keys": []
           },
           {
             "name": "sys",
@@ -118,7 +124,8 @@
             "gid": 3,
             "home": "/dev",
             "shell": "/usr/sbin/nologin",
-            "locked": true
+            "locked": true,
+            "authorized_keys": []
           },
           {
             "name": "www-data",
@@ -126,7 +133,8 @@
             "gid": 33,
             "home": "/var/www",
             "shell": "/usr/sbin/nologin",
-            "locked": true
+            "locked": true,
+            "authorized_keys": []
           },
           {
             "name": "sshd",
@@ -134,7 +142,8 @@
             "gid": 65534,
             "home": "/run/sshd",
             "shell": "/usr/sbin/nologin",
-            "locked": true
+            "locked": true,
+            "authorized_keys": []
           },
           {
             "name": "ci",
@@ -142,7 +151,8 @@
             "gid": 1000,
             "home": "/home/ci",
             "shell": "/bin/bash",
-            "locked": false
+            "locked": false,
+            "authorized_keys": []
           },
           {
             "name": "nobody",
@@ -150,7 +160,8 @@
             "gid": 65534,
             "home": "/nonexistent",
             "shell": "/usr/sbin/nologin",
-            "locked": null
+            "locked": null,
+            "authorized_keys": []
           }
         ],
         "groups": [
@@ -250,6 +261,23 @@
       "duration_ms": 0,
       "data": null
     },
+    "auditd": {
+      "status": "skipped",
+      "error": {
+        "code": "not_found",
+        "message": "no audit configuration in this image: no /etc/audit/auditd.conf, no /etc/audit/rules.d, no /etc/audit/audit.rules"
+      },
+      "notes": [
+        {
+          "message": "offline mode: the audit netlink describes a running kernel and was not consulted"
+        },
+        {
+          "message": "offline mode: /proc/cmdline describes a running kernel and was not read"
+        }
+      ],
+      "duration_ms": 0,
+      "data": null
+    },
     "containers": {
       "status": "ok",
       "error": null,
@@ -277,7 +305,7 @@
     "distribution": {
       "status": "ok",
       "error": null,
-      "duration_ms": 1,
+      "duration_ms": 0,
       "data": {
         "source": "/etc/os-release",
         "id": "debian",
@@ -460,6 +488,15 @@
         ]
       }
     },
+    "pam": {
+      "status": "skipped",
+      "error": {
+        "code": "not_found",
+        "message": "no PAM configuration on this host (checked etc/pam.d, usr/lib/pam.d, usr/share/pam/pam.d, etc/pam.conf)"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
     "processes": {
       "status": "skipped",
       "error": {
@@ -500,6 +537,15 @@
       "error": {
         "code": "not_found",
         "message": "no SELinux on this host: no selinuxfs, no /etc/selinux/config, no selinux kernel parameter"
+      },
+      "duration_ms": 0,
+      "data": null
+    },
+    "ssh": {
+      "status": "skipped",
+      "error": {
+        "code": "not_found",
+        "message": "no SSH server on this host (checked /etc/ssh/sshd_config, /usr/sbin/sshd, /etc/ssh, /usr/sbin/dropbear, /etc/dropbear)"
       },
       "duration_ms": 0,
       "data": null
