@@ -3254,10 +3254,13 @@ make, and the reason it publishes a token rather than a boolean:
   fields loses half the Debian hosts this tool is aimed at; `type` is therefore
   `null` on an `@include` row.
 - **`include_outcome` is a stat of the edge, not an expansion of it.** The target
-  is resolved as a sibling of the including file, or as itself when the token is
-  absolute; a target that is not there is published `absent`. A stack that points
-  at a file nobody installed fails every authentication for that service, and
-  that fact has nowhere else to live.
+  is resolved the way PAM resolves a service name: each configuration directory
+  in precedence order, first match wins — which is why an include from
+  `/usr/lib/pam.d/systemd-user` to `system-login` lands on
+  `/etc/pam.d/system-login` on an Arch host — or as itself when the token is
+  absolute. A target no directory carries is published `absent`. A stack that
+  points at a file nobody installed fails every authentication for that service,
+  and that fact has nowhere else to live.
 - **`control_flags` is the bracketed control, parsed.** `[success=1
   default=ignore]` becomes an object; `null` says "simple keyword". The actions
   themselves are never interpreted: `1` is a jump count, and which way it jumps
