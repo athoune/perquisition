@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.15 (2026-12-04) — v1 scope is decided and **twenty-two**
+Status: draft v0.16 (2026-12-06) — v1 scope is decided and **twenty-two**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -12,6 +12,16 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.16: §6.23 (`pam`) is specified and **not yet implemented**. It is
+a new section rather than a §12 promotion — the candidate list never named PAM —
+and it lands before the collector deliberately: the contract is reviewed without
+the code next to it, which is the order §6.21 could not have and §6.18 paid for.
+The section publishes the login *declaration* only, and says in six lines what it
+refuses to claim (that a service uses PAM, that the stack is the effective one,
+that a module is installed, that an account may log in, that a `pam.conf` has an
+effect, that an authentication happened). What it leaves out — effective-stack
+expansion, module presence, and the runtime of an authentication — is written
+down in §12 instead of being implied by an empty result.
 Changes in v0.15: §11.1 takes the 2026-12-04 **non-root** run of the same host —
 the one the v0.14 ledger named as the cheapest audit left. Six rows flip from
 fixture-only to observed, and the last consequence becomes the measured fact it
@@ -3063,6 +3073,156 @@ request after regex, rewrite and middleware evaluation; which certificate is
 running state of any of it — which is `network`'s, `processes`'s and `systemd`'s,
 joined in Phase 2.
 
+### 6.23 PAM (`pam`)
+
+**Goal** (per user): what governs authentication and the opening of a session on
+this host — the `/etc/pam.d` stacks, a legacy `/etc/pam.conf`, and the files
+their modules read at login time. Declarations only: the configuration, never
+what an authentication did.
+
+**Why now**: §6.20 says which accounts exist and whether one is locked, §6.11
+says who reaches root without a password, and nothing says *by which mechanism*
+anyone authenticates. Without this section "may this account open a session?"
+stays `not_evaluable`, and a `pam_permit` in `sufficient` position, or a
+`pam_unix` carrying `nullok`, has no surface at all. The login path is also the
+surface a legacy host is most likely to have hand-edited and least likely to
+match its distribution's default.
+
+**What it does not claim.** Each line is a verdict this collector refuses to
+make, and the reason it publishes a token rather than a boolean:
+
+- **that a service uses PAM.** `UsePAM` lives in `sshd_config` (§12's `sshd`
+  candidate). A service file with no caller is dead configuration, and the probe
+  cannot see the caller.
+- **that the stack is the effective one.** `include` and `substack` are
+  published as edges with their target's outcome, never expanded (§3.1).
+  Type-filtered inclusion and a substack's jump semantics are exactly where a
+  wrong answer costs a login; the local phase resolves them once, with tests.
+- **that a module is installed.** The module directory is a build-time choice of
+  the distribution (`/lib/security`, `/lib64/security`, Debian's multiarch
+  `/usr/lib/<triplet>/security`), so resolving a name would be a guess, and a
+  wrong "missing" reads as a broken login.
+- **that an account may log in.** The shell and the lock state are §6.20's.
+- **that a present `/etc/pam.conf` has an effect.** Linux-PAM ignores it as soon
+  as `/etc/pam.d` exists. That is published as `ignored: true`, not omitted: an
+  administrator who edits `pam.conf` on such a host changed nothing, and the
+  nothing is the finding.
+- **that an authentication happened.** Counters, `lastlog`, `wtmp` and the
+  journal are runtime, root-only and volatile — a `logins` collector's surface
+  (§12).
+
+**Data**:
+
+```jsonc
+{
+  "dirs": [                        // sorted by path; the precedence order is etc < lib < share
+    {"path": "etc/pam.d", "outcome": "read", "files": 42, "truncated": false},
+    {"path": "usr/lib/pam.d", "outcome": "absent", "files": 0, "truncated": false}
+  ],
+  "files": [                       // sorted by (service, tier)
+    {"service": "sshd", "tier": "etc", "path": "etc/pam.d/sshd",
+     "outcome": "read", "truncated": false,
+     "entries": [                  // FILE ORDER — the stack is ordered, and so is this list
+       {"line": 1, "type": "auth", "control": "required", "control_flags": null,
+        "module": "pam_env.so", "args": []},
+       {"line": 2, "type": null, "control": "@include", "control_flags": null,
+        "module": "common-auth", "args": [], "include_outcome": "read"}
+     ]}
+  ],
+  "legacy": {"path": "etc/pam.conf", "outcome": "absent", "ignored": false, "entries": []},
+  "policies": {
+    "nologin":   {"path": "etc/nologin", "outcome": "absent"},
+    "securetty": {"path": "etc/securetty", "outcome": "read",
+                  "entries": ["tty1"], "truncated": false},
+    "access":    {"path": "etc/security/access.conf", "outcome": "read",
+                  "rules": [{"line": 12, "permission": "-", "users": "root", "origins": "tty1"}]},
+    "time":      {"path": "etc/security/time.conf", "outcome": "absent", "rules": []},
+    "faillock":  {"path": "etc/security/faillock.conf", "outcome": "read",
+                  "settings": {"deny": "5", "unlock_time": "600"}, "unparsed": []},
+    "pwquality": {"path": "etc/security/pwquality.conf", "outcome": "read",
+                  "settings": {"minlen": "12"}, "unparsed": []}
+  }
+}
+```
+
+- **Two include arities, because two spellings exist.** Upstream's control form is
+  four tokens (`auth include system-auth`) and takes only the included file's
+  lines of that type. Debian's libpam patch writes two (`@include common-auth`),
+  with no type, and splices the file's lines as they are. A parser fixed on four
+  fields loses half the Debian hosts this tool is aimed at; `type` is therefore
+  `null` on an `@include` row.
+- **`include_outcome` is a stat of the edge, not an expansion of it.** The target
+  is resolved as a sibling of the including file, or as itself when the token is
+  absolute; a target that is not there is published `absent`. A stack that points
+  at a file nobody installed fails every authentication for that service, and
+  that fact has nowhere else to live.
+- **`control_flags` is the bracketed control, parsed.** `[success=1
+  default=ignore]` becomes an object; `null` says "simple keyword". The actions
+  themselves are never interpreted: `1` is a jump count, and which way it jumps
+  depends on the PAM function being called.
+- **Arguments are tokenised, not split.** The man page allows an argument to carry
+  spaces when it is bracketed (`[query=select … ]`), with `\]` as its escape, and
+  the control field uses the same brackets. `args[]` keeps them whole and in
+  order.
+- **The `-` is published verbatim**, on whichever field carries it. Its position
+  varies by distribution convention, and interpreting it would be the guess this
+  section refuses.
+- **Precedence is the sort order.** `/etc/pam.d` overrides `/usr/lib/pam.d`,
+  which overrides `/usr/share/pam/pam.d`; `files[]` is sorted by `(service,
+  tier)` and `"etc" < "lib" < "share"` alphabetically, so the shadowed file is
+  the next row rather than a field a consumer must be taught. A file whose name
+  is not lowercase is published with a note: PAM never loads it, and the filename
+  is the service name.
+- **`entries[]` and `args[]` are the one place AGENTS rule 5 does not apply.**
+  Sorting a PAM stack destroys the fact it carries. The arrays are ordered by the
+  file and therefore deterministic, which is the rule's intent; the exception is
+  stated here as §3.1 stated its own for PIDs.
+- **There is no `sources[]`.** Every path consulted is either a `dirs[]` row, a
+  `files[]` row or a `policies` block, and each carries its own `outcome` — the
+  vocabulary of §6.13, plus `present` for `/etc/nologin`, which is a message and
+  not a policy. A second list would be a second truth about the same reads.
+- **`policies` are read from a fixed path list, which is also a secret boundary.**
+  `access.conf` and `time.conf` are published as three and four verbatim tokens:
+  matching origins (`(group)`, `@netgroup`, CIDR, tty globs) is a judgment.
+  `faillock.conf` and `pwquality.conf` share one `key = value` parser, because
+  publishing "`pam_faillock` is in the stack" while `deny = 0` disables it would
+  be a lockout rule reporting clean. Nothing outside the list is opened:
+  `/etc/raddb/server` (a RADIUS shared secret) and `/etc/security/opasswd` (old
+  hashes) are module configuration the audit does not need.
+- **Budgets**: 256 files per directory, 64 KiB per file, 2048 entries per file,
+  256 KiB per policy file, 512 `securetty` entries. Over → `partial`/
+  `budget_exceeded` with our cap in the note (AGENTS rule 8). The listing skips
+  what PAM skips — a name starting with `.` or ending in `~` — and counts them.
+- **Directory absence is not file absence.** `skipped`/`not_found` only when none
+  of the three directories and no `pam.conf` exists (an Alpine host without
+  linux-pam), and the message names all four paths; a directory that was
+  enumerated and is empty is `ok` with `files: []`.
+
+**Status**: `ok` when every consulted path answered; `partial`/`permission_denied`
+when a file or directory refused, named in its own row; `partial`/`parse_error`
+when a line is not one of the two forms, with the count and the first line number
+— and the consequence, because Linux-PAM treats an unparsable line as a failure
+of that service rather than as a comment.
+
+**Non-root**: complete. `/etc/pam.d` and `/etc/security/*.conf` are world-readable
+on the distributions this tool targets; a hardened tree degrades per file, which
+is a `partial` naming the path, never a skip. `Privileged: false`.
+
+**Offline (`--root`)**: `RuntimeOnly: false`. A mounted image carries its own
+login stack, and "how would this image authenticate" is a config-level question
+of exactly §4's kind.
+
+**Meta**: `Priority` 50 (nothing joins on it inside the probe), `RuntimeOnly:
+false`, `Privileged: false`, not prerequisite, not exclusive.
+
+**Envelope consequence**: a new collector key — `probe.version` moves and one
+`DATA-CHANGELOG.md` row appears at the version that first ships it;
+`schema_version` does not move (`results` is open in the schema). §7 gains its
+row with the collector, not with this section.
+
+**Costs**: four directory consultations and ~30–80 small file reads, no exec, no
+dependency, no walk, about 20–60 KiB of `data` on a Debian host.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -3790,6 +3950,24 @@ the local phase, where the managers' file lists and `--collect-raw-pkgdb` are
 already on the table. Shipping that index from the probe means shipping the
 content of `/usr/share/doc` on every host — a size decision, not a parser, which
 is why it is written here rather than folded into §6.22.
+
+### PAM tiers deferred from §6.23
+
+- **effective stacks.** Resolving `include`/`substack` into the queue a service
+  actually runs needs type filtering, the jump semantics of the bracketed
+  control, and cycle detection. It is a parser the local phase can own with
+  tests, and it is the one place a probe bug would be published as a login
+  policy.
+- **module presence.** Whether `pam_u2f.so` exists on this host needs the module
+  directory, which is a distribution build option (Debian's multiarch tree,
+  RHEL's `/usr/lib64`). A candidate list of directories would be a guess with a
+  fail-closed consequence.
+- **the runtime of an authentication** (`logins`): `/var/run/faillock/<user>`,
+  `/var/log/tallylog`, `lastlog2`, `btmp`, `wtmp`, the journal. Root-only,
+  volatile, binary formats — and a different question from the declaration.
+- **the remaining module grammars**: `limits.conf` (resource limits, session
+  phase), `pam_env.conf`, `namespace.conf`, `sepermit.conf`, `group.conf`. Each
+  is a grammar with its own semantics, not a stretch of the two §6.23 parses.
 
 ### `initrd` (v2) — design kept, deferred
 
