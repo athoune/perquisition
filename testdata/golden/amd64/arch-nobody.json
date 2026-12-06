@@ -29,6 +29,7 @@
    "accounts",
    "ansible",
    "apparmor",
+   "auditd",
    "containers",
    "cpu",
    "distribution",
@@ -40,9 +41,11 @@
    "network",
    "openrc",
    "packages",
+   "pam",
    "processes",
    "provenance",
    "selinux",
+   "ssh",
    "sudo",
    "supervisors",
    "systemd",
@@ -340,10 +343,21 @@
       "outcome": "denied",
       "path": "etc/shadow",
       "source": "file"
+     },
+     {
+      "outcome": "denied",
+      "path": "root/.ssh/authorized_keys",
+      "source": "file"
+     },
+     {
+      "outcome": "denied",
+      "path": "root/.ssh/authorized_keys2",
+      "source": "file"
      }
     ],
     "users": [
      {
+      "authorized_keys": null,
       "gid": 0,
       "home": "/root",
       "locked": null,
@@ -352,6 +366,7 @@
       "uid": 0
      },
      {
+      "authorized_keys": [],
       "gid": 1,
       "home": "/",
       "locked": null,
@@ -360,6 +375,7 @@
       "uid": 1
      },
      {
+      "authorized_keys": [],
       "gid": 2,
       "home": "/",
       "locked": null,
@@ -368,6 +384,7 @@
       "uid": 2
      },
      {
+      "authorized_keys": [],
       "gid": 12,
       "home": "/var/spool/mail",
       "locked": null,
@@ -376,6 +393,7 @@
       "uid": 8
      },
      {
+      "authorized_keys": [],
       "gid": 11,
       "home": "/srv/ftp",
       "locked": null,
@@ -384,6 +402,7 @@
       "uid": 14
      },
      {
+      "authorized_keys": [],
       "gid": 33,
       "home": "/srv/http",
       "locked": null,
@@ -392,6 +411,7 @@
       "uid": 33
      },
      {
+      "authorized_keys": [],
       "gid": 81,
       "home": "/",
       "locked": null,
@@ -400,6 +420,7 @@
       "uid": 81
      },
      {
+      "authorized_keys": [],
       "gid": 970,
       "home": "/var/lib/libuuid",
       "locked": null,
@@ -408,6 +429,7 @@
       "uid": 970
      },
      {
+      "authorized_keys": [],
       "gid": 971,
       "home": "/",
       "locked": null,
@@ -416,6 +438,7 @@
       "uid": 971
      },
      {
+      "authorized_keys": [],
       "gid": 972,
       "home": "/",
       "locked": null,
@@ -424,6 +447,7 @@
       "uid": 972
      },
      {
+      "authorized_keys": [],
       "gid": 973,
       "home": "/",
       "locked": null,
@@ -432,6 +456,7 @@
       "uid": 973
      },
      {
+      "authorized_keys": [],
       "gid": 974,
       "home": "/",
       "locked": null,
@@ -440,6 +465,7 @@
       "uid": 974
      },
      {
+      "authorized_keys": [],
       "gid": 975,
       "home": "/",
       "locked": null,
@@ -448,6 +474,7 @@
       "uid": 975
      },
      {
+      "authorized_keys": [],
       "gid": 976,
       "home": "/",
       "locked": null,
@@ -456,6 +483,7 @@
       "uid": 976
      },
      {
+      "authorized_keys": [],
       "gid": 977,
       "home": "/",
       "locked": null,
@@ -464,6 +492,7 @@
       "uid": 977
      },
      {
+      "authorized_keys": [],
       "gid": 978,
       "home": "/",
       "locked": null,
@@ -472,6 +501,7 @@
       "uid": 978
      },
      {
+      "authorized_keys": [],
       "gid": 979,
       "home": "/",
       "locked": null,
@@ -480,6 +510,7 @@
       "uid": 979
      },
      {
+      "authorized_keys": [],
       "gid": 65534,
       "home": "/",
       "locked": null,
@@ -494,6 +525,14 @@
     "code": "permission_denied",
     "message": "etc/shadow could not be read (permission denied): locked is null on every row"
    },
+   "notes": [
+    {
+     "message": "2 authorized_keys file(s) could not be read (permission denied): authorized_keys is null for the 1 account(s) whose every lookup refused"
+    },
+    {
+     "message": "2 key file(s) could not be read without root; the first 2 by path are in sources[]"
+    }
+   ],
    "status": "partial"
   },
   "ansible": {
@@ -534,6 +573,90 @@
     }
    ],
    "status": "_stripped"
+  },
+  "auditd": {
+   "data": {
+    "boot": {
+     "audit": null,
+     "outcome": "read",
+     "path": "proc/cmdline"
+    },
+    "config": {
+     "outcome": "read",
+     "path": "etc/audit/auditd.conf",
+     "settings": {
+      "admin_space_left": "50",
+      "admin_space_left_action": "SUSPEND",
+      "disk_error_action": "SUSPEND",
+      "disk_full_action": "SUSPEND",
+      "flush": "INCREMENTAL_ASYNC",
+      "freq": 50,
+      "local_events": true,
+      "log_file": "/var/log/audit/audit.log",
+      "log_format": "ENRICHED",
+      "log_group": "root",
+      "max_log_file": 8,
+      "max_log_file_action": "ROTATE",
+      "num_logs": 5,
+      "overflow_action": "SYSLOG",
+      "q_depth": 2000,
+      "space_left": "75",
+      "space_left_action": "SYSLOG",
+      "write_logs": true
+     },
+     "unparsed": []
+    },
+    "declared": {
+     "artifact": {
+      "generated": null,
+      "in_sync": null,
+      "outcome": "absent",
+      "path": "etc/audit/audit.rules"
+     },
+     "backlog": null,
+     "basis": null,
+     "count": 0,
+     "enabled": null,
+     "failure": null,
+     "keys": [],
+     "loginuid_immutable": null,
+     "never_task": null,
+     "rate_limit": null,
+     "source": {
+      "files": 0,
+      "outcome": "absent",
+      "path": "etc/audit/rules.d",
+      "truncated": false
+     },
+     "stream": [],
+     "truncated": false,
+     "unparsed": []
+    },
+    "kernel": {
+     "backlog": null,
+     "backlog_limit": null,
+     "backlog_wait_time": null,
+     "daemon_pid": null,
+     "enabled": null,
+     "failure": null,
+     "loaded_rules": null,
+     "lost": null,
+     "outcome": "denied",
+     "rate_limit": null
+    },
+    "state": "unknown"
+   },
+   "duration_ms": 0,
+   "error": {
+    "code": "permission_denied",
+    "message": "the audit netlink refused the query: the kernel's audit state is unknown"
+   },
+   "notes": [
+    {
+     "message": "the audit netlink answered EPERM: not the initial pid namespace, or no CAP_AUDIT_CONTROL \u2014 the errno cannot separate the two"
+    }
+   ],
+   "status": "partial"
   },
   "containers": {
    "data": {
@@ -2428,6 +2551,1340 @@
    "error": null,
    "status": "ok"
   },
+  "pam": {
+   "data": {
+    "dirs": [
+     {
+      "files": 18,
+      "outcome": "read",
+      "path": "etc/pam.d",
+      "truncated": false
+     },
+     {
+      "files": 2,
+      "outcome": "read",
+      "path": "usr/lib/pam.d",
+      "truncated": false
+     },
+     {
+      "files": 0,
+      "outcome": "absent",
+      "path": "usr/share/pam/pam.d",
+      "truncated": false
+     }
+    ],
+    "files": [
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "sufficient",
+        "control_flags": null,
+        "line": 2,
+        "module": "pam_rootok.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_unix.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 4,
+        "module": "pam_unix.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 5,
+        "module": "pam_unix.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 6,
+        "module": "pam_permit.so",
+        "type": "password"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/chfn",
+      "service": "chfn",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "sufficient",
+        "control_flags": null,
+        "line": 2,
+        "module": "pam_rootok.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_permit.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 4,
+        "module": "system-auth",
+        "type": "password"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/chpasswd",
+      "service": "chpasswd",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "sufficient",
+        "control_flags": null,
+        "line": 2,
+        "module": "pam_rootok.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_unix.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 4,
+        "module": "pam_unix.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 5,
+        "module": "pam_unix.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 6,
+        "module": "pam_permit.so",
+        "type": "password"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/chsh",
+      "service": "chsh",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "requisite",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_nologin.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 4,
+        "module": "system-local-login",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 5,
+        "module": "system-local-login",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 6,
+        "module": "system-local-login",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 7,
+        "module": "system-local-login",
+        "type": "password"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/login",
+      "service": "login",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "sufficient",
+        "control_flags": null,
+        "line": 2,
+        "module": "pam_rootok.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_permit.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 4,
+        "module": "system-auth",
+        "type": "password"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/newusers",
+      "service": "newusers",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 2,
+        "module": "pam_deny.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_warn.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 4,
+        "module": "pam_deny.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 5,
+        "module": "pam_warn.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 6,
+        "module": "pam_deny.so",
+        "type": "password"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 7,
+        "module": "pam_warn.so",
+        "type": "password"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 8,
+        "module": "pam_deny.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 9,
+        "module": "pam_warn.so",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/other",
+      "service": "other",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 2,
+        "module": "system-auth",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 3,
+        "module": "system-auth",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 4,
+        "module": "system-auth",
+        "type": "password"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/passwd",
+      "service": "passwd",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_securetty.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "requisite",
+        "control_flags": null,
+        "line": 4,
+        "module": "pam_nologin.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 5,
+        "module": "system-remote-login",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 6,
+        "module": "system-remote-login",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 7,
+        "module": "system-remote-login",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 8,
+        "module": "system-remote-login",
+        "type": "password"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/remote",
+      "service": "remote",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "sufficient",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_rootok.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 4,
+        "module": "system-login",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/runuser",
+      "service": "runuser",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "sufficient",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_rootok.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 4,
+        "module": "system-login",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/runuser-l",
+      "service": "runuser-l",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "sufficient",
+        "control_flags": null,
+        "line": 2,
+        "module": "pam_rootok.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 7,
+        "module": "pam_unix.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 8,
+        "module": "pam_unix.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 9,
+        "module": "pam_unix.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 10,
+        "module": "pam_limits.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 11,
+        "module": "system-auth",
+        "type": "password"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/su",
+      "service": "su",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "sufficient",
+        "control_flags": null,
+        "line": 2,
+        "module": "pam_rootok.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 7,
+        "module": "pam_unix.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 8,
+        "module": "pam_unix.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 9,
+        "module": "pam_unix.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 10,
+        "module": "pam_limits.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 11,
+        "module": "system-auth",
+        "type": "password"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/su-l",
+      "service": "su-l",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [
+         "preauth"
+        ],
+        "control": "required",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_faillock.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "[success=2 default=ignore]",
+        "control_flags": {
+         "default": "ignore",
+         "success": "2"
+        },
+        "line": 6,
+        "module": "pam_systemd_home.so",
+        "type": "-auth"
+       },
+       {
+        "args": [
+         "try_first_pass",
+         "nullok"
+        ],
+        "control": "[success=1 default=bad]",
+        "control_flags": {
+         "default": "bad",
+         "success": "1"
+        },
+        "line": 7,
+        "module": "pam_unix.so",
+        "type": "auth"
+       },
+       {
+        "args": [
+         "authfail"
+        ],
+        "control": "[default=die]",
+        "control_flags": {
+         "default": "die"
+        },
+        "line": 8,
+        "module": "pam_faillock.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 9,
+        "module": "pam_permit.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 10,
+        "module": "pam_env.so",
+        "type": "auth"
+       },
+       {
+        "args": [
+         "authsucc"
+        ],
+        "control": "required",
+        "control_flags": null,
+        "line": 11,
+        "module": "pam_faillock.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "[success=1 default=ignore]",
+        "control_flags": {
+         "default": "ignore",
+         "success": "1"
+        },
+        "line": 15,
+        "module": "pam_systemd_home.so",
+        "type": "-account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 16,
+        "module": "pam_unix.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 17,
+        "module": "pam_permit.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 18,
+        "module": "pam_time.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "[success=1 default=ignore]",
+        "control_flags": {
+         "default": "ignore",
+         "success": "1"
+        },
+        "line": 20,
+        "module": "pam_systemd_home.so",
+        "type": "-password"
+       },
+       {
+        "args": [
+         "try_first_pass",
+         "nullok",
+         "shadow"
+        ],
+        "control": "required",
+        "control_flags": null,
+        "line": 21,
+        "module": "pam_unix.so",
+        "type": "password"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 22,
+        "module": "pam_permit.so",
+        "type": "password"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 24,
+        "module": "pam_systemd_home.so",
+        "type": "-session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 25,
+        "module": "pam_limits.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 26,
+        "module": "pam_unix.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 27,
+        "module": "pam_permit.so",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/system-auth",
+      "service": "system-auth",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 3,
+        "module": "system-login",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 4,
+        "module": "system-login",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 5,
+        "module": "system-login",
+        "type": "password"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 6,
+        "module": "system-login",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/system-local-login",
+      "service": "system-local-login",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_shells.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "requisite",
+        "control_flags": null,
+        "line": 4,
+        "module": "pam_nologin.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 5,
+        "module": "system-auth",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 7,
+        "module": "pam_access.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 8,
+        "module": "pam_nologin.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 9,
+        "module": "system-auth",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 11,
+        "module": "system-auth",
+        "type": "password"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 13,
+        "module": "pam_loginuid.so",
+        "type": "session"
+       },
+       {
+        "args": [
+         "force",
+         "revoke"
+        ],
+        "control": "optional",
+        "control_flags": null,
+        "line": 14,
+        "module": "pam_keyinit.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 15,
+        "module": "system-auth",
+        "type": "session"
+       },
+       {
+        "args": [
+         "silent"
+        ],
+        "control": "optional",
+        "control_flags": null,
+        "line": 16,
+        "module": "pam_lastlog2.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 17,
+        "module": "pam_motd.so",
+        "type": "session"
+       },
+       {
+        "args": [
+         "dir=/var/spool/mail",
+         "standard",
+         "quiet"
+        ],
+        "control": "optional",
+        "control_flags": null,
+        "line": 18,
+        "module": "pam_mail.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 19,
+        "module": "pam_umask.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 20,
+        "module": "pam_systemd.so",
+        "type": "-session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 21,
+        "module": "pam_env.so",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/system-login",
+      "service": "system-login",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 3,
+        "module": "system-login",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 4,
+        "module": "system-login",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 5,
+        "module": "system-login",
+        "type": "password"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 6,
+        "module": "system-login",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/system-remote-login",
+      "service": "system-remote-login",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "sufficient",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_permit.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "read",
+        "line": 5,
+        "module": "system-auth",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 7,
+        "module": "pam_loginuid.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 8,
+        "module": "pam_limits.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 9,
+        "module": "pam_unix.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 10,
+        "module": "pam_permit.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 11,
+        "module": "pam_env.so",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/system-services",
+      "service": "system-services",
+      "tier": "etc",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "[success=done authtok_expired=bad new_authtok_reqd=bad maxtries=bad acct_expired=bad default=ignore]",
+        "control_flags": {
+         "acct_expired": "bad",
+         "authtok_expired": "bad",
+         "default": "ignore",
+         "maxtries": "bad",
+         "new_authtok_reqd": "bad",
+         "success": "done"
+        },
+        "line": 6,
+        "module": "pam_systemd_home.so",
+        "type": "-account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 7,
+        "module": "pam_unix.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 14,
+        "module": "pam_rootok.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 16,
+        "module": "pam_loginuid.so",
+        "type": "session"
+       },
+       {
+        "args": [
+         "force",
+         "revoke"
+        ],
+        "control": "optional",
+        "control_flags": null,
+        "line": 17,
+        "module": "pam_keyinit.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 18,
+        "module": "pam_namespace.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 19,
+        "module": "pam_systemd_home.so",
+        "type": "-session"
+       },
+       {
+        "args": [
+         "silent"
+        ],
+        "control": "optional",
+        "control_flags": null,
+        "line": 20,
+        "module": "pam_umask.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 21,
+        "module": "pam_systemd.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 22,
+        "module": "pam_unix.so",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "usr/lib/pam.d/systemd-run0",
+      "service": "systemd-run0",
+      "tier": "lib",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "absent",
+        "line": 3,
+        "module": "system-login",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 5,
+        "module": "pam_loginuid.so",
+        "type": "session"
+       },
+       {
+        "args": [
+         "force",
+         "revoke"
+        ],
+        "control": "optional",
+        "control_flags": null,
+        "line": 6,
+        "module": "pam_keyinit.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "include",
+        "control_flags": null,
+        "include_outcome": "absent",
+        "line": 7,
+        "module": "system-auth",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 8,
+        "module": "pam_umask.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "optional",
+        "control_flags": null,
+        "line": 9,
+        "module": "pam_systemd.so",
+        "type": "session"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 10,
+        "module": "pam_env.so",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "usr/lib/pam.d/systemd-user",
+      "service": "systemd-user",
+      "tier": "lib",
+      "truncated": false
+     },
+     {
+      "entries": [
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 2,
+        "module": "pam_unix.so",
+        "type": "auth"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 3,
+        "module": "pam_unix.so",
+        "type": "account"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 4,
+        "module": "pam_unix.so",
+        "type": "password"
+       },
+       {
+        "args": [],
+        "control": "required",
+        "control_flags": null,
+        "line": 5,
+        "module": "pam_unix.so",
+        "type": "session"
+       }
+      ],
+      "outcome": "read",
+      "path": "etc/pam.d/vlock",
+      "service": "vlock",
+      "tier": "etc",
+      "truncated": false
+     }
+    ],
+    "legacy": {
+     "entries": [],
+     "ignored": false,
+     "outcome": "absent",
+     "path": "etc/pam.conf"
+    },
+    "policies": {
+     "access": {
+      "outcome": "read",
+      "path": "etc/security/access.conf",
+      "rules": []
+     },
+     "faillock": {
+      "outcome": "read",
+      "path": "etc/security/faillock.conf",
+      "settings": {},
+      "unparsed": []
+     },
+     "nologin": {
+      "outcome": "absent",
+      "path": "etc/nologin"
+     },
+     "pwquality": {
+      "outcome": "absent",
+      "path": "etc/security/pwquality.conf",
+      "settings": {},
+      "unparsed": []
+     },
+     "securetty": {
+      "entries": [
+       "console",
+       "hvc0",
+       "tty1",
+       "tty2",
+       "tty3",
+       "tty4",
+       "tty5",
+       "tty6",
+       "ttyS0"
+      ],
+      "outcome": "read",
+      "path": "etc/securetty",
+      "truncated": false
+     },
+     "time": {
+      "outcome": "read",
+      "path": "etc/security/time.conf",
+      "rules": []
+     }
+    }
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
+  },
   "processes": {
    "data": {
     "boot_time_unix": 0,
@@ -2577,6 +4034,43 @@
     "message": "no SELinux on this host: no selinuxfs, no /etc/selinux/config, no selinux kernel parameter"
    },
    "status": "skipped"
+  },
+  "ssh": {
+   "data": {
+    "matches": [],
+    "overrides": [],
+    "servers": [
+     {
+      "binary": null,
+      "config_paths": [],
+      "detected_by": [
+       "config_dir"
+      ],
+      "engine": "openssh",
+      "id": "openssh:system",
+      "instance": "system",
+      "outcome": "absent"
+     }
+    ],
+    "settings": [],
+    "sources": [
+     {
+      "detail": "host key listing",
+      "outcome": "read",
+      "path": "etc/ssh",
+      "source": "openssh"
+     },
+     {
+      "detail": "no such file",
+      "outcome": "absent",
+      "path": "etc/ssh/sshd_config",
+      "source": "openssh"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
   },
   "sudo": {
    "data": null,

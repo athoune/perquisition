@@ -1,18 +1,19 @@
 # SPECS — perquisition
 
-Status: draft v0.16 (2026-12-05) — v1 scope is decided and **twenty-two**
+Status: draft v0.22 (2026-12-06) — v1 scope is decided and **twenty-five**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
-`accounts`, `provenance`, `supervisors`, `vhosts`): engine, contracts and
-collector code are feature-complete for them, and `make stubs` prints nothing.
+`accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`, `ssh`): engine,
+contracts and collector code are feature-complete for them, and `make stubs`
+prints nothing.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
 arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
-Changes in v0.16: §6.19 publishes the s6-rc **oneshot**, in `declared[].oneshot`.
+Changes in v0.22: §6.19 publishes the s6-rc **oneshot**, in `declared[].oneshot`.
 The ladder keyed on `run` and called it a longrun; an exported
 `lscr.io/linuxserver/baseimage-alpine:3.20` showed that v3 images keeping a v2
 layout carry `run` on their oneshots too, so seven healthy `init-*`
@@ -21,6 +22,67 @@ process. The flag is `true` on oneshots and omitted elsewhere, `expected` keeps
 its meaning (the manager starts it at boot) and `oneshot` adds the part that
 was missing (then it exits). Bundles stay unpublished, for the reason already
 written down: what a bundle starts is membership, not a service.
+Changes in v0.21: §6.25 (`ssh`) is implemented — the section specified in
+v0.19 lands, and the code forced two corrections the section now carries:
+`host_keys[].named_by` gains a third value, `not_loaded`, because a `HostKey`
+directive is authoritative over the conventional path — sshd loads only what
+the directives name, so a key sitting in `/etc/ssh` uninvited is dead weight the
+operator should see, and `default_path` would claim the daemon comes to load it —
+and the budget list gains a Match cap of 256, which the settings cap cannot
+imply: a `Match` line adds a row to `matches[]` without one in `settings[]`. The
+status paragraph, the list and §7 count it because the binary now links it. The
+golden baselines follow separately, as they did for `pam` and `auditd` (§11).
+Changes in v0.20: §6.24 (`auditd`) is implemented — the section specified in
+v0.18 lands, and the code forced four corrections the section now carries: the
+`kernel` and `declared` blocks are always present (an outcome of `denied` is a
+row, and a null block would erase it), `config.outcome` loses its `unparsable`
+value (parsing is line-granular and lives in `unparsed[]`), a rule row carries
+`keys[]` because auditctl allows more than one key, and every published array
+is `[]`, never `null`, on a refused tree. The status paragraph, the list and §7
+count it because the binary now links it. The golden baselines follow
+separately, as they did for `pam` (§11): a new collector key changes every
+baseline, and a baseline is only the host's that generated it.
+Changes in v0.19: §6.25 (`ssh`) is specified and **not yet implemented**, and
+§6.20 (`accounts`) gains a field it does not publish yet. The two halves are one
+decision: §6.25 publishes the SSH policy this host *declares* — `Include` expanded
+in place, first-obtained resolution, `Match` shadowing decided only where the file
+can decide it, host-key permissions — and detects dropbear without parsing it,
+while the credential half (`authorized_keys`) is §6.20's, because the account is
+the row and the key is its credential. A second owner for "which key logs in as
+this user" would be the five-status split §6.22 spent a section undoing. Neither
+section's §7 row moves until its collector does, and the status line keeps
+`twenty-three`: two sections landed, no collector key yet. The SSH section is
+numbered §6.25 because §6.24 is auditd's: the two were written in parallel, and a
+number is cheaper to take after one than to renumber under it.
+Changes in v0.18: §6.24 (`auditd`) is specified and **not yet implemented**. It is
+a new section rather than a §12 promotion, and like §6.23 it lands before the
+collector so the contract is reviewed on its own. It publishes the *policy* —
+the declared rules, the daemon configuration, and the kernel's own answer — and
+states seven things it refuses to claim (that the daemon runs, that a rule was
+loaded, that `-e 2` is in force, that a watch is effective, that a record is
+kept, that a plugin forwards, that two rule counts compare). Two implementation
+orders are fixed here because they are where a naive version is wrong: the
+`augenrules` hoist that decides what the declared policy even is, and the three
+distinct refusals of the audit netlink. The collector is the first whose
+privileged half no container can exercise; §6.24 says so, and §11.1 will owe the
+host rather than the fixture.
+Changes in v0.17: §6.23 (`pam`) is implemented — the section specified in v0.16
+lands unchanged, plus one sentence the code forced: a bare word in
+`faillock.conf` is a flag, not a parse error (`faillock.conf(5)`'s own example
+writes `silent` that way). The status paragraph, the list and §7 count it
+because the binary now links it. The golden baselines and the offline reference
+fixture follow separately: a new collector key changes every baseline, and a
+baseline is only the host's that generated it (§11).
+Changes in v0.16: §6.23 (`pam`) is specified and **not yet implemented**. It is
+a new section rather than a §12 promotion — the candidate list never named PAM —
+and it lands before the collector deliberately: the contract is reviewed without
+the code next to it, which is the order §6.21 could not have and §6.18 paid for.
+The section publishes the login *declaration* only, and says in six lines what it
+refuses to claim (that a service uses PAM, that the stack is the effective one,
+that a module is installed, that an account may log in, that a `pam.conf` has an
+effect, that an authentication happened). What it leaves out — effective-stack
+expansion, module presence, and the runtime of an authentication — is written
+down in §12 instead of being implied by an empty result.
 Changes in v0.15: §11.1 takes the 2026-12-04 **non-root** run of the same host —
 the one the v0.14 ledger named as the cheapest audit left. Six rows flip from
 fixture-only to observed, and the last consequence becomes the measured fact it
@@ -2390,10 +2452,11 @@ in §6.18, not twice.
 ### 6.20 Accounts (`accounts`)
 
 **Goal**: which accounts this host's files declare, which of them may log in,
-and which of them hold a privileged group. Three questions, three file reads,
-and no collector has ever answered any of them — `users: shells (/etc/passwd),
-locked accounts, sudo group membership` has sat in §12's candidate list since
-the first draft.
+with which credential, and which of them hold a privileged group. Four questions,
+four file reads — `/etc/passwd`, `/etc/group`, `/etc/shadow` when it is readable,
+and one `authorized_keys` per home — and no collector has ever answered any of
+them — `users: shells (/etc/passwd), locked accounts, sudo group membership` has
+sat in §12's candidate list since the first draft.
 
 **Why now**: `containers[].user` (§6.18) publishes the uid a container runs
 as, and a uid is not a verdict. On a host where the daemon has no user
@@ -2414,11 +2477,19 @@ lives.
   "users": [                              // sorted by (uid, name)
     { "name": "root", "uid": 0, "gid": 0, "home": "/root",
       "shell": "/bin/bash",               // verbatim; the verdict is the consumer's
-      "locked": null },                   // true | false | null — shadow was
+      "locked": null,                     // true | false | null — shadow was
                                            // refused (sources[]), so no row
                                            // claims a password state
+      "authorized_keys": [                // [] = looked, none; null = could not look
+        { "file": "root/.ssh/authorized_keys", "line": 2,
+          "type": "ssh-ed25519",          // verbatim; never a closed list
+          "fingerprint": "SHA256:…",      // recomputed over the public blob
+          "comment": "backup@laptop",     // verbatim, bounded; null when absent
+          "options": [ { "name": "from", "value": "10.0.0.0/8" },
+                       { "name": "restrict", "value": null } ] } ] },
     { "name": "svc-forgejo", "uid": 991, "gid": 991, "home": "/nonexistent",
-      "shell": "/usr/sbin/nologin", "locked": null }
+      "shell": "/usr/sbin/nologin", "locked": null,
+      "authorized_keys": [] }             // home absent: looked, nothing there
   ],
   "groups": [                             // sorted by (gid, name)
     { "name": "docker", "gid": 999, "members": ["mlecarme", "ci"] }
@@ -2443,6 +2514,42 @@ lives.
   a shadow that could not be read: reporting "I could not look" as "the
   password is set" is the same lie as its opposite, and it is the direction a
   lockout-hardening report happens to want.
+- **`authorized_keys` is read where the documented default says, and nowhere
+  else.** `.ssh/authorized_keys` and `.ssh/authorized_keys2`, resolved against
+  the user's `home` from `/etc/passwd` — the two paths `AuthorizedKeysFile` names
+  when nobody changed it. A host whose `sshd_config` points the lookup elsewhere
+  is published there (§6.25's `authorizedkeysfile` row) and joined in Phase 2:
+  reading that file here would give one fact two owners, and §3.1 forbids the
+  join inside the probe. `AuthorizedKeysCommand` is the same boundary from the
+  other side — what it *returns* is a runtime answer, and this collector
+  publishes files.
+- **A per-user `null` is the third value, and the one that matters.** `[]` means
+  the home was looked at and holds no key file — including a `nologin` account
+  whose home does not exist, which is a definite answer; `null` means it could
+  not be looked at — a `0700` home belonging to another uid, a home this process
+  cannot open. `[]` for "I could not look" would be the `locked` lie in a second
+  column, and it is the direction a "no keys are authorized" report happens to
+  want.
+- **The options are parsed, not split on commas.** `authorized_keys` separates
+  options with commas, but a quoted value may contain one (`command="a,b"`), so
+  `strings.Split(line, ",")` invents options out of a command line. Names are
+  published whole; `command` and `from` carry their value, because they decide
+  *what runs* and *who may offer the key*; `environment=` is published by name
+  only, because its value is by construction a variable some administrator
+  believed was secret (§6.15's allowlist discipline). A line the parser cannot
+  read is counted and its number published: `sshd` ignores such a line, but a
+  parser bug that dropped a valid key would make an account look safer than it
+  is, which is the asymmetry this collector refuses.
+- **The fingerprint is recomputed, never copied.** SHA-256 over the decoded blob,
+  base64 without padding, `SHA256:` prefix — the string `ssh-keygen -lf` prints,
+  so an operator compares it with the host's own output without a second tool.
+  The type stays verbatim (`ssh-rsa`, `ssh-ed25519`,
+  `ssh-ed25519-cert-v01@openssh.com`): a type list here would be the closed
+  vocabulary §6.8 warns about, and `ssh-dss` is a finding precisely because the
+  consumer, not the probe, knows it is dead.
+- **`comment` is verbatim and bounded.** It is attacker-influenced text on a host
+  nobody has audited yet, it is the field a human uses to recognise whose key it
+  is, and it is the reason a key row is readable at all.
 - **`groups` is where root-equivalence is published.** `docker`, `lxd`,
   `podman`, `sudo`, `wheel` — a member of the runtime's group reaches uid 0
   without a single password. The list is published whole rather than filtered
@@ -2459,7 +2566,8 @@ lives.
   a consumer that needs the directory asks for it another way rather than
   reading `users[]` as exhaustive.
 - **Budgets**: 4096 users, 1024 groups, 4096 members per group, 256 chars of
-  shell path (truncated, named in a note), 4 MiB per file. Over →
+  shell path (truncated, named in a note), 2 key files per home, 64 KiB per key
+  file, 4096 key rows, 4 MiB per file. Over →
   `partial`/`budget_exceeded`, the rows kept **after** sorting (§1.6, so two
   runs cut the same subset rather than whatever order the file happened to
   have), with our cap in the note (AGENTS rule 8). The row caps are
@@ -2474,13 +2582,17 @@ when it was consulted and is absent, with `sources[]` naming it — the line
 §6.15 draws and §6.19 repeats, since `skipped` is never the code for "nothing
 found"; `partial`/`not_found` when `/etc/passwd` was read but `/etc/group` was
 absent, because a root that declares accounts and no group file is not a system
-this tool knows; `partial`/`permission_denied` when `/etc/group` or
-`/etc/shadow` refused, with the path in `sources[]`. `gshadow` is never a
-fallback: the membership this collector publishes is `/etc/group`'s.
+this tool knows; `partial`/`permission_denied` when `/etc/group`, `/etc/shadow`
+or a home refused, with the path in `sources[]` — the first 64 refused homes by
+path are named and the note carries the total, so a thousand `0700` homes do not
+become a thousand rows. `gshadow` is never a fallback: the membership this
+collector publishes is `/etc/group`'s.
 
 **Non-root**: `/etc/passwd` and `/etc/group` are world-readable on every
 supported distro, so the inventory and the `docker` group are complete
-unprivileged; only `locked` needs root. That is a `partial`, not a skip —
+unprivileged; `locked` needs root, and so does `authorized_keys` for every home
+that is not the probe's own — an unprivileged run publishes the invoking user's
+keys and `null` for everybody else's. That is a `partial`, not a skip —
 `Privileged: true` in Meta says the *full* answer needs root, which is what the
 column in §7 is for.
 
@@ -2497,9 +2609,10 @@ config-level question of exactly §4's kind. Same paths, rooted at the image.
 candidate is spent by this section, and §6.18's `user` bullet is the reason it
 was written now rather than later.
 
-**Costs**: three file reads, no dependency, no exec, no walk — `/etc/passwd`,
-`/etc/group`, `/etc/shadow` when readable — and about 1 KiB of `data` on a
-normal host.
+**Costs**: three file reads, two `stat`s per account, one bounded read per key
+file that exists, no dependency, no exec, no walk — `/etc/passwd`, `/etc/group`,
+`/etc/shadow` and `~/.ssh/authorized_keys*` when readable — and a few KiB of
+`data` on a normal host.
 ### 6.21 Provenance (`provenance`)
 
 §6.20 is `accounts` (the host's own uid→account table), specified in the
@@ -3093,6 +3206,671 @@ request after regex, rewrite and middleware evaluation; which certificate is
 running state of any of it — which is `network`'s, `processes`'s and `systemd`'s,
 joined in Phase 2.
 
+### 6.23 PAM (`pam`)
+
+**Goal** (per user): what governs authentication and the opening of a session on
+this host — the `/etc/pam.d` stacks, a legacy `/etc/pam.conf`, and the files
+their modules read at login time. Declarations only: the configuration, never
+what an authentication did.
+
+**Why now**: §6.20 says which accounts exist and whether one is locked, §6.11
+says who reaches root without a password, and nothing says *by which mechanism*
+anyone authenticates. Without this section "may this account open a session?"
+stays `not_evaluable`, and a `pam_permit` in `sufficient` position, or a
+`pam_unix` carrying `nullok`, has no surface at all. The login path is also the
+surface a legacy host is most likely to have hand-edited and least likely to
+match its distribution's default.
+
+**What it does not claim.** Each line is a verdict this collector refuses to
+make, and the reason it publishes a token rather than a boolean:
+
+- **that a service uses PAM.** `UsePAM` lives in `sshd_config` (§6.25). A service
+  file with no caller is dead configuration, and the probe cannot see the caller.
+- **that the stack is the effective one.** `include` and `substack` are
+  published as edges with their target's outcome, never expanded (§3.1).
+  Type-filtered inclusion and a substack's jump semantics are exactly where a
+  wrong answer costs a login; the local phase resolves them once, with tests.
+- **that a module is installed.** The module directory is a build-time choice of
+  the distribution (`/lib/security`, `/lib64/security`, Debian's multiarch
+  `/usr/lib/<triplet>/security`), so resolving a name would be a guess, and a
+  wrong "missing" reads as a broken login.
+- **that an account may log in.** The shell and the lock state are §6.20's.
+- **that a present `/etc/pam.conf` has an effect.** Linux-PAM ignores it as soon
+  as `/etc/pam.d` exists. That is published as `ignored: true`, not omitted: an
+  administrator who edits `pam.conf` on such a host changed nothing, and the
+  nothing is the finding.
+- **that an authentication happened.** Counters, `lastlog`, `wtmp` and the
+  journal are runtime, root-only and volatile — a `logins` collector's surface
+  (§12).
+
+**Data**:
+
+```jsonc
+{
+  "dirs": [                        // sorted by path; the precedence order is etc < lib < share
+    {"path": "etc/pam.d", "outcome": "read", "files": 42, "truncated": false},
+    {"path": "usr/lib/pam.d", "outcome": "absent", "files": 0, "truncated": false}
+  ],
+  "files": [                       // sorted by (service, tier)
+    {"service": "sshd", "tier": "etc", "path": "etc/pam.d/sshd",
+     "outcome": "read", "truncated": false,
+     "entries": [                  // FILE ORDER — the stack is ordered, and so is this list
+       {"line": 1, "type": "auth", "control": "required", "control_flags": null,
+        "module": "pam_env.so", "args": []},
+       {"line": 2, "type": null, "control": "@include", "control_flags": null,
+        "module": "common-auth", "args": [], "include_outcome": "read"}
+     ]}
+  ],
+  "legacy": {"path": "etc/pam.conf", "outcome": "absent", "ignored": false, "entries": []},
+  "policies": {
+    "nologin":   {"path": "etc/nologin", "outcome": "absent"},
+    "securetty": {"path": "etc/securetty", "outcome": "read",
+                  "entries": ["tty1"], "truncated": false},
+    "access":    {"path": "etc/security/access.conf", "outcome": "read",
+                  "rules": [{"line": 12, "permission": "-", "users": "root", "origins": "tty1"}]},
+    "time":      {"path": "etc/security/time.conf", "outcome": "absent", "rules": []},
+    "faillock":  {"path": "etc/security/faillock.conf", "outcome": "read",
+                  "settings": {"deny": "5", "unlock_time": "600"}, "unparsed": []},
+    "pwquality": {"path": "etc/security/pwquality.conf", "outcome": "read",
+                  "settings": {"minlen": "12"}, "unparsed": []}
+  }
+}
+```
+
+- **Two include arities, because two spellings exist.** Upstream's control form is
+  four tokens (`auth include system-auth`) and takes only the included file's
+  lines of that type. Debian's libpam patch writes two (`@include common-auth`),
+  with no type, and splices the file's lines as they are. A parser fixed on four
+  fields loses half the Debian hosts this tool is aimed at; `type` is therefore
+  `null` on an `@include` row.
+- **`include_outcome` is a stat of the edge, not an expansion of it.** The target
+  is resolved the way PAM resolves a service name: each configuration directory
+  in precedence order, first match wins — which is why an include from
+  `/usr/lib/pam.d/systemd-user` to `system-login` lands on
+  `/etc/pam.d/system-login` on an Arch host — or as itself when the token is
+  absolute. A target no directory carries is published `absent`. A stack that
+  points at a file nobody installed fails every authentication for that service,
+  and that fact has nowhere else to live.
+- **`control_flags` is the bracketed control, parsed.** `[success=1
+  default=ignore]` becomes an object; `null` says "simple keyword". The actions
+  themselves are never interpreted: `1` is a jump count, and which way it jumps
+  depends on the PAM function being called.
+- **Arguments are tokenised, not split.** The man page allows an argument to carry
+  spaces when it is bracketed (`[query=select … ]`), with `\]` as its escape, and
+  the control field uses the same brackets. `args[]` keeps them whole and in
+  order.
+- **The `-` is published verbatim**, on whichever field carries it. Its position
+  varies by distribution convention, and interpreting it would be the guess this
+  section refuses.
+- **Precedence is the sort order.** `/etc/pam.d` overrides `/usr/lib/pam.d`,
+  which overrides `/usr/share/pam/pam.d`; `files[]` is sorted by `(service,
+  tier)` and `"etc" < "lib" < "share"` alphabetically, so the shadowed file is
+  the next row rather than a field a consumer must be taught. A file whose name
+  is not lowercase is published with a note: PAM never loads it, and the filename
+  is the service name.
+- **`entries[]` and `args[]` are the one place AGENTS rule 5 does not apply.**
+  Sorting a PAM stack destroys the fact it carries. The arrays are ordered by the
+  file and therefore deterministic, which is the rule's intent; the exception is
+  stated here as §3.1 stated its own for PIDs.
+- **There is no `sources[]`.** Every path consulted is either a `dirs[]` row, a
+  `files[]` row or a `policies` block, and each carries its own `outcome` — the
+  vocabulary of §6.13, plus `present` for `/etc/nologin`, which is a message and
+  not a policy. A second list would be a second truth about the same reads.
+- **`policies` are read from a fixed path list, which is also a secret boundary.**
+  `access.conf` and `time.conf` are published as three and four verbatim tokens:
+  matching origins (`(group)`, `@netgroup`, CIDR, tty globs) is a judgment.
+  `faillock.conf` and `pwquality.conf` share one `key = value` parser, because
+  publishing "`pam_faillock` is in the stack" while `deny = 0` disables it would
+  be a lockout rule reporting clean. The bare-flag form those files use —
+  `faillock.conf(5)`'s own example writes `silent` with no value — is published
+  as a setting with an empty value: the key's presence is the fact, and writing
+  `1` would be a value the file never wrote. Nothing outside the list is opened:
+  `/etc/raddb/server` (a RADIUS shared secret) and `/etc/security/opasswd` (old
+  hashes) are module configuration the audit does not need.
+- **Budgets**: 256 files per directory, 64 KiB per file, 2048 entries per file,
+  256 KiB per policy file, 512 `securetty` entries. Over → `partial`/
+  `budget_exceeded` with our cap in the note (AGENTS rule 8). The listing skips
+  what PAM skips — a name starting with `.` or ending in `~` — and counts them.
+- **Directory absence is not file absence.** `skipped`/`not_found` only when none
+  of the three directories and no `pam.conf` exists (an Alpine host without
+  linux-pam), and the message names all four paths; a directory that was
+  enumerated and is empty is `ok` with `files: []`.
+
+**Status**: `ok` when every consulted path answered; `partial`/`permission_denied`
+when a file or directory refused, named in its own row; `partial`/`parse_error`
+when a line is not one of the two forms, with the count and the first line number
+— and the consequence, because Linux-PAM treats an unparsable line as a failure
+of that service rather than as a comment.
+
+**Non-root**: complete. `/etc/pam.d` and `/etc/security/*.conf` are world-readable
+on the distributions this tool targets; a hardened tree degrades per file, which
+is a `partial` naming the path, never a skip. `Privileged: false`.
+
+**Offline (`--root`)**: `RuntimeOnly: false`. A mounted image carries its own
+login stack, and "how would this image authenticate" is a config-level question
+of exactly §4's kind.
+
+**Meta**: `Priority` 50 (nothing joins on it inside the probe), `RuntimeOnly:
+false`, `Privileged: false`, not prerequisite, not exclusive.
+
+**Envelope consequence**: a new collector key — `probe.version` moves and one
+`DATA-CHANGELOG.md` row appears at the version that first ships it;
+`schema_version` does not move (`results` is open in the schema). §7 gains its
+row with the collector, not with this section.
+
+**Costs**: four directory consultations and ~30–80 small file reads, no exec, no
+dependency, no walk, about 20–60 KiB of `data` on a Debian host.
+
+### 6.24 Linux audit (`auditd`)
+
+**Goal** (per user): what this host *records about itself* — the rules the kernel
+audit subsystem was given, the daemon configuration that decides what happens to
+those records when something goes wrong, and the kernel's own answer on whether
+any of it is switched on. The name is the daemon's because it is the word an
+operator types; the subject is the **policy**, and a policy can be configured for
+a host whose daemon never read it.
+
+**Why now**: `systemd` (§6.1) says whether `auditd.service` is active,
+`processes` (§6.17) says whether the process exists, `packages` (§6.10) says
+whether the package is installed, and not one of them can answer the question
+that matters — *is this host auditing, and what*. Four facts have nowhere else to
+live:
+
+- A running daemon with `-e 0` audits nothing, and `systemd` still reports the
+  unit active.
+- A kernel with auditing enabled and no registered reader fills its queue and
+  drops records; `lost` counts them, and only the kernel holds the number.
+- A host can carry forty watches **and** `-a never,task`, which makes every new
+  process skip every rule. Upstream ships it as `10-no-audit.rules`; auditctl(8)
+  documents it under "DISABLED BY DEFAULT" and tells the administrator to look
+  for it by hand when rules "are not matching when they should". That is the
+  auditd form of the defect §6.23 names: configuration that looks like a policy
+  and is not one.
+- `auditd.service` declares `Wants=audit-rules.service` — a weak dependency, with
+  the upstream comment that a rules failure "will not fail starting the main
+  service". A host whose rules never loaded is a supported state, not a broken
+  one, and nothing in the audit can see it.
+
+**What it does not claim.** Each line is a verdict this section refuses to make.
+
+- **that the daemon runs.** `systemd` owns the unit, `processes` owns the
+  process. `kernel.daemon_pid` is a different fact, published because it is the
+  *reader the kernel registered*: `0` means nobody drains the queue, whatever the
+  service manager believes.
+- **that a declared rule was loaded.** The declared stream is what a file asks
+  for; the kernel's rule count is what it got. `auditctl -R` executes a stream
+  line by line and stops at the first error unless `-c` or `-i` says otherwise,
+  so one bad line unloads everything after it — which is why an unparsable line
+  is a `parse_error` with a consequence, not a warning.
+- **that `-e 2` is in force.** Immutability is kernel state, only clearable by a
+  reboot (auditctl(8)). The file records that somebody asked for it; `state` is
+  the kernel's answer and nothing else.
+- **that a watch is effective.** Watch resolution, `-W`/`-d` removals and the
+  resolved set are deferred (§12): a removal deletes a rule only when it matches
+  "exactly", in auditctl(8)'s own words — every field name and value — and
+  reimplementing that comparison is not a field of this collector. The stream is
+  published; the resolved set is not invented.
+- **that a record is kept.** `max_log_file_action`, `space_left_action`,
+  `disk_full_action` and `flush` are promises about a disk nobody measures here
+  (§12).
+- **that a plugin forwards anything.** `plugins.d` and `audisp` are a second
+  process contract, deferred (§12).
+- **that two counts are comparable.** `AUDIT_LIST_RULES` counts what the kernel
+  holds *after* auditctl's own expansion — `-w /etc/shadow -p wa` becomes one
+  rule per matching syscall — so `kernel.loaded_rules` is published as a number
+  and compared to nothing. `0` with `enabled != 0` is the finding; 37 against 37
+  would be a coincidence.
+
+**The declared policy is not the file order.** `auditd` does not read
+`/etc/audit/rules.d`; the service runs `augenrules`, which builds
+`/etc/audit/audit.rules` from it, and augenrules is not `cat`:
+
+- files are sorted with **`sort -zV`** (version order), not lexicographically:
+  `2-early.rules` precedes `10-base.rules` although a plain sort inverts them;
+- blank lines, comments and a trailing `\r` are dropped;
+- the **last** bare `-D` is emitted first, then the last `-b`, then the last
+  `-f`, and the last `-e` **last**; a `-D` carrying options stays where it is.
+
+Two consequences, and both correct the obvious implementation. A `-e 2` in
+`11-immutable.rules` followed by watches in `99-site.rules` is hoisted *behind*
+those watches, so the site's rules do load and the host then locks; a replay in
+file order would publish "the rules after the lock never loaded" and be wrong.
+And because the hoist puts the last bare `-D` on the first line, no
+`-a never,task` in the stream can be deleted by it — `never_task` is a presence
+test over the hoisted stream, not a replay.
+
+`basis` names the file `stream[]` was built from: `rules.d`, or `audit.rules` on a
+host with no fragment directory. When both exist and `audit.rules` does not carry
+augenrules' `## This file is automatically generated` header, the two files claim
+the policy and we cannot tell which one the init script loaded — that choice lives
+in `ExecStart`, which §6.1 refuses to publish. `artifact.generated: false` is
+published as the disagreement; `in_sync` compares our own recomputation against
+the artifact's stream, and is `null` on a hand-maintained file.
+
+**The kernel half is one socket and three refusals.** `AUDIT_GET` and
+`AUDIT_LIST_RULES` are `AF_NETLINK`/`NETLINK_AUDIT` messages — the family `ip`
+(§6.16) already uses, and the write-and-socket contract of §11 admits by name.
+They are not available to everyone, and the three refusals are three facts:
+
+| errno | cause | published as |
+|---|---|---|
+| `EPROTONOSUPPORT` | the kernel was built without `CONFIG_AUDIT` | `unsupported`; the only evidence that audit is *absent* |
+| `ECONNREFUSED` | not the initial **user** namespace (a container) | `unsupported`, note naming the namespace |
+| `EPERM` | not the initial **pid** namespace, or no `CAP_AUDIT_CONTROL` | `denied`, note naming both candidates |
+
+The kernel answers `ECONNREFUSED` in a container deliberately — so that PAM stacks
+do not reject logins on a host without audit — and `auditctl` turns that into "The
+audit system is disabled". A collector that copied the sentence would publish a
+disabled host it never saw; `state: "disabled"` requires `enabled: 0` from the
+kernel and nothing else.
+
+There is no exec tier. `auditctl -s` asks the same socket with the same
+capability and answers in a human format: one more grammar to parse and one more
+binary to miss, for a subset of what the socket already returns.
+
+**Data**:
+
+```jsonc
+{
+  "state": "locked",                 // locked|enabled|disabled|unknown — kernel only
+  "kernel": {                        // always present: `outcome` carries the refusal
+    "outcome": "read",               // read|denied|unsupported|offline|failed
+    "enabled": 2,                    // 0 off | 1 on | 2 locked — the primitive `state` derives from
+    "failure": 1,                    // 0 silent | 1 printk | 2 panic
+    "daemon_pid": 812,               // the reader the kernel registered; 0 = nobody drains the queue
+    "rate_limit": 0,                 // records/second, 0 = no limit
+    "backlog_limit": 8192,
+    "backlog": 0,                    // records queued right now
+    "lost": 0,                       // records the kernel dropped since boot
+    "backlog_wait_time": 6000,
+    "loaded_rules": 37               // AUDIT_LIST_RULES count, compared to nothing
+  },
+  "declared": {                      // always present: `source`/`artifact` carry the outcomes
+    "basis": "rules.d",              // rules.d|audit.rules|null: where `stream[]` came from
+    "source": {"path": "etc/audit/rules.d", "outcome": "read", "files": 4,
+               "truncated": false},
+    "artifact": {"path": "etc/audit/audit.rules", "outcome": "read",
+                 "generated": true, "in_sync": true},
+    "enabled": 2,                    // the last `-e` after the hoist
+    "failure": 1,
+    "backlog": 8192,
+    "rate_limit": 0,
+    "loginuid_immutable": false,     // a line in the stream asks for it, or none does
+    "never_task": true,              // `-a never,task` in the hoisted stream
+    "count": 37,                     // rows in `stream[]`; `unparsed[]` is counted apart
+    "truncated": false,              // our budget cut the stream (AGENTS rule 8)
+    "stream": [                      // FILE ORDER after the hoist: the sequence is the fact
+      {"file": "etc/audit/rules.d/10-base-config.rules", "line": 8,
+       "kind": "watch", "op": "add",
+       "text": "-w /etc/shadow -p wa -k identity",
+       "path": "etc/shadow", "perm": "wa", "keys": ["identity"]},
+      {"file": "etc/audit/rules.d/10-base-config.rules", "line": 12,
+       "kind": "control", "op": null, "text": "-D",
+       "control": {"option": "-D", "value": null}},
+      {"file": "etc/audit/rules.d/30-exec.rules", "line": 3,
+       "kind": "syscall", "op": "add",
+       "text": "-a always,exit -F arch=b64 -S execve -k exec",
+       "action": "always", "list": "exit", "syscalls": ["execve"], "keys": ["exec"]}
+    ],
+    "keys": ["exec", "identity"],    // sorted, distinct
+    "unparsed": [                    // file order, never dropped
+      {"file": "etc/audit/rules.d/50-site.rules", "line": 9,
+       "text": "-F nonsense",
+       "reason": "no recognised option before the first field"}
+    ]
+  },
+  "config": {
+    "path": "etc/audit/auditd.conf",
+    "outcome": "read",               // read|absent|denied|failed — a bad line is
+                                     // in `unparsed[]`, not an unparsable file
+    "settings": {                    // local keys only; typed where the grammar is closed
+      "local_events": true, "write_logs": true, "log_file": "/var/log/audit/audit.log",
+      "log_format": "ENRICHED", "log_group": "root", "flush": "INCREMENTAL_ASYNC",
+      "freq": 50, "num_logs": 5, "max_log_file": 8, "max_log_file_action": "ROTATE",
+      "space_left": "75", "space_left_action": "SYSLOG",
+      "admin_space_left": "50", "admin_space_left_action": "SINGLE",
+      "disk_full_action": "SUSPEND", "disk_error_action": "SUSPEND",
+      "q_depth": 2000, "overflow_action": "SYSLOG"
+    },
+    "unparsed": [{"line": 7, "reason": "longer than 160 characters: auditd skips the line"}]
+  },
+  "boot": {"path": "proc/cmdline", "outcome": "read", "audit": null}
+}
+```
+
+- **`state` is one word because Phase 2 branches on it**, and it has one source.
+  `locked` is `-e 2`, `enabled` is `1`, `disabled` is `0`; anything else is
+  `unknown`. When the kernel is readable and disagrees with a known
+  `declared.enabled`, a note carries both — the kernel is the truth, the file is
+  the intent, and §6.7's rule applies unchanged.
+- **Paths are root-relative**, like every other section (§6.22), and `text` is the
+  rule as written: that is the string an administrator will search for.
+- **`kind` is the auditctl family**, and `op` says what the line does to it:
+  `control` for the options that configure the subsystem (`-D`, `-e`, `-f`, `-b`,
+  `-r`), `watch` for `-w`/`-W`, `syscall` for `-a`/`-A`/`-d`/`-S`/`-F`. `op` is
+  `add` (`-a`, `-w`), `prepend` (`-A`) or `remove` (`-W`, `-d`), because `-A` and
+  `-a` differ in evaluation order and `-W` removes rather than adds. A row that
+  cannot be placed goes to `unparsed[]` with its line, and the status follows.
+- **A row carries `keys[]`, not a `key`.** auditctl(8): "You may have more than
+  one key on a rule", so a single field would publish one and drop the rest. Out
+  of `-F` the typed fields are `path`, `dir`, `perm` and `key` — the modern watch
+  spelling is `-a always,exit -F path=… -F perm=wa`, and those four are what an
+  audit branches on; the other fields stay in `text`, verbatim.
+- **Every published array is an array.** `stream[]`, `keys[]`, `unparsed[]` and
+  `config.unparsed[]` are `[]` on a host where nothing was read, never `null` —
+  the 0.9.1 lesson, learned on `coverage.managers`, restated here because a
+  refused tree is exactly the host that would publish nulls.
+- **`enabled`, `failure`, `backlog` and `rate_limit` are the last assignment of
+  that option in the hoisted stream** — which is what auditctl does with them,
+  and what the hoist exists to guarantee. The row that set each one is in
+  `stream[]` with its `file` and `line`; a second `_origin` field would be a
+  second truth about the same line. `loginuid_immutable` and `never_task` are
+  presence switches: `false` means no line asks for it, never that the kernel
+  lacks it.
+- **`settings` is a closed allowlist of local keys.** The remote half
+  (`tcp_listen_port`, `transport`, `tls_*`, `krb5_*`, `distribute_network`,
+  `action_mail_acct`) is not read: it is a different question, and `network` and
+  `vpn` own the transport facts (§12). Keys outside the list are ignored by name.
+- **`yes`/`no` becomes a boolean and a decimal becomes a number**; `space_left`
+  and `admin_space_left` stay strings because auditd accepts `5%` there, and
+  turning that into a number would invent a partition size.
+- **The 160-column rule is the daemon's**, not ours: auditd.conf(5) says a longer
+  line "will be skipped", so publishing it as configuration would publish
+  something the daemon never read. It goes to `unparsed[]`.
+- **The union in the kernel's reply is one field, not two.** `struct audit_status`
+  overlays the deprecated `version` with `feature_bitmap`; on any kernel that sets
+  the bitmap, publishing `version` would publish it under a name that means
+  something else. Only the bitmap is read, and it is not published: no consumer
+  asks.
+- **`mask` is not a reply field.** It names the fields a *request* sets
+  (`AUDIT_SET`); the reply zeroes the structure and fills every member, so there
+  is no absent-field logic on the way in: a zero `backlog` is a zero.
+- **`boot.audit` is the kernel command line's `audit=` value, verbatim**, because
+  `audit=0` makes `auditd.service` unschedulable — the unit carries
+  `ConditionKernelCommandLine=!audit=0` — so the daemon is not even attempted.
+  `null` means the parameter is absent, which is the default boot, not a disabled
+  host.
+
+**Status**: `ok` when every consulted path answered and the kernel either answered
+or did not exist to be asked; `partial`/`permission_denied` when `/etc/audit` or
+`auditd.conf` refused — the outcomes carry the refusal and the typed fields stay
+`null`, because "there are no audit rules" and "I could not look" are the two
+answers this collector must never confuse (AGENTS rule 8); `partial` with
+`unsupported` or `permission_denied` when the socket refused, the declared half
+being complete; `partial`/`parse_error` when a line matched no form, with the
+count, the first `file:line`, and the consequence above; `partial`/
+`budget_exceeded` when one of our caps fired, the cap named in the message;
+`skipped`/`not_found` when `/etc/audit` is absent **and** the kernel answered
+`EPROTONOSUPPORT` — or when an image carries no audit at all, the same evidence
+rule as §6.23's, with the three paths named in the message. A missing tree plus
+a refusal is not absence of audit.
+
+**Budgets**: 64 fragments, 64 KiB per file, 4096 stream rows, 32 unparsed rows
+kept with the dropped count in the message, 256 keys sorted then cut, 4096
+counted rules from the kernel. Over any of them → `partial`/`budget_exceeded`
+with our cap in the note (AGENTS rule 8).
+
+**Non-root**: `Privileged: true`. RHEL's packaging gives `/etc/audit` mode 0750
+`root:root`, `auditd.conf` 0640 and the seeded `rules.d/audit.rules` 0600
+(audit.spec), so an unprivileged probe cannot traverse the directory at all. A
+directory shipped 0755 lets the listing through and refuses the reads per file —
+a different row (`denied` on `config`, not on `source`), and both are published
+as they are. `Stat`/`ReadDir` and their errno, never `Exists()`: it returns
+`false` on `EACCES`, which would publish "auditd is not installed" about a host
+that refused us.
+
+**Offline (`--root`)**: `RuntimeOnly: false`. `kernel` carries
+`outcome: "offline"`, `state` is `unknown`, `boot.outcome` is `offline`, and
+`declared` and `config` are complete: an image's audit policy is a config-level
+question of §4's kind, and "this image would audit nothing until somebody starts
+the daemon" is the answer it supports.
+
+**Meta**: `Priority` 50, `RuntimeOnly: false`, `Privileged: true`, not
+prerequisite, not exclusive.
+
+**Coverage, stated before the code exists.** No golden case can exercise the
+success path of the kernel half: `AUDIT_GET` is answered only in the initial user
+and pid namespaces with `CAP_AUDIT_CONTROL`, and every container baseline runs
+outside both. What every golden *does* exercise is the refusal — `ECONNREFUSED`
+in a container — which is why the refusal is a closed outcome rather than an
+error string. The success path is one decoder over `struct audit_status` and one
+`AUDIT_LIST_RULES` count; the decoder is unit-tested against a hand-built reply,
+and the round-trip is named as owed in §11.1 with the collector, not claimed
+here.
+
+**Envelope consequence**: a new collector key — `probe.version` moves and one
+`DATA-CHANGELOG.md` row appears at the version that first ships it;
+`schema_version` does not move (`results` is open in the schema). §7 gains its
+row with the collector, not with this section.
+
+**Costs**: five to eight path consultations, ~4–70 small file reads, two netlink
+round-trips, no exec, no dependency, no walk, a few KiB of `data` except on a host
+with a very large rule set.
+
+### 6.25 SSH server (`ssh`)
+
+**Goal** (per user): the SSH policy this host *declares* — which server implements
+it, which files are in force, which of their lines are dead, and whether the host
+keys would let the daemon start. OpenSSH is parsed; a dropbear server is detected
+and published, not parsed.
+
+**Why this is not a `grep`.** `sshd_config(5)` opens with the rule that decides
+every other one: *"for each keyword, the first obtained value will be used"*, and
+`Include` is expanded **in place**, glob matches in lexical order, relative paths
+resolved against `/etc/ssh`. Debian, Ubuntu, Fedora **and Alpine** ship
+`Include /etc/ssh/sshd_config.d/*.conf` *before* the directives of the main file;
+Alpine's `include-config-dir.patch` says so in the comment it adds: "to allow the
+snippets to override directives set in this file". A reader that appends includes
+at the end inverts the effective policy on those distributions and reports the
+dead `PasswordAuthentication yes` as the live one. That is the fact this section
+exists for: `grep` cannot tell a live line from a dead one, and the dead one is
+what a 3 a.m. reader trusts.
+
+**Why one collector and not two.** *Who may log in over SSH, under which policy*
+is one fact whatever implements it; two `results` keys would publish two statuses
+for one question, which is the split §6.22 spent a section undoing. OpenSSH is
+parsed. Dropbear has no configuration file — `/etc/conf.d/dropbear` and
+`/usr/sbin/dropbear ${DROPBEAR_OPTS}` are an argv grammar with server-side
+defaults of its own — so it is published as a `servers[]` row with `outcome:
+"not_parsed"` that forces `partial`, never as an empty list and never as a silent
+absence. That is §6.22's traefik-provider rule, applied to a server instead of a
+provider.
+
+**The grammar, and the rules a naive reader gets wrong.**
+
+| Rule | Consequence for the collector |
+|---|---|
+| first obtained value wins; `Include` expanded in place, lexical glob order, relative paths under `/etc/ssh` | the winner is decided by *read order*, so `config_paths` is published in that order rather than sorted |
+| `Match` opens a block whose keywords apply only to matching connections | published as `matches[]`; every setting carries `scope: global` or `scope: match:<id>` |
+| a keyword already obtained earlier cannot be overridden inside `Match` | `status: "shadowed"` **only when the file can prove it** — the earlier occurrence is global, or is in the same block. Two different `Match` blocks may overlap (`User` × `Address`), and no file can say which wins: `status: "ambiguous"`, published without a verdict (the `unresolved_aliases` discipline of §6.11) |
+| no line continuation; `#` is a comment **only** at the start of a line; keywords are case-insensitive, arguments are case-sensitive | `PasswordAuthentication no # why` is a broken line whose argument is `no # why`, and is published as such rather than silently repaired |
+
+**Arity is modelled for a closed list, and the list is closed in this build.**
+`Port`, `ListenAddress`, `HostKey`, `AcceptEnv`, `Subsystem`, `AllowUsers`,
+`AllowGroups`, `DenyUsers` and `DenyGroups` accumulate (`status:
+"accumulated"`); for every other keyword in the table, first-obtained applies,
+and that judgment is only made for a keyword whose man page entry describes a
+single value. A keyword outside the table — or one whose arity the man page
+leaves to the implementation, which is `AuthorizedKeysFile`'s case — is
+published verbatim with `status: "unmodelled"`, never dropped. An unknown keyword
+is our limit, not a fact about the host (§6.8's lesson, applied to a vocabulary
+upstream keeps growing).
+
+**`Match` is published, not evaluated.** Criteria need the account list and the
+client addresses, and the answer is combinatorial. What is decidable from the
+file is published; what is not is published without a verdict. The question "may
+this keyword appear inside `Match`?" is not judged either: that list grows between
+releases (`RefuseConnection` is recent), so a 2026 list applied to an older binary
+would be a wrong positive. *`sshd` refuses its own configuration* is a fact only
+the binary can state, and that is §12's.
+
+**Defaults are not invented.** Nothing here says `PasswordAuthentication` is `yes`
+because this year's man page says so. A keyword the host never sets is absent from
+`settings[]`, and that absence is the truth; the mapping version ↔ defaults needs
+the packaged version and belongs to the local phase, for the same reason the EOL
+base does (§12). A hard-coded defaults table would be the stale table
+`/etc/services` already is.
+
+**Host keys: `stat`, and the `.pub` only.** `ssh_host_*_key` is stat'ed for mode
+and ownership and **never opened**; `ssh_host_*_key.pub` is read for its one line,
+which yields the type and the SHA-256 fingerprint. `sshd(8)` states that the daemon
+does not start when a private host key is group- or world-accessible, so
+`permissions_ok` is published; ownership is published as `owned_by_root` and not
+judged, because the man page says such files "should" be root-owned, not that the
+daemon refuses otherwise. A `HostKey` directive is authoritative over the
+conventional name, so `named_by` says which of the two named the key: a key in
+force that the directory listing would not have found is the finding.
+
+**Alpine, and any `conf.d` that can move the configuration.** The Alpine packaging
+reads `/etc/conf.d/sshd`, whose `cfgfile=` and `command_args=` can point the daemon
+at another file or add `-o` overrides. That file is shell, and §6.1 already refuses
+`ExecStart` for the same reason: this collector publishes the declaration
+(`overrides[]`, `in_force: null`) and never evaluates it. A declared override
+forces `partial`, because the file we read may not be the file in force. Alpine
+also ships `AllowTcpForwarding no`, `GatewayPorts no` and `X11Forwarding no`
+uncommented; nothing is coded for that — the resolver reports them as declared,
+and the fixture pins it.
+
+**Declared, not observed, and never "running".** `Port`/`ListenAddress` are
+settings; whether a socket listens is §6.9's, and whether the service is enabled or
+up is §6.2's and §6.19's. `/etc/ssh/ssh_config` is the *client* configuration and
+is not a fact about this host's SSH server.
+
+**Data**:
+
+```jsonc
+{
+  "servers": [                          // sorted by (engine, instance)
+    { "id": "openssh:system",           // <engine>:<instance>
+      "engine": "openssh",              // openssh|dropbear
+      "instance": "system",             // one daemon per host in this cut
+      "binary": "usr/sbin/sshd",        // null when the path does not exist
+      "config_paths": [                 // READ ORDER, not sorted: the order is the fact
+        "etc/ssh/sshd_config.d/50-hardening.conf",
+        "etc/ssh/sshd_config" ],
+      "outcome": "read",                // read|denied|absent|not_parsed
+      "detected_by": [ "binary", "config" ],   // sorted; what proves the server is there
+      "host_keys": [                    // sorted by path
+        { "path": "etc/ssh/ssh_host_ed25519_key",
+          "type": "ed25519",            // from the file name; an unknown type is published verbatim
+          "named_by": "default_path",   // directive|default_path|not_loaded — how sshd
+                                        // comes to load it, or does not: a HostKey
+                                        // directive is authoritative, so a key it
+                                        // does not name is not loaded
+          "public": true,               // the .pub exists (a stat, not a parse)
+          "fingerprint": "SHA256:…",    // over the public blob; null when .pub is absent or unreadable
+          "mode": "0600",               // 4-digit octal string, never a number
+          "owned_by_root": true,        // null when the stat is refused
+          "permissions_ok": true } ] } ],   // false when group/world-accessible (sshd(8))
+  "settings": [                         // sorted by (keyword, scope, origin.path, origin.line)
+    { "keyword": "permitrootlogin",     // lowercased: the keyword is case-insensitive
+      "verbatim": "PermitRootLogin no", // the line as read, trimmed
+      "args": ["no"],                   // tokenised, quotes stripped
+      "scope": "global",                // global|match:<id>
+      "status": "shadowed",             // effective|shadowed|accumulated|ambiguous|unmodelled
+      "shadowed_by": { "path": "etc/ssh/sshd_config.d/50-hardening.conf",
+                       "realpath": "etc/ssh/sshd_config.d/50-hardening.conf",
+                       "line": 3 },
+      "origin": { "path": "etc/ssh/sshd_config",
+                  "realpath": "etc/ssh/sshd_config", "line": 41 } } ],
+  "matches": [                          // sorted by id; id is the read-order index
+    { "id": 1, "criteria": "User alice", "args": ["User", "alice"],
+      "origin": { "path": "etc/ssh/sshd_config",
+                  "realpath": "etc/ssh/sshd_config", "line": 55 } } ],
+  "overrides": [                        // /etc/conf.d declarations; [] where none
+    { "path": "etc/conf.d/sshd", "line": 4, "kind": "cfgfile",   // cfgfile|args|binary
+      "variable": "cfgfile", "args": ["/etc/ssh/other.conf"],
+      "in_force": null } ],             // never true/false in this cut: that needs a shell
+  "sources": [                          // sorted by (source, path) — files opened or refused
+    { "source": "openssh", "path": "etc/conf.d/sshd", "outcome": "read" },
+    { "source": "openssh", "path": "etc/ssh/sshd_config.d", "outcome": "read",
+      "detail": "directory present; the Include glob matched no file" } ]
+}
+```
+
+- **`config_paths` is in read order, and that is the one list this collector does
+  not sort.** Which occurrence wins is decided by that order; a sorted list would
+  be the same information with its meaning removed. It is deterministic on the
+  same tree, which is what §1.6 asks of an array.
+- **Paths we open are root-relative; a path inside a directive's value is
+  verbatim.** `etc/ssh/sshd_config` is the §6.22 spelling of an artefact; the
+  `cfgfile` argument above keeps its leading slash because it is data read from
+  the file, not a path this collector opened.
+- **`sources[]` is the files opened or refused**, not every path touched: a host
+  key the collector only stat'ed lives in `host_keys[]`, a binary in
+  `servers[].binary`, and the proof that a server is there in `detected_by`. One
+  fact in two places is how a reader learns to distrust both.
+- **`keyword` is lowercased, `verbatim` is not.** Keywords are case-insensitive
+  and arguments are not, so the key a consumer filters on has one spelling and
+  the line keeps its own.
+- **`args[]` is tokenised, not split.** A double-quoted argument carries spaces;
+  `strings.Fields` truncates `AuthorizedKeysCommand` arguments, and silent
+  truncation in a security policy is the wrong kind of cheap.
+- **`shadowed_by` points at the winner**, not merely at its keyword: a consumer
+  that wants to say "this line is dead because of that one" has both origins and
+  nothing to re-derive.
+- **`host_keys[].type` is not a closed list.** It is read from the file name, and
+  a name this build has never heard of (`ssh_host_mldsa44_ed25519_key` is already
+  in `sshd(8)`) is published verbatim rather than dropped.
+- **A `HostKey` directive outside the conventional directory is published twice**:
+  once as the setting that names it, once as the key it proves exists. The second
+  row exists only because the first does, and both carry their own origin.
+- **Budgets**: 64 configuration files, 1 MiB per file, include depth 16, 64 host
+  keys, 2048 settings, 256 Match blocks — the last one a cap the settings budget
+  cannot imply, because a `Match` line adds a row to `matches[]` without one in
+  `settings[]`. Over → `partial`/`budget_exceeded` with our cap in the note
+  (AGENTS rule 8). A file cut by the cap is `failed` in `sources[]`, the cap named,
+  and is **not parsed**: half a policy file can invent a grant the host never made
+  (the §6.11 rule for a truncated sudoers).
+- **A glob this build cannot expand is named, not swallowed.** `Include` takes
+  `glob(7)` patterns; the subset implemented is the one the shipped files use
+  (`*`, `?`, bracket expressions — no `**`). A pattern outside it is published
+  `not_attempted` with the pattern and forces `partial`: the alternative is an
+  include that silently matched nothing, which reads exactly like a host that never
+  wrote one.
+- **A directory that exists and holds no drop-in is `ok`, not `absent`.** The
+  `sources[]` row distinguishes "the packaging created `sshd_config.d` and nothing
+  is in it" from "this host has no such directory", which is how a reader tells a
+  distribution default from a local change.
+
+**Status**: `ok` when every consulted path answered and every detected server was
+parsed; `partial`/`permission_denied` when a config, an include or a host key was
+refused, named in `sources[]`; `partial`/`budget_exceeded` when a cap or an
+unexpandable glob cut the scan, the limit named; `partial`/`incomplete_data` when
+`/etc/conf.d/sshd` declares an override; `partial`/`not_implemented` when a
+dropbear server is detected; `skipped`/`not_found` only when no configuration, no
+binary and no key directory exists for either server — "nothing here" and "I did
+not look" stay two different findings (§1.3).
+
+**Non-root**: the file tier is complete on a default install — `sshd_config` is
+world-readable on Debian and Alpine, `/etc/ssh` is 0755, and a host key's mode is
+a `stat`, not a read. Some hardened packagings ship the file readable only by
+root; that is a `partial` naming the path, never a skip. `Privileged: true` says
+the *full* answer needs root, which is what the §7 column is for.
+
+**Offline (`--root`)**: `RuntimeOnly: false`. The whole answer is file reads, so a
+mounted image answers it completely — "what would this image's SSH policy be" is a
+config-level question of exactly §4's kind, and one of the few this tool can ask of
+an image that never booted.
+
+**Meta**: `Priority` 50 (nothing joins on it inside the probe), `RuntimeOnly:
+false`, `Privileged: true`, not prerequisite, not exclusive.
+
+**Envelope consequence**: a new collector key — `probe.version` moves and one
+`DATA-CHANGELOG.md` row appears at the version that first ships it;
+`schema_version` does not move (`results` is open in the schema). §7 gains its row
+with the collector, not with this section.
+
+**The credential half is §6.20's.** `authorized_keys` is not published here: the
+account is the row and the key is its credential, and §6.20 already owns the
+account. What §6.25 owes that join is the `authorizedkeysfile` row, verbatim, so
+the local phase can tell a host whose file lookup was moved from one whose keys
+were never found. Reading the key files here would give one fact two owners.
+
+**Costs**: one main config, its includes, one directory listing, one `stat` per
+host key, optionally two `stat`s of `conf.d` — a few milliseconds, no exec, no
+dependency, no walk.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -3110,7 +3888,7 @@ joined in Phase 2.
 | containers (docker, podman) | root or the runtime's group | `partial`: sockets denied, the cgroup tier still names the containers |
 | containers (containerd, CRI, k3s) | no | anonymous containers — cgroup only, `name`/`image` null, named as a gap |
 | supervisors | no | `/var/spool/cron` and per-user `/run/screen`, `/tmp/tmux-*` `denied` (`partial`) |
-| accounts | no* | `/etc/passwd` + `/etc/group` complete (world-readable), `locked` `null` (`partial`) |
+| accounts | no* | `/etc/passwd` + `/etc/group` complete (world-readable); `locked` `null` and, for every home that is not the probe's own, `authorized_keys` `null` too (`partial`, the first 64 refused paths by path in `sources[]`) |
 | packages (host) | no | complete (package DBs world-readable) |
 | packages (containers) | root or docker group | that container's packages only; the inventory is `containers` (§6.18) |
 | provenance | no* | ownership complete (file lists are world-readable); a foreign `/proc/<pid>/exe` is refused → `partial` with the count, and those paths are absent rather than guessed |
@@ -3118,6 +3896,9 @@ joined in Phase 2.
 | ansible | no* | `/etc` scanned, root/home trees missing (`partial`) |
 | vpn | yes (0700 configs, tailscaled state) | world-readable configs published, interfaces complete; a refused directory is `denied` and named in `sources[]` (`partial`) |
 | vhosts | no* | configs complete (world-readable on a default install); caddy's `autosave.json` (0600) and a hardened haproxy directory refused → `partial`, named in `sources[]` |
+| pam | no | complete (`/etc/pam.d` and `/etc/security/*.conf` are world-readable); a hardened tree degrades per file → `partial`, named in `files[]` |
+| ssh | no* | `sshd_config` and its includes complete on default permissions (world-readable on Debian and Alpine; a host key's mode is a `stat`, never a read); a root-only config or a refused include → `partial`, named in `sources[]`; a `/etc/conf.d/sshd` declaration → `partial` (`incomplete_data`); dropbear installed → `partial` (`not_implemented`) |
+| auditd | yes (0750 `/etc/audit`, `CAP_AUDIT_CONTROL` for the kernel half) | files `denied` per path → `partial`, every field `null` — never "not installed"; the kernel half `denied`/`unsupported` in a container → `partial` with the errno named; `skipped` only when the tree is absent *and* the kernel has no `CONFIG_AUDIT` |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
 `skipped` + explicit reason on hardening. **Every degradation must carry a
@@ -3517,19 +4298,20 @@ difference would be §1.3's silently incomplete answer, one level up from the
 payload.
 
 **The runs.** One host — Ubuntu 26.04.1 LTS, `arm64` (aarch64), a KVM guest with
-`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live three
-times, twice as root and once as an unprivileged user:
+`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live four
+times, three as root and once as an unprivileged user:
 
 | Run | Probe | What it covers |
 |---|---|---|
 | 2026-11-29 18:22 and 18:31 | `28a6f7f`, then `b64ffa1` | `supervisors`, before and after the two fixes it produced (its table is below) |
 | 2026-12-01 18:28 | 0.8.0, `f469576` | every collector, **as root**: 19 `ok`, 1 `partial` (`kernelmodules`: a write-only module parameter), 2 `skipped` (`openrc`: not the init system; `selinux`: absent) |
 | 2026-12-04 11:08 | 0.9.1+6, `4084b20` | the same host and every collector, **as a user**: 8 `ok`, 11 `partial`, 3 `skipped` — what a refusal costs, named one row at a time below |
+| 2026-12-06 15:53 | 0.10.0+25, `c06d2ac` | the same host, every collector, **as root**: 21 `ok`, 2 `partial` (`containers`: one write layer past our 256-path cap, named; `kernelmodules`: the write-only parameter), 2 `skipped` (`openrc`, `selinux`) — the first run with `pam`, `auditd` and `ssh` linked, and the one that observed `auditd`'s kernel half |
 
 The audit files are not committed: §3 makes the envelope confidential and
 `.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
-12-01 and 12-04 numbers are read from the audits of those runs. The 12-01 run
-predates #25 and #26, and the one row where that matters says so.
+12-01, 12-04 and 12-06 numbers are read from the audits of those runs. The 12-01
+run predates #25 and #26, and the one row where that matters says so.
 
 **`systemd` (§6.1)** — 386 services, 65 triggers (37 `.socket`, 22 `.timer`, 6
 `.path`) and 40 decoded listeners.
@@ -3627,8 +4409,13 @@ ledger has seen.
 | `machine`: a KVM guest | yes | **yes**: `vm`/`kvm`, `confidence: high` |
 | `machine`: bare metal, EC2, two sources disagreeing | yes | **no** |
 | `kernelmodules`: a parameter we may not read | yes | **yes**: `md_mod/new_array` is write-only — `permission_denied` and `partial`, which is our limit reported as ours, not as a host defect |
+| `auditd`: the augenrules hoist (version sort, the last bare `-D`/`-b`/`-f` first, the last `-e` last) and the artifact comparison | yes | **yes**: one fragment, four control lines, `artifact.generated: true` and `in_sync: true` |
+| `auditd`: a refused `/etc/audit` published as `denied` with every field null, never "not installed" | a mode-0000 directory | **no**: the reference host is audited as root, where 0750 is traversable |
+| `auditd`: the audit netlink answered — `state`, `lost`, the reader the kernel registered | the decoder, against a hand-built reply | **yes**: `enabled: 1`, `failure: 1`, `daemon_pid` non-zero (a reader is registered), `lost: 0`, `backlog: 0/8192`, `backlog_wait_time: 60000`, `loaded_rules: 0` |
+| `auditd`: three declared control values matching three kernel fields — evidence that the decoder is right, not only that it ran | no | **yes**: `-f 1`→`failure`, `-b 8192`→`backlog_limit`, `--backlog_wait_time 60000`→`backlog_wait_time` |
+| `auditd`: `declared.count` and `kernel.loaded_rules` published as two facts, never compared | yes | **yes**: 4 declared lines against 0 loaded rules — a stock control-only policy, where a comparison would have looked like a divergence and was not |
 
-Five consequences worth stating instead of leaving to the reader:
+Six consequences worth stating instead of leaving to the reader:
 
 - **A re-run can confirm one fix and not the other.** The 18:31 audit is the
   same host as the 18:22 one and shows the spool fix by absence — but a host
@@ -3668,6 +4455,20 @@ Five consequences worth stating instead of leaving to the reader:
   `incomplete_data` — so a consumer that reads `status` learns "something is
   missing" and nothing more. Grouping by cause is a Phase 2 concern: the
   envelope could say it (§3), and until it does, `status` stays a bare signal.
+- **A container cannot buy this coverage at any price.** `auditd`'s kernel half
+  needs the initial user and pid namespaces plus `CAP_AUDIT_CONTROL`, and every
+  golden case runs in a fresh pid namespace: the suite can exercise the
+  refusal — and does, on every case, which is why the refusal is a closed
+  outcome rather than an error string — but never the answer. The other
+  host-readers are host-shaped (a different CPU, a different uptime); this one
+  is a category. §6.24 priced it in advance: the decoder is unit-tested
+  against the structure it reads, the round-trip is the ledger row above, and
+  the first root host either turns it into a `yes` or finds the bug the
+  fixtures could not. It did both, on the same audit: the reference host's
+  2026-12-06 run turned the kernel row into a `yes` — and published
+  `keys: null` on a policy with no `-k`, the second array initialization that
+  depended on which early path a host took (#50). "Either" was the wrong word
+  in this bullet when it was written; a live run is worth both.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
@@ -3683,8 +4484,14 @@ From this spec's discussion:
   the whole `/etc/group` for `docker`/`sudo`/`wheel` membership — the
   membership is the same fact read from the file where it lives). Nothing of
   this line is left outside that section.
-- sshd configuration (`/etc/ssh/sshd_config`, root for full `Include` scan):
-  `PermitRootLogin`, `PasswordAuthentication`
+- ~~sshd configuration (`/etc/ssh/sshd_config`, root for full `Include` scan):
+  `PermitRootLogin`, `PasswordAuthentication`~~ **promoted to §6.25** (`ssh`: the
+  file tier — `Include` expanded in place, first-obtained resolution, `Match`
+  shadowing, host-key permissions, and dropbear detection). Two things the
+  candidate line had wrong are worth keeping visible: `Include` needs no root,
+  and `PermitRootLogin`/`PasswordAuthentication` are two rows of a table rather
+  than the question. What §6.25 leaves open is named in *SSH tiers deferred from
+  §6.25*.
 - TLS certificate expiry: scan PEM/DER under `/etc/ssl`, `/etc/letsencrypt`,
   web server configs with `crypto/x509`
 - time sync: chrony/ntpd/timesyncd units + drift evidence
@@ -3820,6 +4627,76 @@ the local phase, where the managers' file lists and `--collect-raw-pkgdb` are
 already on the table. Shipping that index from the probe means shipping the
 content of `/usr/share/doc` on every host — a size decision, not a parser, which
 is why it is written here rather than folded into §6.22.
+
+### PAM tiers deferred from §6.23
+
+- **effective stacks.** Resolving `include`/`substack` into the queue a service
+  actually runs needs type filtering, the jump semantics of the bracketed
+  control, and cycle detection. It is a parser the local phase can own with
+  tests, and it is the one place a probe bug would be published as a login
+  policy.
+- **module presence.** Whether `pam_u2f.so` exists on this host needs the module
+  directory, which is a distribution build option (Debian's multiarch tree,
+  RHEL's `/usr/lib64`). A candidate list of directories would be a guess with a
+  fail-closed consequence.
+- **the runtime of an authentication** (`logins`): `/var/run/faillock/<user>`,
+  `/var/log/tallylog`, `lastlog2`, `btmp`, `wtmp`, the journal. Root-only,
+  volatile, binary formats — and a different question from the declaration.
+- **the remaining module grammars**: `limits.conf` (resource limits, session
+  phase), `pam_env.conf`, `namespace.conf`, `sepermit.conf`, `group.conf`. Each
+  is a grammar with its own semantics, not a stretch of the two §6.23 parses.
+
+### Audit tiers deferred from §6.24
+
+- **the resolved rule set.** A removal deletes a rule only when it matches
+  "exactly", in auditctl(8)'s own words: every field name and value. A stream that
+  adds the same watch twice, or clears a key with `-D -k`, therefore carries
+  removals whose target is a comparison we would have to reimplement — and getting
+  it wrong guesses in the direction of an audit that is not there. `stream[]` is
+  published as it is; the local phase resolves it with tests.
+- **the decoded loaded rules.** `AUDIT_LIST_RULES` returns `struct audit_rule_data`
+  — syscall masks, field and value arrays, and a buffer of strings — and turning a
+  mask back into `-S openat` needs the per-architecture syscall tables the kernel
+  was built with. That is a data asset, not a parser, and a wrong table publishes
+  a rule the host does not have. The count is published; the content is not.
+- **the dispatcher.** `plugins.d/*.conf` and `audispd`: a plugin that is
+  `active = yes` and whose binary is missing forwards nothing, silently. A small
+  grammar and a second process contract, which is why it is a section of its own
+  rather than a corner of this one.
+- **remote aggregation.** `tcp_listen_port`, `transport` (`TCP`/`TLS`/`KRB5`),
+  `tls_*`, `krb5_*`, `distribute_network`: a receiver is a network service, and
+  `network` (§6.9) and `vpn` (§6.15) own the transport facts. Reading a TLS
+  pre-shared-key path here would add a secret-bearing surface to a collector that
+  needs none.
+- **the audit partition's free space.** `space_left`, `admin_space_left` and
+  `disk_full_action` are thresholds against a measurement: a `statvfs` of the
+  `log_file` filesystem is live, cheap, and different between two runs of the same
+  host — a sampled fact (§6.5's shape), not a declaration.
+- **the audit log itself.** `ausearch`/`aureport` content, `lost` over time, the
+  journal: the record of what happened, which is a log, not a policy.
+
+### SSH tiers deferred from §6.25
+
+- **`sshd -T` and `sshd -t`.** The effective configuration *including this
+  binary's defaults*, and the daemon's own verdict on its file, are the two facts
+  a file read cannot produce — and the only way to know that a configuration which
+  parses is one `sshd` would accept. A documented resumption, not a gap to fill
+  with a guess: the answer depends on the host's OpenSSH version, the helper is
+  root-sensitive, and the file tier answers without it.
+- **defaults, by version.** The value of a keyword the host never set is a
+  property of the release, not of the host. It belongs to the local phase with the
+  packaged version, next to the EOL base; a table in the probe would be wrong on
+  every host older than the probe.
+- **evaluating `Match`.** Resolving `User`/`Group`/`Address`/`LocalPort` against
+  the account list and the client addresses is a per-connection queue, not a
+  parse. It is the one place a probe bug would be published as an access policy.
+- **`AuthorizedKeysCommand` and `AuthorizedPrincipalsCommand`.** What a command
+  *returns* is a runtime answer; what the file declares is published, and that is
+  the boundary. A dangling `AuthorizedKeysCommandUser` is a configuration `sshd`
+  refuses to start with, and reading it needs the same binary §6.25 does not run.
+- **the client side.** `/etc/ssh/ssh_config` and `~/.ssh/config` are how this host
+  *connects out*: a different question with a different risk rule, and not a fact
+  about this host's SSH server.
 
 ### `initrd` (v2) — design kept, deferred
 
