@@ -34,7 +34,7 @@ func init() { engine.Register(&collector{}) }
 func (c *collector) Meta() engine.Meta {
 	return engine.Meta{
 		Name:        "accounts",
-		Summary:     "Local accounts, shells, lock state and group membership (/etc/passwd, /etc/group, /etc/shadow)",
+		Summary:     "Local accounts, shells, lock state, group membership and the keys each may log in with",
 		RuntimeOnly: false,
 		Privileged:  true,
 		Priority:    10,
@@ -82,17 +82,22 @@ type data struct {
 	Sources []source `json:"sources"`
 }
 
-// user is one /etc/passwd account with its /etc/shadow lock state resolved
-// onto it. Locked is nil whenever the state could not be read: no shadow file,
-// a refused shadow file, or no entry for this name — three different reasons,
-// each of them named in sources[] or in a note.
+// user is one /etc/passwd account with its /etc/shadow lock state and its
+// authorized keys resolved onto it. Locked is nil whenever the state could not
+// be read: no shadow file, a refused shadow file, or no entry for this name —
+// three different reasons, each of them named in sources[] or in a note.
+// AuthorizedKeys is the same three-valued rule applied to a list: [] when the
+// home was looked at and holds no key, null when it could not be looked at
+// (§6.20) — never [] for "I could not look", which is the locked lie in a
+// second column.
 type user struct {
-	Name   string `json:"name"`
-	UID    uint32 `json:"uid"`
-	GID    uint32 `json:"gid"`
-	Home   string `json:"home"`
-	Shell  string `json:"shell"` // verbatim, truncated at maxShellBytes (noted)
-	Locked *bool  `json:"locked"`
+	Name           string   `json:"name"`
+	UID            uint32   `json:"uid"`
+	GID            uint32   `json:"gid"`
+	Home           string   `json:"home"`
+	Shell          string   `json:"shell"` // verbatim, truncated at maxShellBytes (noted)
+	Locked         *bool    `json:"locked"`
+	AuthorizedKeys []keyRow `json:"authorized_keys"`
 }
 
 // group is one /etc/group record. The whole file is published rather than an
@@ -150,6 +155,7 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	r.readPasswd()
 	r.readGroups()
 	r.readShadow()
+	r.readAuthorizedKeys()
 
 	out := data{
 		Users:   r.users,
