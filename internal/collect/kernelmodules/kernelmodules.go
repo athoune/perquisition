@@ -10,7 +10,10 @@
 //
 // Non-root is complete (SPECS.md §7): /proc/modules, /sys/module and the
 // parameter files are world-readable on a standard host. Anything that is not
-// degrades to partial with a machine-readable reason instead of pretending.
+// degrades to partial with a machine-readable reason instead of pretending —
+// and a host with no module view at all is a *skip*, not an error: a kernel
+// built without CONFIG_MODULES never creates /proc/modules, and calling that a
+// failure is blaming the host for a fact (the live host that asked for this).
 package kernelmodules
 
 import (
@@ -83,9 +86,12 @@ type data struct {
 	// ones from /proc/modules plus the built-in ones only /sys/module knows.
 	Modules []module `json:"modules"`
 	// LoadedCount and BuiltInCount cross-check the split: a consumer must not
-	// have to count array entries to notice a source went missing.
-	LoadedCount  int `json:"loaded_count"`
-	BuiltInCount int `json:"built_in_count"`
+	// have to count array entries to notice a source went missing. They are
+	// null when /proc/modules could not be read: a kernel built without
+	// CONFIG_MODULES does not create the file at all, and the split is then
+	// exactly the fact the missing loader view would have stated (SPECS.md §6.8).
+	LoadedCount  *int `json:"loaded_count"`
+	BuiltInCount *int `json:"built_in_count"`
 	// ParametersSkipped counts values above the 4 KB bound of §6.8.
 	ParametersSkipped int `json:"parameters_skipped_too_large"`
 	// ParametersUnreadable counts parameter files or directories this user
@@ -99,8 +105,11 @@ type data struct {
 type module struct {
 	Name string `json:"name"`
 	// BuiltIn is the §6.8 distinction: true when /sys/module knows the name
-	// and /proc/modules does not — the kernel compiled it in.
-	BuiltIn bool `json:"built_in"`
+	// and /proc/modules does not — the kernel compiled it in — and false when
+	// the loader listed it. Null when the loader view was unreadable: sysfs
+	// names the module, nothing states whether it was loaded, and an attribute
+	// layout is not a statement (the `coresize` temptation, refused in §6.8).
+	BuiltIn *bool `json:"built_in"`
 	// SizeBytes, RefCount, State and UsedBy come from /proc/modules. They are
 	// null for built-in modules: the loader never recorded a load for code
 	// the kernel was born with. Null means "not applicable", never 0.
@@ -124,23 +133,42 @@ type parameter struct {
 
 func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	procMods, malformed, truncated, procErr := readProcModules(ctx)
-	if procErr != nil {
-		// No /proc/modules at all: there is no partial answer to give. This
-		// is what an empty root and a non-Linux host look like.
-		return engine.Failed(engine.CodeNotFound, "/proc/modules is not readable on this host", procErr)
+	sysNames, sysOverBudget, sysErr := readSysModules(ctx)
+
+	if procErr != nil && sysErr != nil {
+		// Neither source answers: there is no module view on this host. A
+		// kernel built without CONFIG_MODULES does not create /proc/modules,
+		// and that is a fact about the host, not a failure of the probe — the
+		// live host that produced this branch answered error/not_found for a
+		// legitimate absence (SPECS.md §6.8).
+		return engine.Skippedf(engine.CodeNotFound,
+			"no kernel module view on this host: /proc/modules (%s) and /sys/module (%s) are both unreadable",
+			errReason(procErr), errReason(sysErr))
 	}
-	if len(procMods) == 0 && malformed > 0 {
+	if procErr == nil && len(procMods) == 0 && malformed > 0 {
 		return engine.Failed(engine.CodeParseFailed,
 			fmt.Sprintf("/proc/modules could not be understood: none of its %d lines parsed", malformed), nil)
 	}
+	// loaderKnown is the §6.8 split of three trees: the loader view answered
+	// (present, possibly empty), it is missing while sysfs answers, or neither
+	// answered (returned above). Only the first may state what is loaded.
+	loaderKnown := procErr == nil
 
 	out := data{
-		Modules:            make([]module, 0, len(procMods)),
-		LoadedCount:        len(procMods),
+		Modules:            make([]module, 0, len(procMods)+len(sysNames)),
 		MalformedProcLines: malformed,
+	}
+	if loaderKnown {
+		loaded := len(procMods)
+		out.LoadedCount = &loaded
 	}
 	var reasons []reason
 	var notes []string
+	if !loaderKnown {
+		reasons = append(reasons, reason{rankIncomplete, engine.CodeIncomplete, fmt.Sprintf(
+			"/proc/modules is not readable (%s): which modules are loaded, and the loaded modules' size, refcount, state and dependents, are unknown; the sysfs rows are published with built_in null",
+			errReason(procErr))})
+	}
 	if malformed > 0 {
 		reasons = append(reasons, reason{rankParse, engine.CodeParseFailed,
 			fmt.Sprintf("%d malformed lines in /proc/modules were dropped", malformed)})
@@ -158,7 +186,6 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 			fmt.Sprintf("/proc/modules was cut at the %d-byte read budget: module counts are a lower bound", maxProcModules)})
 	}
 
-	sysNames, sysOverBudget, sysErr := readSysModules(ctx)
 	sysSet := make(map[string]bool, len(sysNames))
 	for _, name := range sysNames {
 		sysSet[name] = true
@@ -177,13 +204,23 @@ func (c *collector) Collect(ctx *engine.Context) *engine.Result {
 	for _, m := range procMods {
 		inProc[m.Name] = true
 	}
-	// Present in /sys/module, absent from /proc/modules: built-in (§6.8).
+	// Present in /sys/module, absent from /proc/modules: built-in (§6.8). With
+	// no loader view, the name is published and the split is not claimed.
+	builtIns := 0
 	for _, name := range sysNames {
 		if inProc[name] {
 			continue
 		}
-		out.BuiltInCount++
-		out.Modules = append(out.Modules, module{Name: name, BuiltIn: true})
+		if loaderKnown {
+			builtIn := true
+			out.Modules = append(out.Modules, module{Name: name, BuiltIn: &builtIn})
+			builtIns++
+		} else {
+			out.Modules = append(out.Modules, module{Name: name})
+		}
+	}
+	if loaderKnown {
+		out.BuiltInCount = &builtIns
 	}
 	sort.Slice(out.Modules, func(i, j int) bool { return out.Modules[i].Name < out.Modules[j].Name })
 
@@ -357,8 +394,10 @@ func readProcModules(ctx *engine.Context) (mods []module, malformed int, truncat
 			sort.Strings(usedBy)
 		}
 		state := fields[4]
+		loaded := false
 		mods = append(mods, module{
 			Name:      fields[0],
+			BuiltIn:   &loaded,
 			SizeBytes: &size,
 			RefCount:  refcount,
 			State:     &state,

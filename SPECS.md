@@ -827,6 +827,39 @@ Non-root: complete (selinuxfs is world-readable).
   by this user" is a claim about the cause, and a mode-0200 parameter is
   unreadable for root too.
 
+**When `/proc/modules` is not there.** A kernel built without loadable-module
+support does not create the file: `proc_modules_init` is gated on
+`CONFIG_MODULES`, so such a kernel has no `/proc/modules` at all, while a kernel
+*with* module support and nothing loaded has an **empty** one. A hardened procfs
+can also hide the file. The three trees are not the same fact, and the collector
+publishes three different answers:
+
+- `/proc/modules` unreadable and `/sys/module` unreadable too → `skipped`/
+  `not_found`, both paths named. There is no module view on this host; that is a
+  skip, never an `error` — an error says the probe failed, and here it answered
+  "there is nothing to read". The module-less kernel is what produced this
+  paragraph: the first live host with one (a kubeadm node, 2026-12-06) got
+  `error/not_found` for a legitimate absence.
+- `/proc/modules` unreadable, `/sys/module` readable → `partial`/
+  `incomplete_data`: `loaded_count`, `built_in_count` and every `built_in` are
+  `null`, the sysfs rows and their parameters are still published, and the
+  loaded modules' `size_bytes`, `refcount`, `state` and `used_by` stay null. The
+  sysfs tree names the modules the kernel exposes; which of them are loaded is
+  exactly what the loader view answers, and it did not answer.
+- present and empty → `ok` with `loaded_count: 0`: module support is compiled
+  in and nothing is loaded. The difference between this and the case above is
+  the whole point, and a fixture pins each.
+
+**The `coresize` temptation, refused.** sysfs gives a loadable module
+`coresize`, `initsize`, `initstate`, `sections` and `holders`, while a built-in
+module gets `uevent` and `version`; a Debian 12 container on 2026-12-07 showed
+the two sets cleanly. So `coresize` *would* let the collector rebuild the split
+when `/proc/modules` is hidden. It is refused: an attribute's presence is a file
+layout, not a statement that the module is loaded, and the error it would
+introduce runs in the dangerous direction — a loaded module published as
+compiled-in. §6.24's rule applies unchanged: only the source that states a fact
+may publish it.
+
 Non-root: complete.
 
 ### 6.9 Ports & services (`network`)
@@ -4336,7 +4369,8 @@ tested per construct rather than assumed.
 
 | Collector | Root required? | Without root |
 |---|---|---|
-| distribution, cpu, load, kernelmodules | no | complete |
+| distribution, cpu, load | no | complete |
+| kernelmodules | no | complete on a kernel with loadable-module support (an empty `/proc/modules` is a fact); a kernel without it has no `/proc/modules` and answers `partial` with the loaded/built-in split `null` |
 | init | no | complete |
 | systemd | no* | complete except journal cause (`partial`) |
 | openrc | no | complete (`rc-status` runs unprivileged) |
@@ -4784,9 +4818,12 @@ control plane running inside a systemd container (`/run/systemd/container` and a
 overlay root, so `audit.container` is true and correct). Its one `error` is
 `kernelmodules`, which answers `error/not_found` where `/proc/modules` is simply
 absent — a legitimate absence reported in the failure vocabulary. It is recorded
-here as an open finding rather than as coverage: the run that found it is the
-reason it is written down, and settling it is a collector branch of its own, not
-a line in this ledger.
+here as a finding rather than as coverage: the run that found it is the reason it
+is written down, and the fix is its own branch
+(`collect/kernelmodules-nomodules`), which reads both sources and answers
+`skipped` when neither is there. Whether this host now reads that way is **not**
+observed yet — it needs a re-run, and until one exists the fix is a code path,
+not a row.
 
 **`systemd` (§6.1)** — 386 services, 65 triggers (37 `.socket`, 22 `.timer`, 6
 `.path`) and 40 decoded listeners.

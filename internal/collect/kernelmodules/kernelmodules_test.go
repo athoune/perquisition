@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -33,8 +34,8 @@ func TestLoadedAndBuiltInModulesAreDistinguished(t *testing.T) {
 	}
 	out := res.Data.(data)
 
-	if out.LoadedCount != 2 || out.BuiltInCount != 1 {
-		t.Fatalf("counts = %d loaded / %d built-in", out.LoadedCount, out.BuiltInCount)
+	if deref(out.LoadedCount) != 2 || deref(out.BuiltInCount) != 1 {
+		t.Fatalf("counts = %s loaded / %s built-in", show(out.LoadedCount), show(out.BuiltInCount))
 	}
 	if len(out.Modules) != 3 {
 		t.Fatalf("got %d modules, want 3 (sorted by name)", len(out.Modules))
@@ -46,7 +47,7 @@ func TestLoadedAndBuiltInModulesAreDistinguished(t *testing.T) {
 	}
 
 	ext4 := out.Modules[0]
-	if ext4.BuiltIn {
+	if ext4.BuiltIn == nil || *ext4.BuiltIn {
 		t.Error("ext4 comes from /proc/modules: it is loaded, not built-in")
 	}
 	if ext4.SizeBytes == nil || *ext4.SizeBytes != 458752 {
@@ -72,7 +73,7 @@ func TestLoadedAndBuiltInModulesAreDistinguished(t *testing.T) {
 	}
 
 	usbcore := out.Modules[2]
-	if !usbcore.BuiltIn {
+	if usbcore.BuiltIn == nil || !*usbcore.BuiltIn {
 		t.Error("a /sys/module-only name must be reported as built-in (SPECS.md §6.8)")
 	}
 	if usbcore.SizeBytes != nil || usbcore.RefCount != nil || usbcore.State != nil || usbcore.UsedBy != nil {
@@ -96,12 +97,73 @@ func TestLoadedAndBuiltInModulesAreDistinguished(t *testing.T) {
 	}
 }
 
-func TestNoProcModulesIsAnError(t *testing.T) {
+// Neither source: there is no module view on this host, and a probe that
+// answered "nothing to read" has not failed. A kernel without CONFIG_MODULES
+// has no /proc/modules at all, which is what the first live module-less host
+// produced (SPECS.md §6.8): the old code called it an error.
+func TestNoModuleViewIsASkip(t *testing.T) {
 	c := enginetest.Lookup(t, "kernelmodules")
 	res := enginetest.Run(t, c, t.TempDir(), enginetest.Options{})
-	if res.Status != engine.StatusError || res.Error.Code != engine.CodeNotFound {
-		t.Fatalf("got %s/%v, want error/not_found", res.Status, res.Error)
+	if res.Status != engine.StatusSkipped || res.Error.Code != engine.CodeNotFound {
+		t.Fatalf("got %s/%v, want skipped/not_found", res.Status, res.Error)
 	}
+	for _, want := range []string{"/proc/modules", "/sys/module"} {
+		if !strings.Contains(res.Error.Message, want) {
+			t.Errorf("message %q does not name %s", res.Error.Message, want)
+		}
+	}
+}
+
+// The loader view is missing but sysfs answers: every name is published, the
+// split is not claimed, and the parameters are still collected. A kernel
+// without CONFIG_MODULES is this tree; so is a procfs that hides the file, and
+// the two are deliberately not told apart (SPECS.md §6.8).
+func TestSysfsWithoutLoaderViewIsPartialAndNullSplit(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/sys/module/usbcore/parameters/usbfs_snoop": "N\n",
+		"/sys/module/ext4/parameters/debug":          "0\n",
+	})
+	c := enginetest.Lookup(t, "kernelmodules")
+	res := enginetest.Run(t, c, dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodeIncomplete {
+		t.Fatalf("got %s/%v, want partial/incomplete_data", res.Status, res.Error)
+	}
+	if !strings.Contains(res.Error.Message, "/proc/modules") {
+		t.Errorf("message %q does not name the missing source", res.Error.Message)
+	}
+	out := res.Data.(data)
+	if out.LoadedCount != nil || out.BuiltInCount != nil {
+		t.Errorf("counts = %v/%v, want null: the split is the loader view's to state",
+			out.LoadedCount, out.BuiltInCount)
+	}
+	if len(out.Modules) != 2 {
+		t.Fatalf("modules = %+v, want the two sysfs names", out.Modules)
+	}
+	for _, m := range out.Modules {
+		if m.BuiltIn != nil {
+			t.Errorf("%s: built_in = %v, want null", m.Name, *m.BuiltIn)
+		}
+		if m.SizeBytes != nil || m.State != nil || m.UsedBy != nil {
+			t.Errorf("%s: loader fields = %+v, want null", m.Name, m)
+		}
+		if m.Parameters == nil {
+			t.Errorf("%s: parameters are readable and must be published", m.Name)
+		}
+	}
+}
+
+func deref(p *int) int {
+	if p == nil {
+		return -1
+	}
+	return *p
+}
+
+func show(p *int) string {
+	if p == nil {
+		return "null"
+	}
+	return strconv.Itoa(*p)
 }
 
 func TestMissingSysModuleIsPartial(t *testing.T) {
@@ -114,8 +176,8 @@ func TestMissingSysModuleIsPartial(t *testing.T) {
 		t.Fatalf("got %s/%v, want partial/incomplete_data", res.Status, res.Error)
 	}
 	out := res.Data.(data)
-	if out.LoadedCount != 1 || out.BuiltInCount != 0 {
-		t.Errorf("counts = %d/%d", out.LoadedCount, out.BuiltInCount)
+	if deref(out.LoadedCount) != 1 || deref(out.BuiltInCount) != 0 {
+		t.Errorf("counts = %s/%s", show(out.LoadedCount), show(out.BuiltInCount))
 	}
 	if out.Modules[0].Parameters != nil {
 		t.Errorf("parameters must be null when /sys/module is unreadable, got %+v",
@@ -202,7 +264,7 @@ func TestUnreadableParameterDegradesToPartial(t *testing.T) {
 	if out.ParametersUnreadable != 1 {
 		t.Errorf("parameters_unreadable = %d, want 1", out.ParametersUnreadable)
 	}
-	if out.LoadedCount != 1 || out.Modules[0].SizeBytes == nil {
+	if deref(out.LoadedCount) != 1 || out.Modules[0].SizeBytes == nil {
 		t.Error("the readable data must still be delivered with the partial result")
 	}
 }
@@ -234,7 +296,7 @@ func TestUnreadableDirectoryIsIncompleteNotPermission(t *testing.T) {
 	if out.ParametersUnreadable != 1 {
 		t.Errorf("parameters_unreadable = %d, want 1", out.ParametersUnreadable)
 	}
-	if out.LoadedCount != 1 {
+	if deref(out.LoadedCount) != 1 {
 		t.Error("the readable data must still be delivered with the partial result")
 	}
 }
@@ -252,7 +314,7 @@ func TestMalformedProcLinesDegradeToPartial(t *testing.T) {
 	if out.MalformedProcLines != 1 {
 		t.Errorf("malformed_proc_lines = %d, want 1", out.MalformedProcLines)
 	}
-	if out.LoadedCount != 1 || out.Modules[0].Name != "ext4" {
+	if deref(out.LoadedCount) != 1 || out.Modules[0].Name != "ext4" {
 		t.Errorf("the parseable module must survive: %+v", out.Modules)
 	}
 }
@@ -286,7 +348,7 @@ func TestProcModulesTruncationIsABudgetStop(t *testing.T) {
 		t.Fatalf("got %s/%v, want partial/budget_exceeded", res.Status, res.Error)
 	}
 	out := res.Data.(data)
-	if out.LoadedCount != 1 || out.Modules[0].Name != "ext4" {
+	if deref(out.LoadedCount) != 1 || out.Modules[0].Name != "ext4" {
 		t.Errorf("the lines that did fit must be reported: %+v", out.Modules)
 	}
 }
@@ -312,7 +374,7 @@ func TestFragmentFromBudgetCutIsDroppedNotParsed(t *testing.T) {
 		t.Errorf("malformed_proc_lines = %d: our own cut is a budget stop, not a kernel error",
 			out.MalformedProcLines)
 	}
-	if out.LoadedCount != 1 || out.Modules[0].Name != "ext4" {
+	if deref(out.LoadedCount) != 1 || out.Modules[0].Name != "ext4" {
 		t.Errorf("only the intact line must be reported: %+v", out.Modules)
 	}
 	if st := out.Modules[0].State; st == nil || *st != "Live" {
@@ -391,8 +453,8 @@ func TestCappedSysModuleListingDoesNotClaimAbsence(t *testing.T) {
 		t.Errorf("missing cut-listing note: %v", res.Notes)
 	}
 	out := res.Data.(data)
-	if out.BuiltInCount != 2 {
-		t.Errorf("built_in_count = %d, want 2 (the entries the listing did reach)", out.BuiltInCount)
+	if deref(out.BuiltInCount) != 2 {
+		t.Errorf("built_in_count = %s, want 2 (the entries the listing did reach)", show(out.BuiltInCount))
 	}
 	if len(out.Modules) != 3 || out.Modules[2].Name != "zzz" {
 		t.Fatalf("modules = %+v, want aaa, bbb, zzz sorted", out.Modules)
@@ -416,8 +478,9 @@ func TestEmptyProcModulesWithBuiltInsIsOK(t *testing.T) {
 		t.Fatalf("status = %s (%v)", res.Status, res.Error)
 	}
 	out := res.Data.(data)
-	if out.LoadedCount != 0 || out.BuiltInCount != 1 || !out.Modules[0].BuiltIn {
-		t.Errorf("counts = %d/%d, modules = %+v", out.LoadedCount, out.BuiltInCount, out.Modules)
+	if deref(out.LoadedCount) != 0 || deref(out.BuiltInCount) != 1 ||
+		out.Modules[0].BuiltIn == nil || !*out.Modules[0].BuiltIn {
+		t.Errorf("counts = %s/%s, modules = %+v", show(out.LoadedCount), show(out.BuiltInCount), out.Modules)
 	}
 }
 
@@ -477,8 +540,8 @@ func TestMissingRefcountIsAnAnswerNotAMalformedLine(t *testing.T) {
 		t.Errorf("malformed_proc_lines = %d, want 0: a `-` refcount is a value, not a broken line",
 			out.MalformedProcLines)
 	}
-	if out.LoadedCount != 2 {
-		t.Fatalf("loaded = %d, want 2: %+v", out.LoadedCount, out.Modules)
+	if deref(out.LoadedCount) != 2 {
+		t.Fatalf("loaded = %s, want 2: %+v", show(out.LoadedCount), out.Modules)
 	}
 	for _, m := range out.Modules {
 		if m.RefCount != nil {

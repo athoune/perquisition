@@ -149,8 +149,9 @@ NATIVE_ARCH = "amd64"
 
 # Collectors whose input is the host through a container (see the module
 # docstring). Their *entire row* is replaced by a marker — data, status, error
-# and notes — because all of them are the host's: kernelmodules is `error` on
-# one machine and `permission_denied` on another, ip is `ok` where the host has
+# and notes — because all of them are the host's: kernelmodules is `ok` on one
+# machine and `partial` on another (a kernel with no module support has no
+# /proc/modules), ip is `ok` where the host has
 # no erspan0 and `partial` where it has, apparmor reports the host's LSM. The
 # status of a host-reader is a fact about the harness machine, and comparing it
 # is comparing two machines that were never meant to agree.
