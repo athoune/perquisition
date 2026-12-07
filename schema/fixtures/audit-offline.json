@@ -2,17 +2,17 @@
   "schema_version": "1.0.0",
   "probe": {
     "name": "perquisition",
-    "version": "0.11.0",
-    "commit": "edffb12",
-    "built_at": "2026-12-06T17:13:50Z",
-    "config_sha256": "2bfbe29c59986dde9c1708bbd710e09b4494b3c5f38a0375f62260a478b007ac"
+    "version": "0.12.0",
+    "commit": "ee19d76",
+    "built_at": "2026-12-07T08:34:09Z",
+    "config_sha256": "5fcd7e073144ed2e8cd1a65fe3d7a356b6c48f6423430f9b22aeac10b890c04e"
   },
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-12-06T17:13:51.973Z",
-    "finished_at": "2026-12-06T17:13:51.977Z",
-    "duration_ms": 4,
+    "started_at": "2026-12-07T08:34:11.844Z",
+    "finished_at": "2026-12-07T08:34:11.853Z",
+    "duration_ms": 8,
     "hostname": "fixture",
     "machine_id": null,
     "boot_id": null,
@@ -54,9 +54,11 @@
       "ansible",
       "apparmor",
       "auditd",
+      "consul",
       "containers",
       "cpu",
       "distribution",
+      "etcd",
       "init",
       "ip",
       "kernelmodules",
@@ -88,7 +90,7 @@
           "message": "etc/shadow has no entry for 1 of the inventoried accounts: locked is null for them"
         }
       ],
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": {
         "users": [
           {
@@ -230,7 +232,7 @@
     "ansible": {
       "status": "ok",
       "error": null,
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": {
         "signals": [],
         "confidence": "none",
@@ -275,6 +277,15 @@
           "message": "offline mode: /proc/cmdline describes a running kernel and was not read"
         }
       ],
+      "duration_ms": 1,
+      "data": null
+    },
+    "consul": {
+      "status": "skipped",
+      "error": {
+        "code": "not_found",
+        "message": "no Consul on this host (checked /etc/consul.d, /etc/consul/config, /etc/consul.json, /etc/consul/consul.hcl)"
+      },
       "duration_ms": 0,
       "data": null
     },
@@ -322,6 +333,15 @@
           "/etc/os-release"
         ]
       }
+    },
+    "etcd": {
+      "status": "skipped",
+      "error": {
+        "code": "not_found",
+        "message": "no etcd on this host (checked /etc/etcd/etcd.conf, /etc/default/etcd, /etc/etcd/etcd.conf.yml, /etc/etcd/etcd.yaml)"
+      },
+      "duration_ms": 2,
+      "data": null
     },
     "init": {
       "status": "partial",
@@ -494,7 +514,7 @@
         "code": "not_found",
         "message": "no PAM configuration on this host (checked etc/pam.d, usr/lib/pam.d, usr/share/pam/pam.d, etc/pam.conf)"
       },
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": null
     },
     "processes": {
@@ -514,7 +534,7 @@
           "message": "offline mode: no process tree in an audited image, so the surface is a bounded walk of the out-of-distro roots"
         }
       ],
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": {
         "paths": [],
         "repos": [],
@@ -556,7 +576,7 @@
         "code": "not_found",
         "message": "no sudoers file found (checked /etc/sudoers, /etc/sudoers.d)"
       },
-      "duration_ms": 0,
+      "duration_ms": 2,
       "data": null
     },
     "supervisors": {
@@ -719,7 +739,7 @@
     "vpn": {
       "status": "ok",
       "error": null,
-      "duration_ms": 1,
+      "duration_ms": 2,
       "data": {
         "technologies": [],
         "sources": [
