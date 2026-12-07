@@ -4807,6 +4807,7 @@ root, on the first build that linked §6.26 and §6.27:
 | 2026-12-06 15:53 | 0.10.0+25, `c06d2ac` | the same host, every collector, **as root**: 21 `ok`, 2 `partial` (`containers`: one write layer past our 256-path cap, named; `kernelmodules`: the write-only parameter), 2 `skipped` (`openrc`, `selinux`) — the first run with `pam`, `auditd` and `ssh` linked, and the one that observed `auditd`'s kernel half |
 | 2026-12-06 17:51 | 0.10.0+55, `522f366` | the same host, every collector, **as root**, after #36 and #54: the same 21 `ok`, 2 `partial`, 2 `skipped` and the same two partials — the run whose `pam` and `ssh` rows are below |
 | 2026-12-06 23:37 | 0.11.0+6, `c654744` | `k8s-dev`, every collector, **as root**: 19 `ok`, 3 `partial`, 4 `skipped`, 1 `error` (`kernelmodules`: `/proc/modules` absent, see below) — the first run with `etcd` linked, and the one that produced its `role: unknown` fix |
+| 2026-12-07 12:16 | 0.12.1+4, `317c9f3` | `k8s-dev` again, as root, after #66: 19 `ok`, 4 `partial`, 4 `skipped` and **no `error`** — the same host, the same missing `/proc/modules`, and the run that turns the finding below into a table |
 
 The audit files are not committed: §3 makes the envelope confidential and
 `.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
@@ -4814,15 +4815,13 @@ The audit files are not committed: §3 makes the envelope confidential and
 run predates #25 and #26, and the one row where that matters says so.
 
 The second host is `k8s-dev`: Debian 13 on `arm64`, kernel 6.18.56, a kubeadm
-control plane running inside a systemd container (`/run/systemd/container` and an
-overlay root, so `audit.container` is true and correct). Its one `error` is
-`kernelmodules`, which answers `error/not_found` where `/proc/modules` is simply
-absent — a legitimate absence reported in the failure vocabulary. It is recorded
-here as a finding rather than as coverage: the run that found it is the reason it
-is written down, and the fix landed in #66 — the collector reads both sources and
-answers `skipped` when neither is there. Whether this host now reads that way is
-**not** observed yet — it needs a re-run, and until one exists the fix is a code
-path, not a row.
+control plane running inside a systemd container (`/run/systemd/container` says
+`docker`, and the root is an overlay, so `audit.container` is true and correct).
+Its first run had one `error`: `kernelmodules` answering `error/not_found` where
+`/proc/modules` is simply absent — a legitimate absence reported in the failure
+vocabulary. That is the finding §6.8's third case is written from, and it is
+closed by the second row of the table above: the same host, re-audited with the
+fixed build, has four `partial` and no `error`.
 
 **`systemd` (§6.1)** — 386 services, 65 triggers (37 `.socket`, 22 `.timer`, 6
 `.path`) and 40 decoded listeners.
@@ -5028,6 +5027,24 @@ inside the image, so §6.18's cgroup tier names the pod and §6.10 has no packag
 join. The manifest therefore buys the probe nothing it does not already hold,
 which is the argument for `cluster` owning it (§12) and against this section
 growing a parser.
+
+**`kernelmodules` (§6.8)** — one host, and the tree the section's third case was
+written for. `/proc/modules` is absent on it — checked twice, once by the probe
+and once over `ssh`: `ls` says no such file — while `/sys/module` answers with
+72 modules and their parameters.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| the loader view absent, sysfs answering → `partial`, `built_in` and both counts `null`, parameters still published | yes | **yes**: 72 rows, `built_in: null` on every one, 66 of them with readable parameters |
+| a write-only parameter is unreadable for root too | yes | **yes**: `/sys/module/cifs/parameters/drop_dir_cache` is `--w-------` and `cat` returns EACCES as root, so the status code is `permission_denied` |
+| both sources absent → `skipped` | yes | **no**: sysfs answers here, which is why this host is the middle tree and not the skip |
+| the split rebuilt from `coresize`/`sections` | **no**, refused | — |
+
+The ranking deserves one sentence, because a reader who stops at `status` misses
+it: the parameter permission outranks the missing loader view (§6.8's ranks put
+"a subsystem that is simply absent" last), so the code names the parameter, the
+note names `/proc/modules`, and `loaded_count: null` is the machine-readable
+half. Three statements of one audit, and none of them is wrong.
 
 **`consul` (§6.27)** has no live row yet. The run above used a build in which it
 was still a stub, and the first host to register a service will be the first row:
