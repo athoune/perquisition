@@ -4818,9 +4818,12 @@ control plane running inside a systemd container (`/run/systemd/container` and a
 overlay root, so `audit.container` is true and correct). Its one `error` is
 `kernelmodules`, which answers `error/not_found` where `/proc/modules` is simply
 absent — a legitimate absence reported in the failure vocabulary. It is recorded
-here as an open finding rather than as coverage: the run that found it is the
-reason it is written down, and settling it is a collector branch of its own, not
-a line in this ledger.
+here as a finding rather than as coverage: the run that found it is the reason it
+is written down, and the fix is its own branch
+(`collect/kernelmodules-nomodules`), which reads both sources and answers
+`skipped` when neither is there. Whether this host now reads that way is **not**
+observed yet — it needs a re-run, and until one exists the fix is a code path,
+not a row.
 
 **`systemd` (§6.1)** — 386 services, 65 triggers (37 `.socket`, 22 `.timer`, 6
 `.path`) and 40 decoded listeners.
