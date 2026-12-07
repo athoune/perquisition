@@ -4745,7 +4745,8 @@ payload.
 
 **The runs.** One host — Ubuntu 26.04.1 LTS, `arm64` (aarch64), a KVM guest with
 `systemd`, cgroup v2, four vCPUs and six Docker containers — audited live five
-times, four as root and once as an unprivileged user:
+times, four as root and once as an unprivileged user; and a second host once, as
+root, on the first build that linked §6.26 and §6.27:
 
 | Run | Probe | What it covers |
 |---|---|---|
@@ -4754,11 +4755,21 @@ times, four as root and once as an unprivileged user:
 | 2026-12-04 11:08 | 0.9.1+6, `4084b20` | the same host and every collector, **as a user**: 8 `ok`, 11 `partial`, 3 `skipped` — what a refusal costs, named one row at a time below |
 | 2026-12-06 15:53 | 0.10.0+25, `c06d2ac` | the same host, every collector, **as root**: 21 `ok`, 2 `partial` (`containers`: one write layer past our 256-path cap, named; `kernelmodules`: the write-only parameter), 2 `skipped` (`openrc`, `selinux`) — the first run with `pam`, `auditd` and `ssh` linked, and the one that observed `auditd`'s kernel half |
 | 2026-12-06 17:51 | 0.10.0+55, `522f366` | the same host, every collector, **as root**, after #36 and #54: the same 21 `ok`, 2 `partial`, 2 `skipped` and the same two partials — the run whose `pam` and `ssh` rows are below |
+| 2026-12-06 23:37 | 0.11.0+6, `c654744` | `k8s-dev`, every collector, **as root**: 19 `ok`, 3 `partial`, 4 `skipped`, 1 `error` (`kernelmodules`: `/proc/modules` absent, see below) — the first run with `etcd` linked, and the one that produced its `role: unknown` fix |
 
 The audit files are not committed: §3 makes the envelope confidential and
 `.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
 12-01, 12-04 and 12-06 numbers are read from the audits of those runs. The 12-01
 run predates #25 and #26, and the one row where that matters says so.
+
+The second host is `k8s-dev`: Debian 13 on `arm64`, kernel 6.18.56, a kubeadm
+control plane running inside a systemd container (`/run/systemd/container` and an
+overlay root, so `audit.container` is true and correct). Its one `error` is
+`kernelmodules`, which answers `error/not_found` where `/proc/modules` is simply
+absent — a legitimate absence reported in the failure vocabulary. It is recorded
+here as an open finding rather than as coverage: the run that found it is the
+reason it is written down, and settling it is a collector branch of its own, not
+a line in this ledger.
 
 **`systemd` (§6.1)** — 386 services, 65 triggers (37 `.socket`, 22 `.timer`, 6
 `.path`) and 40 decoded listeners.
@@ -4945,6 +4956,31 @@ Six consequences worth stating instead of leaving to the reader:
   `keys: null` on a policy with no `-k`, the second array initialization that
   depended on which early path a host took (#50). "Either" was the wrong word
   in this bullet when it was written; a live run is worth both.
+
+**`etcd` (§6.26)** — a control plane, and no packaged configuration to read.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| the Kubernetes static pod detected and published `not_parsed`, forcing `partial` | yes | **yes**: `/etc/kubernetes/manifests/etcd.yaml`; the row is what produced the `role: unknown` fix — a declaration nobody read no longer claims a member |
+| the ladder consulted and published `absent` | yes | **yes**: the four paths, none present on a kubeadm node — "this distribution ships no configuration file" observed, not assumed |
+| a member's data directory named as `evidence` and never entered | yes | **yes**: `/var/lib/etcd` present; the backend and the WAL stay unread |
+| a packaged `EnvironmentFile` or a `--config-file` YAML parsed | yes | **no**: this host has neither, and Debian's `etcd-server` ships none |
+| an installed member whose declaration is argv (`ok` plus a note) | yes | **no** |
+| a `proxy=` declaration read, and `role` following it | yes | **no** |
+
+What the run also settled is where the rest of the answer lives, and it is not
+here: the process (`pid 702`, `exe /usr/local/bin/etcd`, the pod's cgroup), the
+two client sockets and the peer socket are §6.17's and §6.9's, and the version is
+inside the image, so §6.18's cgroup tier names the pod and §6.10 has no package to
+join. The manifest therefore buys the probe nothing it does not already hold,
+which is the argument for `cluster` owning it (§12) and against this section
+growing a parser.
+
+**`consul` (§6.27)** has no live row yet. The run above used a build in which it
+was still a stub, and the first host to register a service will be the first row:
+every behaviour in its section — the lexical merge, a `conflicts[]` winner, the
+HCL subset, the token-name allowlist — is fixture-only until then, and this is
+the sentence that says so rather than letting the fixtures speak for a host.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
