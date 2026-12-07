@@ -774,12 +774,29 @@ Non-root: complete.
 ### 6.6 AppArmor (`apparmor`) — /sys only, per decision
 
 - `/sys/module/apparmor/parameters/enabled` → loaded+enabled (Y/N).
-- `/sys/kernel/security/apparmor/profiles` when readable → per-profile
-  enforce/complain list (may be root-only → omit + note).
+- `/sys/kernel/security/apparmor/profiles` when readable → the loaded set, one
+  row per entry, with the mode **as the kernel printed it**:
+  `aa_profile_mode_names[]` carries `enforce`, `complain`, `kill`,
+  `unconfined` and `user` (which `aa-status` presents as `prompt`), so a word
+  this build has never seen is published verbatim, never dropped. The shape
+  `<name> (<mode>)` is the only grammar this collector enforces.
+  `lines` is the number of non-empty lines the kernel printed; `unparsed`
+  counts the lines that are not that shape, and they are missing from
+  `total`, `enforce`, `complain` and `list` — so `total + unparsed == lines`,
+  every counter is a lower bound while `unparsed` is non-zero, and the first
+  unparsed lines are published verbatim (bounded) because a count no rule can
+  read is not a report. Any unparsed line makes the result
+  `partial`/`parse_error`, ranked above a budget cut. A read stopped by our
+  own budget drops the tail fragment of the last line — a fragment is not a
+  line the host printed — and reports `budget_exceeded`.
+  (may be root-only → omit + note).
 - `/proc/self/attr/current` → our own confinement context.
 - `/etc/apparmor.d/` bounded listing → installed profile count.
 - Exec fallbacks (only if present): `systemctl is-active|is-enabled apparmor`,
-  `aa-status` (root; usually absent → ignored silently).
+  `aa-status` (root; usually absent → ignored silently). Every
+  `<N> profiles are in <mode> mode.` line is counted, the modes
+  `enforce`/`complain` do not name going to `other_modes`, so
+  `enforce + complain + other_modes` sums to `loaded`.
 
 Non-root: `ok` (profile list may be missing → still `ok`, field `null` + note).
 

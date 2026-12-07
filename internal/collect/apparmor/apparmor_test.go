@@ -60,6 +60,10 @@ func TestCompleteHost(t *testing.T) {
 	if out.Profiles.Total != 3 || out.Profiles.Enforce != 2 || out.Profiles.Complain != 1 {
 		t.Errorf("profiles = %+v, want 3 total / 2 enforce / 1 complain", out.Profiles)
 	}
+	if out.Profiles.Lines != 3 || out.Profiles.Unparsed != 0 || len(out.Profiles.UnparsedSample) != 0 {
+		t.Errorf("lines/unparsed/sample = %d/%d/%q, want 3/0 and no sample",
+			out.Profiles.Lines, out.Profiles.Unparsed, out.Profiles.UnparsedSample)
+	}
 	want := []string{
 		"/usr/lib/x86_64-linux-gnu/extra/profile",
 		"/usr/sbin/tcpdump",
@@ -248,47 +252,148 @@ func TestBudgetTruncatesTheInstalledListing(t *testing.T) {
 	}
 }
 
-// TestUnparsedProfileLinesAreNoted: a line the parser does not understand must
-// surface as a note instead of silently vanishing.
-func TestUnparsedProfileLinesAreNoted(t *testing.T) {
+// TestUnparsedProfileLineDegradesAndIsNamed is issue #67's first half: a line
+// the parser cannot read must be a typed count a rule can check, with the shape
+// published verbatim and a status that says the counts are not the whole
+// listing — never a prose note beside a confident `total`.
+func TestUnparsedProfileLineDegradesAndIsNamed(t *testing.T) {
 	dir := enginetest.Tree(t, map[string]string{
 		"/sys/module/apparmor/parameters/enabled": "Y\n",
 		"/sys/kernel/security/apparmor/profiles":  "this line has no mode\n - /ok (enforce)\n",
 	})
 
 	res := enginetest.Run(t, lookup(t), dir, enginetest.Options{})
-	if res.Status != engine.StatusOK {
-		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	if res.Status != engine.StatusPartial || res.Error == nil || res.Error.Code != engine.CodeParseFailed {
+		t.Fatalf("got %s/%v, want partial/parse_error", res.Status, res.Error)
 	}
 	out := res.Data.(data)
-	if out.Profiles == nil || out.Profiles.Total != 1 {
-		t.Fatalf("profiles = %+v, want the one parseable entry", out.Profiles)
+	if out.Profiles == nil {
+		t.Fatal("profiles must be published: the listing itself was readable")
 	}
-	if !hasNote(res, "did not match") {
-		t.Errorf("missing note about the unparsed line: %v", res.Notes)
+	p := out.Profiles
+	if p.Total != 1 || p.Unparsed != 1 || p.Lines != 2 {
+		t.Errorf("total/unparsed/lines = %d/%d/%d, want 1/1/2", p.Total, p.Unparsed, p.Lines)
+	}
+	if len(p.UnparsedSample) != 1 || p.UnparsedSample[0] != "this line has no mode" {
+		t.Errorf("unparsed_sample = %q, want the dropped line verbatim", p.UnparsedSample)
+	}
+	if !strings.Contains(res.Error.Message, "lower bound") {
+		t.Errorf("message = %q, want the consequence on the counts named", res.Error.Message)
+	}
+}
+
+// TestEveryKernelModeIsKept is issue #67's core: aa_profile_mode_names[] holds
+// five words, not two, and a listing that uses the other three is a listing of
+// loaded profiles, not of lines this probe failed to read. The invariant
+// total+unparsed == lines is the arithmetic a rule can run.
+func TestEveryKernelModeIsKept(t *testing.T) {
+	const listing = ` - /usr/bin/a (enforce)
+ - /usr/bin/b (complain)
+ - /usr/bin/c (kill)
+ - /usr/bin/d (unconfined)
+ - :docker:e (user)
+not a profile line
+ - /usr/bin/f (enforce)
+`
+	dir := enginetest.Tree(t, map[string]string{
+		"/sys/module/apparmor/parameters/enabled": "Y\n",
+		"/sys/kernel/security/apparmor/profiles":  listing,
+	})
+
+	res := enginetest.Run(t, lookup(t), dir, enginetest.Options{})
+	out := res.Data.(data)
+	if out.Profiles == nil {
+		t.Fatal("profiles must be published")
+	}
+	p := out.Profiles
+	if p.Total+p.Unparsed != p.Lines {
+		t.Errorf("total+unparsed = %d+%d, lines = %d: a line is invisible",
+			p.Total, p.Unparsed, p.Lines)
+	}
+	if p.Total != 6 || p.Unparsed != 1 || p.Lines != 7 {
+		t.Errorf("total/unparsed/lines = %d/%d/%d, want 6/1/7", p.Total, p.Unparsed, p.Lines)
+	}
+	if p.Enforce != 2 || p.Complain != 1 {
+		t.Errorf("enforce/complain = %d/%d, want 2/1", p.Enforce, p.Complain)
+	}
+	modes := make(map[string]string, len(p.List))
+	for _, row := range p.List {
+		modes[row.Name] = row.Mode
+	}
+	want := map[string]string{
+		"/usr/bin/c": "kill",
+		"/usr/bin/d": "unconfined",
+		":docker:e":  "user",
+	}
+	for name, mode := range want {
+		if modes[name] != mode {
+			t.Errorf("mode of %q = %q, want %q: the profile must not be dropped",
+				name, modes[name], mode)
+		}
+	}
+	if len(p.UnparsedSample) != 1 || p.UnparsedSample[0] != "not a profile line" {
+		t.Errorf("unparsed_sample = %q, want the malformed line only", p.UnparsedSample)
+	}
+	if res.Status != engine.StatusPartial || res.Error == nil || res.Error.Code != engine.CodeParseFailed {
+		t.Errorf("got %s/%v: a dropped line is a partial answer", res.Status, res.Error)
+	}
+}
+
+// TestTruncatedListingIsABudgetFactNotAParseGap: our own cut ends inside a
+// line, and a fragment of a line is not a line the kernel printed. Reporting it
+// as unparsed would blame the host's grammar for a budget we chose (AGENTS.md,
+// rule 8), and would outrank the real reason.
+func TestTruncatedListingIsABudgetFactNotAParseGap(t *testing.T) {
+	previous := maxProfilesBytes
+	maxProfilesBytes = 60
+	t.Cleanup(func() { maxProfilesBytes = previous })
+
+	listing := " - /usr/bin/a (enforce)\n - /usr/bin/b (kill)\n - /usr/bin/c (complain)\n"
+	dir := enginetest.Tree(t, map[string]string{
+		"/sys/module/apparmor/parameters/enabled": "Y\n",
+		"/sys/kernel/security/apparmor/profiles":  listing,
+	})
+
+	res := enginetest.Run(t, lookup(t), dir, enginetest.Options{})
+	if res.Status != engine.StatusPartial || res.Error == nil || res.Error.Code != engine.CodeBudget {
+		t.Fatalf("got %s/%v, want partial/budget_exceeded", res.Status, res.Error)
+	}
+	p := res.Data.(data).Profiles
+	if p == nil {
+		t.Fatal("profiles must be published: two lines were read")
+	}
+	if p.Unparsed != 0 {
+		t.Errorf("unparsed = %d, want 0: the fragment is our cut, not the kernel's grammar", p.Unparsed)
+	}
+	if p.Total != 2 || p.Lines != 2 || p.Enforce != 1 {
+		t.Errorf("total/lines/enforce = %d/%d/%d, want 2/2/1", p.Total, p.Lines, p.Enforce)
+	}
+	if !strings.Contains(res.Error.Message, "budget") {
+		t.Errorf("message = %q, want the read budget named", res.Error.Message)
 	}
 }
 
 func TestParseProfilesSortsAndCounts(t *testing.T) {
-	p, unparsed := parseProfiles([]byte(profileList))
-	if unparsed != 0 {
-		t.Errorf("unparsed = %d", unparsed)
+	p := parseProfiles([]byte(profileList))
+	if p.Unparsed != 0 {
+		t.Errorf("unparsed = %d", p.Unparsed)
 	}
-	if p.Total != 3 || p.Enforce != 2 || p.Complain != 1 {
+	if p.Total != 3 || p.Enforce != 2 || p.Complain != 1 || p.Lines != 3 {
 		t.Errorf("counts = %+v", p)
 	}
 	if p.List[0].Name != "/usr/lib/x86_64-linux-gnu/extra/profile" {
 		t.Errorf("first = %q, list must be sorted by name", p.List[0].Name)
 	}
 
-	// An empty listing is a valid answer: AppArmor up with zero profiles.
-	p, unparsed = parseProfiles(nil)
-	if unparsed != 0 || p.Total != 0 || p.List == nil {
-		t.Errorf("empty listing = %+v (%d unparsed)", p, unparsed)
+	// An empty listing is a valid answer: AppArmor up with zero profiles. Both
+	// arrays are published, never null (a consumer must not special-case them).
+	p = parseProfiles(nil)
+	if p.Total != 0 || p.Lines != 0 || p.Unparsed != 0 || p.List == nil || p.UnparsedSample == nil {
+		t.Errorf("empty listing = %+v", p)
 	}
 }
 
-func TestCutModeRejectsAnythingButEnforceOrComplain(t *testing.T) {
+func TestCutModeAcceptsTheKernelVocabulary(t *testing.T) {
 	cases := []struct {
 		line string
 		ok   bool
@@ -297,9 +402,18 @@ func TestCutModeRejectsAnythingButEnforceOrComplain(t *testing.T) {
 	}{
 		{"/usr/sbin/tcpdump (enforce)", true, "/usr/sbin/tcpdump", "enforce"},
 		{"x (complain)", true, "x", "complain"},
-		{"x (something-new)", false, "", ""},
+		{"x (kill)", true, "x", "kill"},
+		{"x (unconfined)", true, "x", "unconfined"},
+		{"x (user)", true, "x", "user"},
+		{":docker:docker-default (kill)", true, ":docker:docker-default", "kill"},
+		// A word no kernel prints today is still a mode, not a parse failure:
+		// publishing it verbatim is what keeps the next kernel's profiles
+		// visible instead of dropped.
+		{"x (something-new)", true, "x", "something-new"},
 		{"x", false, "", ""},
 		{"(enforce)", false, "", ""},
+		{"x ()", false, "", ""},
+		{"x (two words)", false, "", ""},
 	}
 	for _, tc := range cases {
 		name, mode, ok := cutMode(tc.line)
@@ -312,22 +426,33 @@ func TestCutModeRejectsAnythingButEnforceOrComplain(t *testing.T) {
 
 func TestParseAAStatus(t *testing.T) {
 	out := "apparmor module is loaded.\n" +
-		"145 profiles are loaded.\n" +
-		"145 profiles are in enforce mode.\n" +
-		"0 profiles are in complain mode.\n" +
+		"181 profiles are loaded.\n" +
+		"105 profiles are in enforce mode.\n" +
+		"2 profiles are in complain mode.\n" +
+		"74 profiles are in prompt mode.\n" +
+		"0 profiles are in kill mode.\n" +
 		"3 processes have profiles defined.\n"
 	st, ok := parseAAStatus(out)
 	if !ok {
-		t.Fatal("expected the three counts to parse")
+		t.Fatal("expected the counts to parse")
 	}
-	if st.Loaded == nil || *st.Loaded != 145 {
+	if st.Loaded == nil || *st.Loaded != 181 {
 		t.Errorf("loaded = %v", st.Loaded)
 	}
-	if st.Enforce == nil || *st.Enforce != 145 {
+	if st.Enforce == nil || *st.Enforce != 105 {
 		t.Errorf("enforce = %v", st.Enforce)
 	}
-	if st.Complain == nil || *st.Complain != 0 {
-		t.Errorf("complain = %v, want 0 and not null", st.Complain)
+	if st.Complain == nil || *st.Complain != 2 {
+		t.Errorf("complain = %v, want 2 and not null", st.Complain)
+	}
+	// The modes the two named fields do not cover must be counted, not dropped:
+	// 105+2+74+0 is the loaded total, and that arithmetic is the check that
+	// exposes a mode this collector forgot (issue #67).
+	if st.OtherModes["prompt"] != 74 || st.OtherModes["kill"] != 0 {
+		t.Errorf("other_modes = %v, want prompt 74 and kill 0", st.OtherModes)
+	}
+	if sum := *st.Enforce + *st.Complain + st.OtherModes["prompt"] + st.OtherModes["kill"]; sum != *st.Loaded {
+		t.Errorf("enforce+complain+other = %d, loaded = %d", sum, *st.Loaded)
 	}
 
 	if _, ok := parseAAStatus("usage: aa-status\n"); ok {
