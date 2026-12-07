@@ -30,9 +30,11 @@
    "ansible",
    "apparmor",
    "auditd",
+   "consul",
    "containers",
    "cpu",
    "distribution",
+   "etcd",
    "init",
    "ip",
    "kernelmodules",
@@ -489,6 +491,15 @@
    ],
    "status": "partial"
   },
+  "consul": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no Consul on this host (checked /etc/consul.d, /etc/consul/config, /etc/consul.json, /etc/consul/consul.hcl)"
+   },
+   "status": "skipped"
+  },
   "containers": {
    "data": {
     "containers": [],
@@ -619,6 +630,15 @@
    "duration_ms": 0,
    "error": null,
    "status": "ok"
+  },
+  "etcd": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no etcd on this host (checked /etc/etcd/etcd.conf, /etc/default/etcd, /etc/etcd/etcd.conf.yml, /etc/etcd/etcd.yaml)"
+   },
+   "status": "skipped"
   },
   "init": {
    "data": {
