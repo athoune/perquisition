@@ -10,7 +10,9 @@ exist to be judged one way or another, and assertions on the cells §11 names:
     pq-crash.service    Restart=always, no rate limit → a violation, because
                         §6.1 says a unit the manager is restarting is the most
                         common real failure (§13 finding 1: `auto-restart` is
-                        a violation whatever its unit-file state says)
+                        a violation whatever its unit-file state says). The
+                        harness waits for `SubState=auto-restart` before it
+                        runs the probe, so the sample cannot miss the state
     pq-tick.service     enabled, inactive, its .timer active and never firing →
                         NOT a violation (§13 finding 2: activation, not a
                         stopped daemon)
@@ -61,14 +63,18 @@ ExecStart=/bin/false
 [Install]
 WantedBy=multi-user.target
 """,
-    # §13 finding 1: a unit the manager is restarting.
+    # §13 finding 1: a unit the manager is restarting. RestartSec is 30, not 1:
+    # the unit spends that long in activating/auto-restart — the substate the
+    # assertion is about — so the probe cannot sample the microsecond it spends
+    # `active` between two attempts. The wait below turns that into a stated
+    # precondition rather than a window to be lucky about.
     "pq-crash.service": """[Unit]
 Description=crash looping unit
 [Service]
 Type=simple
 ExecStart=/bin/false
 Restart=always
-RestartSec=1
+RestartSec=30
 StartLimitIntervalSec=0
 [Install]
 WantedBy=multi-user.target
@@ -263,6 +269,27 @@ def setup_units(cid: str) -> None:
         raise Failure(f"installing the fixture units: {p.stderr.strip()[:500]}")
 
 
+def wait_crash_loop(cid: str) -> None:
+    """Wait until the crash unit is in the substate the assertion judges.
+
+    `pq-crash` is `Restart=always` with a long `RestartSec`, so between attempts
+    it sits in `activating/auto-restart` — exactly what §13 finding 1 is about.
+    Waiting makes that a precondition the gate states: when the fixture is wrong
+    the message names it, instead of an unrelated assertion failing later for a
+    reason nobody can see in the diff.
+    """
+    deadline = time.monotonic() + 30
+    last = ""
+    while time.monotonic() < deadline:
+        last = run(["docker", "exec", cid, "systemctl", "show", "pq-crash.service",
+                    "-p", "SubState", "--value"]).stdout.strip()
+        if last == "auto-restart":
+            return
+        time.sleep(0.2)
+    raise Failure(f"pq-crash.service never reached SubState=auto-restart "
+                  f"(last observed: {last!r}) — the fixture, not the collector")
+
+
 def verify_setup(cid: str) -> list[str]:
     """The setup must be the one the assertions assume, or they prove nothing."""
     problems: list[str] = []
@@ -437,6 +464,8 @@ def main() -> int:
         cid = boot(binary)
         say("systemd-contract: installing the fixture units")
         setup_units(cid)
+        say("systemd-contract: waiting for pq-crash to enter auto-restart")
+        wait_crash_loop(cid)
 
         problems = verify_setup(cid)
         if not problems:
