@@ -19,8 +19,10 @@ user and as root — and the run corrected a claim rather than adding a field. T
 offline sentence said "an image answers it completely, including a data directory
 captured with the image"; the image declares `/vault/file` and `/vault/logs` as
 VOLUMEs, `docker export` drops a volume's contents, and the honest condition is a
-*capture that carries the volume*: with `docker cp` the two runs are
-byte-identical, without it the store is `present: true` with every size `null`.
+*capture that carries the volume*, **read by the same uid**: with `docker cp` and
+root the two runs are byte-identical; from a `docker export` the store is
+`present: true` with every size `null`, and a capture re-owned to root read as the
+daemon's user publishes exactly the refusals a foreign uid gets live.
 The non-root sentence said the full answer "needs root"; what it needs is a uid
 that can read, and the image's own user has it (`0644` config, `0755` store), so
 §6.29 now says which packaging gives which. §11.1 carries the row, the behaviour
@@ -5124,8 +5126,11 @@ speech. The official image declares `/vault/file` and `/vault/logs` as VOLUMEs,
 and `docker export` drops a volume's contents: an exported Vault container answers
 `data_dir.present: true` with every size `null`, because the store was not in the
 tree it handed us. A capture that carries the volume (`docker cp`, a tarball of
-`/`, a mounted disk) answers byte-identically to the live run — §11.1 records both
-halves, because the difference is the capture's and not the collector's. Nothing
+`/`, a mounted disk) answers byte-identically to the live run **read by the same
+uid** — §11.1 records both halves, because the difference is the capture's and not
+the collector's, and a uid change is a different question (the store is `0600`, so
+a capture re-owned to `root` read as the daemon's user publishes the same refusals
+a foreign uid would get live). Nothing
 here executes the `vault` binary: `vault status` would be the API under another
 name, and `vault -version` belongs to §6.10.
 
@@ -5598,7 +5603,7 @@ root, on the first build that linked §6.26 and §6.27:
 | 2026-12-06 17:51 | 0.10.0+55, `522f366` | the same host, every collector, **as root**, after #36 and #54: the same 21 `ok`, 2 `partial`, 2 `skipped` and the same two partials — the run whose `pam` and `ssh` rows are below |
 | 2026-12-06 23:37 | 0.11.0+6, `c654744` | `k8s-dev`, every collector, **as root**: 19 `ok`, 3 `partial`, 4 `skipped`, 1 `error` (`kernelmodules`: `/proc/modules` absent, see below) — the first run with `etcd` linked, and the one that produced its `role: unknown` fix |
 | 2026-12-07 12:16 | 0.12.1+4, `317c9f3` | `k8s-dev` again, as root, after #66: 19 `ok`, 4 `partial`, 4 `skipped` and **no `error`** — the same host, the same missing `/proc/modules`, and the run that turns the finding below into a table |
-| 2026-12-08 22:27 | 0.12.1+42, `93edbe4` | `vault` in the official `hashicorp/vault` container, Vault 2.2.2, live and through `--root`, as the image's own user (uid 100) and as root: `ok` both ways — the run that corrected §6.29's offline and non-root sentences (the store is a VOLUME, and the image's modes answer unprivileged) |
+| 2026-12-08 22:33 | 0.12.1+43, `c29edd7` | `vault` in the official `hashicorp/vault` container, Vault 2.2.2, in the **amd64 guest** (`scripts/golden-vm`), live and through `--root`, as the image's own user (uid 100) and as root: `ok` four ways — the run that corrected §6.29's offline sentence (the store is a VOLUME) and measured which uid each packaging gives |
 
 The audit files are not committed: §3 makes the envelope confidential and
 `.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
@@ -5866,8 +5871,9 @@ The committed fixture `testdata/roots/nomad/package/` reproduces the packaged
 layout, including the trap file, so the shape stays pinned without a VM.
 
 **`vault` (§6.29)** — Vault **2.2.2** in the official `hashicorp/vault` container,
-on this `arm64` host, audited live and through `--root`, as the image's own user
-(`vault`, uid 100) and as root.
+in the amd64 guest (`scripts/golden-vm`: x86_64, kernel 6.8.0-147, Docker 29.1.3),
+audited live and through `--root`, as the image's own user (`vault`, uid 100) and as
+root.
 
 | Behaviour | Fixtures | Live |
 |---|---|---|
@@ -5875,17 +5881,17 @@ on this `arm64` host, audited live and through `--root`, as the image's own user
 | the JSON form of a labelled block (`{"storage": {"raft": …}}`) | yes | **yes**: `storage.type: raft`, `listener.type: tcp` — the label is the nesting level, and the collector normalises it to the HCL spelling |
 | the store an initialized raft node creates | partly | **yes**: `<path>/vault.db` (16 801 792 B), `raft/raft.db`, `raft/snapshots/`, `node-id` (36 B, `0600`) → `node_id_effective` is the GUID the daemon wrote. `raft/snapshots/` exists **immediately after `operator init`**, so its presence is not evidence that a snapshot was taken: seen, and deliberately not published |
 | "the full answer needs root" | — | **no**: no distribution package was involved. The image's modes are `0644` on the config, `0755` on the store, `0700` on `raft/`, `0600` on `node-id`/`vault.db`, all owned by `vault` — the unprivileged run **as that user** answers `ok`, and the sentence became "a uid that can read" |
-| a capture answers as the live run does | yes | **yes, if it carries the volume**: `/vault/file` and `/vault/logs` are VOLUMEs; `docker export` dropped the store (`data_dir.present: true`, every size `null`), `docker cp` answered **byte-identically**, compared field by field minus `duration_ms` |
+| a capture answers as the live run does | yes | **yes, if it carries the volume — and is read by the same uid**: `/vault/file` and `/vault/logs` are VOLUMEs, so `docker export` dropped the store (`data_dir.present: true`, every size `null`, `node_id_present: false`), while `docker cp` + `--root` as root answered **byte-identically** to the live root run. The uid is part of it: `docker cp` re-owns the files to `root` and Vault's store is `0600`, so the same tree read as uid 100 answers `ok` with every size `null` — the refusal a foreign uid gets on the live host, reproduced, not a truncated copy |
 | the agent half next to the server's file | yes | **yes, on a declaration written by hand**: the image ships no agent configuration, so `/etc/vault/agent-config.hcl` (the documented example path) was written on the host. It published `method "approle"`'s `config_keys` names only, the sink's `path`/`mode`/`wrap_ttl`, `exec` as a program and an argument count, `retry { num_retries = 5 }` as `retry_num_retries: 5`, and a `string://` `secret_id` as `source: literal` with **no byte in the audit** (searched). Two ladder entries contributing produced the note that says so |
 | a sealed/active server, audit devices, the mount table | no | **no**, by design: they are the API's (§1.2), and the run confirms there is nothing file-shaped to miss |
 
-What the run cost, and what it bought: one container and an `operator init`, no
-guest — the collector reads files, and this host's architecture decides nothing
-here (the `/proc` facts `golden.py` names in `EMULATED` belong to other
-collectors). It bought one corrected claim (a *capture*, not an image, is what
-carries a store) and one honest rewording (a uid that can read, not root). The
-fixtures stay in code (`internal/collect/vault/vault_test.go`): every case needs a
-`Stat` tree and a config body, not a large layout.
+What the run cost, and what it bought: one container, an `operator init`, and four
+audits in the guest the harness already provisions. It bought one corrected claim
+(a *capture that carries the volume*, not an image and not a capture re-owned to
+another uid, is what answers as the host does) and one honest rewording (a uid that
+can read, not root). The fixtures stay in code
+(`internal/collect/vault/vault_test.go`): every case needs a `Stat` tree and a
+config body, not a large layout.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
