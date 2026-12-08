@@ -55,10 +55,22 @@ Everything else — package sets, unit files, accounts, vhosts, supervisors,
 provenance, the envelope's shape and every status — is compared verbatim, and
 the images themselves are pinned by digest so two machines pull the same bytes.
 
+A baseline is compared on the architecture it was generated on, and also from
+another one through binfmt_misc emulation (`qemu-user` or Apple's Rosetta on an
+Apple-silicon host). Emulation is a *transport*, not a different machine, but it
+does rewrite a few facts that belong to the translator: `/proc/<pid>/exe` is the
+interpreter rather than the guest, `provenance`'s surface — which is those exe
+paths — collapses to that one unresolvable path, and `auditd`'s netlink exchange
+never reaches the kernel. Those are dropped from both sides of the comparison
+and named in the run's summary (`EMULATED`); everything else is compared as on a
+native run. `--update` still refuses to *write* a baseline from an emulated run:
+a baseline is a fact about an architecture, and the translator is not one.
+
 
     python3 scripts/golden.py                # check against the goldens
     python3 scripts/golden.py --update       # regenerate them (review the diff)
     python3 scripts/golden.py --case debian-12,alpine-3.22
+    python3 scripts/golden.py --native-only  # skip the cases this host cannot run natively
     GOLDEN_CASES=debian-12 make golden       # same, for a bounded CI job
 
 The harness needs docker and pulls its images; nothing else.
@@ -168,6 +180,47 @@ STRIPPED = {
 # Deliberately not a Status: a marker that cannot be mistaken for a real one,
 # so a consumer validating a golden fails loudly instead of believing it.
 STRIPPED_MARK = "_stripped"
+
+# What an *emulated* run cannot answer for, and what is compared instead.
+#
+# A baseline is compared on the architecture it describes. Checking one from
+# another architecture is possible — binfmt_misc execs a translator and runs the
+# guest inside it — and the facts it costs are the translator's, not the image's.
+# Measured on an Apple-silicon host (2026-12) with qemu-user as the handler:
+#
+#   - `/proc/<pid>/exe` names the interpreter (`/usr/bin/qemu-x86_64` here,
+#     `/run/rosetta/rosetta` with Rosetta). The translator fakes `/proc/self/exe`
+#     back to the guest path but not `/proc/1/exe`, so `init`'s `pid1_exe` and
+#     every `processes[].exe` are the interpreter, and `processes[].cmdline` is
+#     the translator's argv (the guest's is not there to publish).
+#   - `provenance` takes its whole surface from those exe paths: one path, which
+#     resolves to nothing inside the image, so no database is consulted,
+#     `owned` is 0 and the coverage counters describe that single path. Its
+#     repositories and install history are read from files and stay compared.
+#   - `auditd`'s netlink never reaches the kernel: qemu-user answers `EINVAL` to
+#     `sendto(AF_NETLINK)`, so §6.24's three refusals become a `failed` outcome
+#     that no real kernel returns. Its configuration half stays compared, which
+#     is the half the collector exists for.
+#
+# Each entry is dropped from *both* sides, so an emulated run still checks
+# everything else — and the summary names what it did not compare. This is the
+# second hole in this gate, and it is written here rather than discovered later.
+EMULATED = [
+    ("init.data.pid1_exe",
+     "the interpreter binfmt_misc exec'd, not the probe"),
+    ("processes[].exe",
+     "the same interpreter, for every process"),
+    ("processes[].cmdline",
+     "the translator's argv; it does not carry the guest's"),
+    ("auditd.data.kernel, auditd.error, auditd's netlink note",
+     "the audit netlink is answered by the translator (EINVAL), never by the kernel"),
+    (("provenance.data.paths, provenance.data.coverage.{paths,owned,unowned,"
+      "container_overlay,managers}"),
+     "derived from the process surface, which is the interpreter path"),
+    ("provenance's 'no package database was consulted' note",
+     "the note that surface produces; its repos and history stay compared"),
+]
+
 
 # The manager the image's own tally is asked from, by distribution id.
 TALLY = {
@@ -497,6 +550,53 @@ def sanitize(env: dict, case: Case, mode: Mode) -> dict:
     return scrub_strings(env, hostname)
 
 
+def unemulate(env: dict) -> None:
+    """Drop the facts an emulated run cannot answer for (see `EMULATED`).
+
+    Applied to *both* the fresh run and the loaded baseline, so the comparison
+    simply does not cover them instead of comparing a translator's path with an
+    image's. Mutates in place: every caller owns its copy.
+    """
+    results = env.get("results") or {}
+
+    init_data = (results.get("init") or {}).get("data")
+    if isinstance(init_data, dict):
+        init_data["pid1_exe"] = None
+
+    for p in ((results.get("processes") or {}).get("data") or {}).get("processes") or []:
+        p["exe"] = None
+        p["cmdline"] = None
+
+    auditd = results.get("auditd")
+    if auditd:
+        data = auditd.get("data")
+        if isinstance(data, dict):
+            data["kernel"] = None
+        # The error *is* the kernel verdict, and the netlink note names it. The
+        # status stays: `partial` is the same on both sides, and it is the
+        # claim worth keeping.
+        auditd["error"] = None
+        auditd["notes"] = [n for n in auditd.get("notes") or []
+                           if "netlink" not in (n.get("message") or "")]
+
+    prov = results.get("provenance")
+    if prov:
+        data = prov.get("data")
+        if isinstance(data, dict):
+            data["paths"] = None
+            cov = data.get("coverage")
+            if isinstance(cov, dict):
+                # `surface`, `processes_scanned` and `processes_denied` stay:
+                # the process tree is readable under a translator, it is only
+                # its exe that lies.
+                for key in ("paths", "owned", "unowned", "container_overlay", "managers"):
+                    if key in cov:
+                        cov[key] = None
+        prov["notes"] = [n for n in prov.get("notes") or []
+                         if "no package database was consulted"
+                         not in (n.get("message") or "")]
+
+
 def scrub_strings(value, hostname: str | None = None):
     """Replace the run's identifiers wherever they appear in a string.
 
@@ -586,11 +686,11 @@ def main() -> int:
                              "paste, then run --update")
     parser.add_argument("--verbose", action="store_true",
                         help="stream the probe's own per-collector progress on stderr")
-    parser.add_argument("--allow-emulated", action="store_true",
-                        help="compare a case whose architecture differs from this host's, under "
-                             "emulation (expect a diff that is about the emulator)")
+    parser.add_argument("--native-only", action="store_true",
+                        help="skip a case whose architecture is not this host's, instead of "
+                             "comparing it under emulation")
     parser.add_argument("--strict", action="store_true",
-                        help="a case with no baseline for this architecture fails instead of "
+                        help="a case with no baseline for its architecture fails instead of "
                              "being skipped (what CI should pass)")
     parser.add_argument("--platform", help="run every case on this platform "
                         "(e.g. linux/amd64, to check that the goldens are architecture-portable)")
@@ -632,51 +732,65 @@ def main() -> int:
                 binaries[arch] = build_binary(arch)
             return binaries[arch]
 
-        say(f"golden: linux/{NATIVE_ARCH}, {len(cases)} case(s) x {len(modes)} mode(s)")
+        emulated_arches = sorted({c.goarch for c in cases} - {NATIVE_ARCH})
+        say(f"golden: host linux/{NATIVE_ARCH}, {len(cases)} case(s) x {len(modes)} mode(s)")
+        if emulated_arches and not args.update:
+            say(f"golden: linux/{', linux/'.join(emulated_arches)} will be compared under "
+                f"emulation — {len(EMULATED)} emulator-mediated fact(s) are not compared "
+                f"(named at the end and in testdata/golden/README.md)")
 
         # Comparing against nothing is not a gate, it is a green run that measured
-        # nothing. Fail before pulling a single image, and name the fix.
-        baseline_dir = GOLDEN_DIR / NATIVE_ARCH
-        if not args.update and not baseline_dir.is_dir():
-            raise Failure(
-                f"no linux/{NATIVE_ARCH} baseline under {baseline_dir.relative_to(ROOT)}: "
-                f"there is nothing to compare against.\n"
-                f"  Run `make golden-update` on this machine to create it, review the diff, "
-                f"and commit {baseline_dir.relative_to(ROOT)}/.\n"
-                f"  (A baseline generated elsewhere or emulated is not this host's; the "
-                f"harness refuses to write one and would compare the wrong facts.)")
+        # nothing. Fail before pulling a single image, and name the fix — per
+        # architecture, because a case whose baseline is missing is as unmeasured
+        # as a run with none at all.
+        wanted_arches = sorted({c.goarch for c in cases})
+        if args.update:
+            writable = sorted({c.goarch for c in cases if c.goarch == NATIVE_ARCH})
+            if writable:
+                say(f"golden: writing baselines under "
+                    f"{', '.join('testdata/golden/' + a for a in writable)} — "
+                    f"review the diff before committing")
+            else:
+                say(f"golden: nothing to write: every case here is linux/"
+                    f"{'/linux/'.join(wanted_arches)}, and a baseline is written only by a "
+                    f"linux/{NATIVE_ARCH} host")
+        else:
+            missing = [a for a in wanted_arches if not (GOLDEN_DIR / a).is_dir()]
+            if missing:
+                raise Failure(
+                    f"no linux/{' or linux/'.join(missing)} baseline under "
+                    f"{GOLDEN_DIR.relative_to(ROOT)}/: there is nothing to compare against.\n"
+                    f"  Run `make golden-update` on a linux/{missing[0]} machine to create it, "
+                    f"review the diff, and commit testdata/golden/{missing[0]}/.\n"
+                    f"  (A baseline is generated on the architecture it describes: an emulated "
+                    f"run is compared, never written, because the translator is not that host.)")
 
         GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
-        if args.update:
-            say(f"golden: writing baselines under {baseline_dir.relative_to(ROOT)} — "
-                f"review the diff before committing")
         raw_dir = BIN_DIR / "golden-raw"
         failures: list[str] = []
         diffs: list[tuple[str, str]] = []
+        emulated_compared: set[str] = set()
 
         for case in cases:
             platform = case.platform or f"linux/{case.goarch}"
+            emulated = case.goarch != NATIVE_ARCH
 
             # Decide the architecture before pulling or building anything: an
-            # emulated run cannot answer for that architecture's baseline
-            # (Apple's Rosetta injects /run/rosetta/rosetta into the container
-            # and its translator breaks provenance's database probe), and making
-            # the operator wait through a pull to learn it is hostile.
-            if case.goarch != NATIVE_ARCH and not args.allow_emulated:
-                if args.update:
-                    say(f"  {case.name:24} not written: a linux/{case.goarch} baseline "
-                        f"must come from a linux/{case.goarch} host")
-                    continue
-                if args.strict:
-                    failures.append(
-                        f"{case.name}: needs a linux/{case.goarch} host; pass --allow-emulated "
-                        f"to compare under emulation")
-                else:
-                    say(f"  {case.name:24} skipped: linux/{case.goarch} needs a "
-                        f"linux/{case.goarch} host (--allow-emulated to compare anyway)")
+            # emulated run costs a translator's facts (see EMULATED), `--update`
+            # will not write one, and making the operator wait through a pull to
+            # learn it is hostile.
+            if emulated and args.update:
+                say(f"  {case.name:24} not written: a linux/{case.goarch} baseline "
+                    f"must come from a linux/{case.goarch} host")
+                continue
+            if emulated and args.native_only:
+                say(f"  {case.name:24} skipped: linux/{case.goarch} needs a "
+                    f"linux/{case.goarch} host (drop --native-only to compare it "
+                    f"under emulation)")
                 continue
 
-            say(f"  {case.name}: {case.ref} ({platform})")
+            say(f"  {case.name}: {case.ref} ({platform})"
+                + (" — emulated" if emulated else ""))
             ensure_image(case)
             tally = image_tally(case)
             if tally is not None:
@@ -700,13 +814,6 @@ def main() -> int:
                 path = GOLDEN_DIR / case.goarch / f"{case.name}-{mode.name}.json"
 
                 if args.update:
-                    # Even with --allow-emulated: comparing an emulated run is
-                    # a debug tool, writing one as the reference is how a
-                    # machine that is not that host poisons a baseline.
-                    if case.goarch != NATIVE_ARCH:
-                        say(f"  {label:24} not written: a linux/{case.goarch} baseline "
-                            f"must come from a linux/{case.goarch} host")
-                        continue
                     # git tracks no empty directory, so the architecture's
                     # baseline directory does not exist on a machine that has
                     # never generated one — and Path.write_text does not create
@@ -752,6 +859,14 @@ def main() -> int:
                         f"`make golden-update` on a linux/{case.goarch} host")
                     continue
 
+                # An emulated run is compared on everything the translator does
+                # not mediate. Removing the rest from both sides is what makes
+                # the comparison mean "the image, not the transport".
+                if emulated:
+                    unemulate(fresh)
+                    unemulate(golden)
+                    emulated_compared.add(case.goarch)
+
                 if fresh == golden:
                     say(f"  {label:24} ok in {elapsed:.1f}s")
                     continue
@@ -765,6 +880,18 @@ def main() -> int:
             for label, text in diffs:
                 print(f"\n=== {label} ===", file=sys.stderr)
                 print(text, file=sys.stderr)
+
+        # An emulated `ok` must never read as "the whole baseline was compared":
+        # name every fact the translator took out, on both outcomes.
+        if emulated_compared:
+            arches = ", linux/".join(sorted(emulated_compared))
+            print(f"\nemulated: linux/{arches} compared on a linux/{NATIVE_ARCH} host — "
+                  f"{len(EMULATED)} emulator-mediated fact(s) not compared:",
+                  file=sys.stderr)
+            for what, why in EMULATED:
+                print(f"  - {what}\n      {why}", file=sys.stderr)
+            print("  Everything else is the image's and is compared. A native run of that "
+                  "architecture (CI for amd64) covers the gap.", file=sys.stderr)
 
         if failures:
             print("\ngolden: FAILED", file=sys.stderr)

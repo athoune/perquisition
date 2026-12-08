@@ -23,10 +23,10 @@ because this runs on slow machines and an emulated container, and a command that
 prints nothing for four minutes is indistinguishable from a hung one.
 `--verbose` additionally streams the probe's per-collector lines.
 
-`make golden` **fails immediately** when there is no baseline for the host's
-architecture: comparing against nothing is a green run that measured nothing,
-and the message names `make golden-update` instead of spending ten minutes on
-pulls to conclude `skipped` twelve times.
+`make golden` **fails immediately** when there is no baseline for an
+architecture it will run: comparing against nothing is a green run that measured
+nothing, and the message names `make golden-update` instead of spending ten
+minutes on pulls to conclude `skipped` twelve times.
 
 ## Images are pinned by digest, not by tag
 
@@ -56,6 +56,11 @@ emulated architecture — so the two halves come from different places:
   `testdata/golden/arm64/` and nothing else. There is no button for it, because
   the runner is not an arm64 host.
 
+*Comparing* the amd64 half does not need either: on an arm64 host `make golden`
+compares it under emulation (see the section above), which is what makes a
+collector change reviewable from this project's own machine instead of a CI
+round-trip.
+
 **The artifact is a snapshot of the binary at the ref it ran on.** Generate it
 after the last merge that changes the binary, or expect one more lap: a
 regeneration at `b645696` was merged after another branch had changed
@@ -77,12 +82,34 @@ Alpine do match across arches (also checked), which is why normalising `arch` ou
 of the payload still leaves a portable golden *for those three*. `archlinux`
 publishes no arm64 manifest at all: its case pins `linux/amd64`.
 
-A case whose architecture is not the host's is **skipped before anything is
-pulled or built**, and says so. `--allow-emulated` runs it anyway, as a debug
-tool: under Apple's Rosetta the container's PID 1 reports
-`/run/rosetta/rosetta` as its exe and `provenance` loses the package databases,
-which is precisely why an emulated baseline is never written — `--update`
-refuses that even with the flag.
+A case whose architecture is not the host's is **still compared**, through
+binfmt_misc emulation (qemu-user, or Apple's Rosetta where Docker Desktop uses
+it), with the facts the translator owns dropped from both sides — the list is in
+`EMULATED` in `scripts/golden.py` and is printed at the end of every run. On an
+Apple-silicon host this is what makes `make golden` cover `testdata/golden/amd64/`
+without a Linux box:
+
+```sh
+make golden                                  # arm64 natively, arch's amd64 case emulated
+python3 scripts/golden.py --platform linux/amd64   # the whole amd64 matrix
+python3 scripts/golden.py --native-only      # skip what this host cannot run natively
+```
+
+What emulation costs, measured rather than assumed: the translator execs the
+guest, so `/proc/<pid>/exe` is the interpreter (`/usr/bin/qemu-x86_64`, or
+`/run/rosetta/rosetta`) and `/proc/self/exe` is only faked back to the guest
+path — `init.pid1_exe`, `processes[].exe` and `processes[].cmdline` are
+therefore the translator's. `provenance` takes its entire surface from those
+paths, so its `paths[]` and coverage counters (and the note saying no database
+was consulted) describe one unresolvable interpreter path. And `auditd`'s
+netlink never reaches the kernel: qemu-user answers `EINVAL` to
+`sendto(AF_NETLINK)`, so §6.24's refusals become a `failed` outcome no real
+kernel returns. Repositories, install history and auditd's configuration half
+are read from files and stay compared.
+
+`--update` never writes an emulated baseline — a baseline is a fact about an
+architecture, and a translator is not one — and `make golden-update` on an arm64
+host writes `testdata/golden/arm64/` and nothing else.
 
 `make golden` on a machine with no baseline for its architecture fails
 immediately rather than passing: a gate that measures nothing must not look
@@ -124,9 +151,18 @@ green.
   kernel-thread/zombie distinction is asserted by `processes`' own fixtures,
   where the input is fixed.
 - **Container and cgroup ids**: a 64-hex run in any string becomes `<id>`.
+- **An emulated run's translator facts** (only when the case's architecture is
+  not the host's): `init.pid1_exe`, `processes[].exe`, `processes[].cmdline`,
+  `auditd`'s kernel state with its error and netlink note, `provenance`'s
+  `paths[]` and the coverage counters derived from them, and the note that
+  surface produces. All six are dropped from both sides, so the comparison
+  covers the image and not the transport; `scripts/golden.py`'s `EMULATED` is
+  the list, and the run prints it. This is the gate's second declared hole — a
+  native run of that architecture is what closes it.
 
 Everything else is compared verbatim: package sets and versions, unit files,
-accounts, vhosts, supervisors, provenance, every remaining status and note.
+accounts, vhosts, supervisors, provenance's repositories and history, auditd's
+configuration, every remaining status and note.
 
 ## What is asserted besides the diff
 
@@ -161,9 +197,16 @@ Findings, not fixes — the collectors that own them are their owners' to change
   parse. The host's file, and a shape the collector rejected wholesale rather
   than per line.
 - Under `linux/amd64` emulation on Apple silicon, `provenance` finds no package
-  database on a Debian image where `packages` reads all 88 records. Either a
-  Rosetta artifact (an injected `/run/rosetta/rosetta` is visible in the run) or
-  an architecture-dependent defect. Never committed as a baseline.
+  database on a Debian image where `packages` reads all 88 records. **Explained
+  since**: it is the translator, not the architecture. `/proc/<pid>/exe` is the
+  interpreter binfmt_misc exec'd, so `provenance`'s surface is one path that
+  resolves to nothing inside the image and it consults no database at all —
+  `packages` was never affected because it reads files. The same run also shows
+  `/proc/1/exe` naming the interpreter while `/proc/self/exe` is faked back to
+  the guest path, which is why the fact looked like a Rosetta artifact and an
+  architecture bug at once. Those fields are now dropped from emulated
+  comparisons (`EMULATED`), and the amd64 baselines are generated on a real
+  amd64 host, as before.
 - The first CI run of this gate failed on twelve cases and none of them was a
   regression: three were the host-readers above, four per case were image drift
   between two pulls of the same tag, and the rest was `vpn`'s module evidence.
