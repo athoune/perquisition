@@ -52,7 +52,7 @@ type data struct {
 }
 
 // serverRow is the merged declaration of `vault server`. One server per host is
-// an assumption §6.28 writes down rather than a consequence: a daemon that owns a
+// an assumption §6.29 writes down rather than a consequence: a daemon that owns a
 // host-wide identity is the §6.25 rule, and Vault refuses two `storage` stanzas.
 // Two servers configured on one host therefore collide on the singleton stanzas
 // and are published as a conflict — the assumption announcing its own violation,
@@ -125,7 +125,7 @@ type storageType struct {
 	Path *string `json:"path"`
 }
 
-// listenerDecl is Vault's tcp listener, through the allowlist of §6.28. TLS
+// listenerDecl is Vault's tcp listener, through the allowlist of §6.29. TLS
 // material is a path plus a Stat: a path is a fact, a byte is not, and the audit
 // is archived. `tls_disabled` keeps Vault's own polarity (tls_disable = true
 // means TLS is off), because renaming it would invert a documented switch.

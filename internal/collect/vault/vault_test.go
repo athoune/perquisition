@@ -428,7 +428,7 @@ func TestScalarDisagreement(t *testing.T) {
 func TestTwoListenersAreOneServer(t *testing.T) {
 	res, out := run(t, map[string]string{
 		// Each file carries a server marker as well as its listener: a file with
-		// only shared stanzas cannot name its daemon (§6.28), and this test is
+		// only shared stanzas cannot name its daemon (§6.29), and this test is
 		// about the two listeners, not about classification.
 		"/etc/vault.d/a.hcl": "ui = true\nlistener \"tcp\" {\n  address = \"127.0.0.1:8200\"\n}\n",
 		"/etc/vault.d/b.hcl": "cluster_name = \"prod\"\nlistener \"tcp\" {\n  address = \":8200\"\n}\n",
