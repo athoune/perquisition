@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.29 (2026-12-08) — v1 scope is decided and **twenty-nine**
+Status: draft v0.30 (2026-12-08) — v1 scope is decided and **twenty-nine**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -13,6 +13,23 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.30: §6.29 is exercised against a real Vault — Vault 2.2.2 in the
+official `hashicorp/vault` container, live and through `--root`, as the image's own
+user and as root — and the run corrected a claim rather than adding a field. The
+offline sentence said "an image answers it completely, including a data directory
+captured with the image"; the image declares `/vault/file` and `/vault/logs` as
+VOLUMEs, `docker export` drops a volume's contents, and the honest condition is a
+*capture that carries the volume*: with `docker cp` the two runs are
+byte-identical, without it the store is `present: true` with every size `null`.
+The non-root sentence said the full answer "needs root"; what it needs is a uid
+that can read, and the image's own user has it (`0644` config, `0755` store), so
+§6.29 now says which packaging gives which. §11.1 carries the row, the behaviour
+table, and the one shape the run kept out of the payload on purpose
+(`raft/snapshots/` exists right after `operator init`, so it is not evidence a
+snapshot was taken). The agent half is exercised on a declaration written by hand
+— the image ships none — and the ladder's one undocumented convention
+(`/etc/vault-agent.d`) is now labelled as a convention in `keywords.yaml` instead
+of implying a package.
 Changes in v0.29: §6.28 is exercised against a real host — Nomad 2.1.1 from
 HashiCorp's package, in the amd64 guest — and the run corrected two field
 shapes rather than adding features: `data_dir.keystore` is
@@ -5089,20 +5106,28 @@ all **and** no binary and no data directory exist. A binary with no declaration 
 `ok` **with a note**: the host runs Vault and the declaration is argv — our limit,
 not a property of the host (AGENTS rule 8), said in those words.
 
-**Non-root**: `0750 root:vault` on `/etc/vault.d`, `0640 root:vault` on a packaged
-`vault.hcl`, `0700 vault:vault` on the data directory. The full answer therefore
-needs root; unprivileged, the refusal is `partial` with the path named, and
+**Non-root**: the answer needs *a uid that can read the tree*, and which one is the
+packaging's choice. HashiCorp's package gives root: `0750 root:vault` on
+`/etc/vault.d`, `0640` on `vault.hcl`, `0700 vault:vault` on `/opt/vault/data`. The
+official image gives the daemon's own user: its entrypoint writes
+`/vault/config/local.json` `0644 vault:vault`, and the raft store it creates is
+`0755 vault:vault` with `raft/` at `0700` and `node-id`/`vault.db` at `0600` — both
+measured, §11.1. An unprivileged run **as that user** answers `ok` there; a
+foreign uid is refused on the store and gets `partial` with the path named, and
 `evidence[]` is still published so that "installed and unreadable" never reads as
-"not installed". Those modes are the packaging's and not yet a measurement: no
-Vault host has been audited, so §11.1 owes the run that would confirm them. The
-collector's evidence so far is its fixtures, a synthetic root and the
-live-versus-`--root` equivalence gate, which is what `EQUIVALENT` in
-`scripts/equivalence.py` now asserts on every run.
+"not installed". `Privileged: true` records the package case, which is the one a
+`sudo -less audit hits.
 
 **Offline (`--root`)**: `RuntimeOnly: false`. Every read goes through `ctx.Root`,
-and an image answers it completely — including a data directory captured with the
-image. Nothing here executes the `vault` binary: `vault status` would be the API
-under another name, and `vault -version` belongs to §6.10.
+so a capture answers completely — and *capture* is the condition, not a figure of
+speech. The official image declares `/vault/file` and `/vault/logs` as VOLUMEs,
+and `docker export` drops a volume's contents: an exported Vault container answers
+`data_dir.present: true` with every size `null`, because the store was not in the
+tree it handed us. A capture that carries the volume (`docker cp`, a tarball of
+`/`, a mounted disk) answers byte-identically to the live run — §11.1 records both
+halves, because the difference is the capture's and not the collector's. Nothing
+here executes the `vault` binary: `vault status` would be the API under another
+name, and `vault -version` belongs to §6.10.
 
 **Meta**: `Priority` 50 (declaration only, nothing joins on it inside the probe),
 `RuntimeOnly: false`, `Privileged: true`, not prerequisite, not exclusive.
@@ -5573,6 +5598,7 @@ root, on the first build that linked §6.26 and §6.27:
 | 2026-12-06 17:51 | 0.10.0+55, `522f366` | the same host, every collector, **as root**, after #36 and #54: the same 21 `ok`, 2 `partial`, 2 `skipped` and the same two partials — the run whose `pam` and `ssh` rows are below |
 | 2026-12-06 23:37 | 0.11.0+6, `c654744` | `k8s-dev`, every collector, **as root**: 19 `ok`, 3 `partial`, 4 `skipped`, 1 `error` (`kernelmodules`: `/proc/modules` absent, see below) — the first run with `etcd` linked, and the one that produced its `role: unknown` fix |
 | 2026-12-07 12:16 | 0.12.1+4, `317c9f3` | `k8s-dev` again, as root, after #66: 19 `ok`, 4 `partial`, 4 `skipped` and **no `error`** — the same host, the same missing `/proc/modules`, and the run that turns the finding below into a table |
+| 2026-12-08 22:27 | 0.12.1+42, `93edbe4` | `vault` in the official `hashicorp/vault` container, Vault 2.2.2, live and through `--root`, as the image's own user (uid 100) and as root: `ok` both ways — the run that corrected §6.29's offline and non-root sentences (the store is a VOLUME, and the image's modes answer unprivileged) |
 
 The audit files are not committed: §3 makes the envelope confidential and
 `.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
@@ -5838,6 +5864,28 @@ that never exists, and an `alloc.present: false` that read as "no allocations"
 when the listing was what we lost. Both are in the branch that added this row.
 The committed fixture `testdata/roots/nomad/package/` reproduces the packaged
 layout, including the trap file, so the shape stays pinned without a VM.
+
+**`vault` (§6.29)** — Vault **2.2.2** in the official `hashicorp/vault` container,
+on this `arm64` host, audited live and through `--root`, as the image's own user
+(`vault`, uid 100) and as root.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| the image's ladder: `/vault/config/local.json`, written by the entrypoint from `VAULT_LOCAL_CONFIG` | yes | **yes**: classified `server`, `format: json`, read through the `/vault/config` directory entry |
+| the JSON form of a labelled block (`{"storage": {"raft": …}}`) | yes | **yes**: `storage.type: raft`, `listener.type: tcp` — the label is the nesting level, and the collector normalises it to the HCL spelling |
+| the store an initialized raft node creates | partly | **yes**: `<path>/vault.db` (16 801 792 B), `raft/raft.db`, `raft/snapshots/`, `node-id` (36 B, `0600`) → `node_id_effective` is the GUID the daemon wrote. `raft/snapshots/` exists **immediately after `operator init`**, so its presence is not evidence that a snapshot was taken: seen, and deliberately not published |
+| "the full answer needs root" | — | **no**: no distribution package was involved. The image's modes are `0644` on the config, `0755` on the store, `0700` on `raft/`, `0600` on `node-id`/`vault.db`, all owned by `vault` — the unprivileged run **as that user** answers `ok`, and the sentence became "a uid that can read" |
+| a capture answers as the live run does | yes | **yes, if it carries the volume**: `/vault/file` and `/vault/logs` are VOLUMEs; `docker export` dropped the store (`data_dir.present: true`, every size `null`), `docker cp` answered **byte-identically**, compared field by field minus `duration_ms` |
+| the agent half next to the server's file | yes | **yes, on a declaration written by hand**: the image ships no agent configuration, so `/etc/vault/agent-config.hcl` (the documented example path) was written on the host. It published `method "approle"`'s `config_keys` names only, the sink's `path`/`mode`/`wrap_ttl`, `exec` as a program and an argument count, `retry { num_retries = 5 }` as `retry_num_retries: 5`, and a `string://` `secret_id` as `source: literal` with **no byte in the audit** (searched). Two ladder entries contributing produced the note that says so |
+| a sealed/active server, audit devices, the mount table | no | **no**, by design: they are the API's (§1.2), and the run confirms there is nothing file-shaped to miss |
+
+What the run cost, and what it bought: one container and an `operator init`, no
+guest — the collector reads files, and this host's architecture decides nothing
+here (the `/proc` facts `golden.py` names in `EMULATED` belong to other
+collectors). It bought one corrected claim (a *capture*, not an image, is what
+carries a store) and one honest rewording (a uid that can read, not root). The
+fixtures stay in code (`internal/collect/vault/vault_test.go`): every case needs a
+`Stat` tree and a config body, not a large layout.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
