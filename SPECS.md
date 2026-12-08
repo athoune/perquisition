@@ -4215,23 +4215,26 @@ to a merge instead of an alias.
 the same keys. JSON goes through `encoding/json`. HCL is read by a subset parser
 whose supported constructs are exactly these: `#`/`//`/`/* */` comments; `key =
 value`; `key { … }` blocks, repeated occurrences accumulating into a list;
-`key "label" { … }` labelled blocks, the labels recorded with the block (added in
-v0.25 for §6.28 and §6.29 — Nomad and Vault write them, and refusing a construct the daemon
-decodes is our limit, not the host's); `key = { … }`; lists; quoted strings with
-escapes; numbers; booleans; `null`; dotted keys (`tls.defaults.ca_file = "…"`,
-kept as **one** key — the collector's dotted-path walk is what renders the
-nesting); heredocs (`<<EOF`, `<<-EOF`) read as opaque strings. Anything else — a
-function call, a `%{ if }` template directive, an unquoted value with a space,
-HCL2 `for` — makes the **whole file** `unparsable` with the line named. A partial
-parse of a policy file is how a collector invents a service the host never
-registered.
+`key "label" { … }` labelled blocks, the labels recorded with the block (added
+in v0.25 for §6.28 and §6.29 — Nomad and Vault write them, and refusing a
+construct the daemon decodes is our limit, not the host's; a Consul file that
+carries one used to be `unparsable` and now parses with its block in
+`unmapped[]`, which no fixture exercises); `key = { … }`; lists; quoted strings
+with escapes; numbers; booleans; `null`; dotted keys
+(`tls.defaults.ca_file = "…"`, kept as **one** key — the collector's dotted-path
+walk is what renders the nesting); heredocs (`<<EOF`, `<<-EOF`) read as opaque
+strings. Anything else — a function call, a `%{ if }` template directive, an
+unquoted value with a space, HCL2 `for` — makes the **whole file** `unparsable`
+with the line named. A partial parse of a policy file is how a collector invents
+a service the host never registered.
 
 The reader is a shared package (`internal/hclconf`), not this collector's private
-file: §6.28 and §6.29 read the same grammar, and two copies of a parser
-are two contracts that drift. What is **not** shared is the merge — each daemon
-decides what a later file means, and §6.28 shows how far that goes (Consul
-overrides and appends; Nomad discards an empty value, and a bool's empty value is
-`false`) — so the merge stays in the collector that owns the daemon.
+file: §6.28 and §6.29 read the same grammar, and two copies of a parser are two
+contracts that drift. What is **not** shared is the merge — each daemon decides
+what a later file means, and the sections that own them show how far that goes
+(Consul overrides and appends, §6.27; Nomad discards an empty value and a bool's
+empty value is `false`, §6.28; Vault has no documented order at all, §6.29) — so
+the merge stays in the collector that owns the daemon.
 
 `${…}` interpolation is kept verbatim and never expanded: a two-file
 configuration whose values are computed needs the template and its variables, and
