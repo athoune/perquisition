@@ -41,6 +41,7 @@
    "load",
    "machine",
    "network",
+   "nomad",
    "openrc",
    "packages",
    "pam",
@@ -51,6 +52,7 @@
    "sudo",
    "supervisors",
    "systemd",
+   "vault",
    "vhosts",
    "vpn"
   ],
@@ -707,6 +709,15 @@
    "duration_ms": 0,
    "error": null,
    "status": "ok"
+  },
+  "nomad": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no Nomad on this host (checked /etc/nomad.d)"
+   },
+   "status": "skipped"
   },
   "openrc": {
    "data": null,
@@ -3379,6 +3390,15 @@
    "error": {
     "code": "not_found",
     "message": "init system reported as unknown: cannot tell whether systemd is in use"
+   },
+   "status": "skipped"
+  },
+  "vault": {
+   "data": null,
+   "duration_ms": 0,
+   "error": {
+    "code": "not_found",
+    "message": "no Vault on this host (checked /etc/vault.d, /vault/config, /etc/vault-agent.d, /etc/vault/config.hcl, /etc/vault/agent-config.hcl, /etc/vault.hcl)"
    },
    "status": "skipped"
   },

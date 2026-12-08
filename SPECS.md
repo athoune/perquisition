@@ -1,21 +1,25 @@
 # SPECS — perquisition
 
-Status: draft v0.26 (2026-12-08) — v1 scope is decided and **twenty-eight**
+Status: draft v0.27 (2026-12-08) — v1 scope is decided and **twenty-nine**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
 `accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`, `ssh`,
-`etcd`, `consul`, `vault`): engine and contracts are feature-complete. §6.29
-(`vault`) is implemented by `collect/vault`; §6.28 (`nomad`) is specified and has
-no collector yet, so the section number and the landing order disagree on purpose
-— a number follows the day its section was written, the count follows the
-registry.
+`etcd`, `consul`, `vault`, `nomad`): engine and contracts are feature-complete,
+and §6.28 and §6.29 are implemented by `collect/nomad` and `collect/vault`.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
 arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.27: §6.28 lands its collector, `collect/nomad`, and the status
+paragraph names it. One correction comes with the code: the merge paragraph's
+pointer example was `vault.enabled`, but `vault` is published one row **per
+declaration**, so that field's merge is never visible in the data — `log_json`
+(a plain bool) against `disable_update_check` (a pointer) is the same asymmetry
+with two keys the collector actually merges. `ignored[]`, the type table and the
+rest of the section are unchanged.
 Changes in v0.26: §6.29 (`vault`) adds the secrets server and its agents. One
 collector, two daemons: the server stanza set (`storage`, `seal`, `listener`) and
 the agent's (`auto_auth`, `cache`, `template`) do not overlap, so the file says
@@ -4462,16 +4466,16 @@ you've enabled it."* Three consequences, and each one shapes the data:
    from AGENTS rule 5 after §6.25's and §6.27's: a sorted list is the same names
    with the winner's identity removed.
 2. **The type of a field decides what "empty" means, and the types differ on
-   purpose.** `server.enabled` is a plain bool, so a later `enabled = false` is
-   discarded; `vault.enabled` is a pointer in the daemon's own struct, so a later
-   `enabled = false` **wins**. `bootstrap_expect` is an int, so `0` is discarded;
+   purpose.** `log_json` is a plain bool, so a later `log_json = false` is
+   discarded; `disable_update_check` is a pointer in the daemon's own struct, so
+   a later `false` **wins**. `bootstrap_expect` is an int, so `0` is discarded;
    a duration (`token_ttl = "0s"`) parses to zero and is discarded the same way.
-   `disable_update_check` is a pointer, so `false` overrides. This build carries
-   the type of every key it models — a table of the keys it publishes, not of the
-   daemon's hundred — because without it `winner_path` would be a guess, and this
-   section's whole value is telling an operator which of their two files took
-   effect. A key this build cannot type is published by name in `unmapped[]`
-   instead.
+   This build carries the type of every key it models — a table of the keys it
+   publishes, not of the daemon's hundred — because without it `winner_path`
+   would be a guess, and this section's whole value is telling an operator which
+   of their two files took effect. A key this build cannot type is published by
+   name in `unmapped[]` instead; a *block* is not merged at all (below), so its
+   fields' types never decide a winner here.
 3. **Lists have two rules, both read from the daemon's merge and not from the
    prose.** `client.servers` and `client.host_networks` are *appended*, so they
    are published as the union across files, sorted, and never as a conflict.
