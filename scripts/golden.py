@@ -55,8 +55,10 @@ Everything else — package sets, unit files, accounts, vhosts, supervisors,
 provenance, the envelope's shape and every status — is compared verbatim, and
 the images themselves are pinned by digest so two machines pull the same bytes.
 
-A baseline is compared on the architecture it was generated on, and also from
-another one through binfmt_misc emulation (`qemu-user` or Apple's Rosetta on an
+Every case runs on *both* architectures by default: a gate that only ran the
+host's one was "tested on arm64" and meant "only on arm64", which is how the
+amd64 half stopped being checked at all on an arm64 machine. The foreign
+architecture is compared through binfmt_misc emulation (`qemu-user` or Apple's Rosetta on an
 Apple-silicon host). Emulation is a *transport*, not a different machine, but it
 does rewrite a few facts that belong to the translator: `/proc/<pid>/exe` is the
 interpreter rather than the guest, `provenance`'s surface — which is those exe
@@ -67,10 +69,10 @@ native run. `--update` still refuses to *write* a baseline from an emulated run:
 a baseline is a fact about an architecture, and the translator is not one.
 
 
-    python3 scripts/golden.py                # check against the goldens
+    python3 scripts/golden.py                # every case, both architectures
     python3 scripts/golden.py --update       # regenerate them (review the diff)
     python3 scripts/golden.py --case debian-12,alpine-3.22
-    python3 scripts/golden.py --native-only  # skip the cases this host cannot run natively
+    python3 scripts/golden.py --native-only  # this host's architecture only (CI)
     GOLDEN_CASES=debian-12 make golden       # same, for a bounded CI job
 
 The harness needs docker and pulls its images; nothing else.
@@ -158,6 +160,13 @@ MODES = [Mode("root", "0:0"), Mode("nobody", "65534:65534")]
 # Filled in by main() from the daemon: the architecture the container runs as
 # when a case does not pin one.
 NATIVE_ARCH = "amd64"
+
+# The two architectures this project ships (§8), and therefore the two a case is
+# compared on. A gate that only ran the host's architecture was how the amd64
+# half of this suite stopped being checked at all on an arm64 machine once the
+# host was arm64: `--platform linux/amd64` skipped every case, and the pinned
+# `arch` case was the only one that ever ran there.
+ARCHES = ("amd64", "arm64")
 
 # Collectors whose input is the host through a container (see the module
 # docstring). Their *entire row* is replaced by a marker — data, status, error
@@ -673,6 +682,30 @@ def parse_cases(arg: str | None) -> list[Case]:
     return [c for c in CASES if c.name in wanted]
 
 
+def expand_arches(cases: list[Case], all_platforms: bool) -> list[Case]:
+    """One run per architecture a case can run on.
+
+    Every gate that iterates CASES had the same blind spot: `case.goarch` was
+    the host's architecture, so an arm64 machine compared five distributions on
+    arm64 and none on amd64, while CI compared them on amd64 and none on arm64.
+    "Tested on arm64" meant "only on arm64".
+
+    A case that pins a platform is left alone — `archlinux` publishes no arm64
+    manifest, so the image decides, not the harness. Every other case runs on
+    both, the foreign one under emulation, which is compared but never written:
+    `--update` refuses it.
+    """
+    if not all_platforms:
+        return cases
+    out: list[Case] = []
+    for case in cases:
+        if case.platform:
+            out.append(case)
+            continue
+        out.extend(dataclasses.replace(case, platform=f"linux/{arch}") for arch in ARCHES)
+    return out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--update", action="store_true",
@@ -687,8 +720,8 @@ def main() -> int:
     parser.add_argument("--verbose", action="store_true",
                         help="stream the probe's own per-collector progress on stderr")
     parser.add_argument("--native-only", action="store_true",
-                        help="skip a case whose architecture is not this host's, instead of "
-                             "comparing it under emulation")
+                        help="compare only this host's architecture; every case runs on both "
+                             "by default, the foreign one under emulation")
     parser.add_argument("--strict", action="store_true",
                         help="a case with no baseline for its architecture fails instead of "
                              "being skipped (what CI should pass)")
@@ -715,6 +748,8 @@ def main() -> int:
         cases = parse_cases(args.case)
         if args.platform:
             cases = [dataclasses.replace(c, platform=args.platform) for c in cases]
+        else:
+            cases = expand_arches(cases, all_platforms=not args.native_only)
         modes = MODES
         if args.mode:
             wanted = {m.strip() for m in args.mode.split(",")}
@@ -733,7 +768,9 @@ def main() -> int:
             return binaries[arch]
 
         emulated_arches = sorted({c.goarch for c in cases} - {NATIVE_ARCH})
-        say(f"golden: host linux/{NATIVE_ARCH}, {len(cases)} case(s) x {len(modes)} mode(s)")
+        say(f"golden: host linux/{NATIVE_ARCH}, {len(cases)} run(s) x {len(modes)} mode(s)")
+        if args.native_only:
+            say("golden: --native-only: the other architecture is not compared here")
         if emulated_arches and not args.update:
             say(f"golden: linux/{', linux/'.join(emulated_arches)} will be compared under "
                 f"emulation — {len(EMULATED)} emulator-mediated fact(s) are not compared "
@@ -797,8 +834,10 @@ def main() -> int:
                 say(f"  {case.name}: the image reports {tally} package(s) of its own")
             binary = binary_for(case)
             for mode in modes:
-                label = f"{case.name}/{mode.name}"
-                say(f"  {label:24} running as {mode.user} …")
+                # The architecture is in the label: a case runs on both now, so
+                # "debian-12/root" alone would name two different runs.
+                label = f"{case.name}/{case.goarch}/{mode.name}"
+                say(f"  {label:30} running as {mode.user} …")
                 started = time.monotonic()
                 env = run_audit(binary, case, mode)
                 elapsed = time.monotonic() - started
@@ -824,7 +863,7 @@ def main() -> int:
                         path.write_text(json.dumps(fresh, indent=1, sort_keys=True) + "\n")
                     except OSError as exc:
                         raise Failure(f"cannot write {path.relative_to(ROOT)}: {exc}") from exc
-                    say(f"  {label:24} updated in {elapsed:.1f}s")
+                    say(f"  {label:30} updated in {elapsed:.1f}s")
                     continue
 
                 if not path.exists():
@@ -833,7 +872,7 @@ def main() -> int:
                             f"{label}: no baseline at {path.relative_to(ROOT)} "
                             f"(run `make golden-update` on a linux/{case.goarch} machine)")
                     else:
-                        say(f"  {label:24} skipped in {elapsed:.1f}s: "
+                        say(f"  {label:30} skipped in {elapsed:.1f}s: "
                             f"no linux/{case.goarch} baseline")
                     continue
                 try:
@@ -868,7 +907,7 @@ def main() -> int:
                     emulated_compared.add(case.goarch)
 
                 if fresh == golden:
-                    say(f"  {label:24} ok in {elapsed:.1f}s")
+                    say(f"  {label:30} ok in {elapsed:.1f}s")
                     continue
 
                 found: list[str] = []

@@ -206,15 +206,19 @@ check-release:
 # unprivileged user, compared to a baseline under testdata/golden/<arch>/.
 # Docker is required, and the harness builds its own linux/<arch> binary.
 # `golden-update` rewrites the baselines — review the diff, it is the gate's
-# evidence. A case whose architecture is not this host's is still compared, on
-# the facts a container translator does not mediate (scripts/golden.py names
-# them at the end of the run); an emulated baseline is never written, so a
-# missing one prints `skipped` — CI passes STRICT=1 so it fails instead.
+# evidence. Every case runs on *both* architectures (amd64 and arm64): the
+# foreign one under emulation, on the facts a container translator does not
+# mediate (scripts/golden.py names them at the end of the run), because a gate
+# that only ran the host's architecture was "tested on arm64" and meant "only on
+# arm64". An emulated baseline is never written, so a missing one prints
+# `skipped` — CI passes STRICT=1 so it fails instead, and NATIVE_ONLY=1 because a
+# runner has no binfmt translator: it judges the architecture it runs on, and the
+# other half is judged locally.
 # An arm64 host that needs to *write* the amd64 set boots a guest instead:
 # `make -C scripts/golden-vm` (provisioned by cloud-init, measured to produce
 # the runner's bytes exactly). See scripts/golden-vm/README.md.
 golden:
-	@python3 scripts/golden.py $(if $(STRICT),--strict,)
+	@python3 scripts/golden.py $(if $(STRICT),--strict,) $(if $(NATIVE_ONLY),--native-only,)
 
 golden-update:
 	@python3 scripts/golden.py --update
@@ -224,6 +228,11 @@ golden-update:
 # rather than a formality: the same helper reports the socket was *allowed*
 # without the profile, and refused with it — so a pass cannot mean the filter
 # was inert. The audit itself must then be unchanged: no collector in `error`.
+#
+# This gate judges the host's architecture only, and deliberately: its subject is
+# the probe's own syscalls, the same Go source on both, and the golden gate now
+# *runs* that binary on both (see the golden comment). Adding the foreign one
+# would need a binfmt translator, which no CI runner has.
 no-network:
 	@./scripts/no-network.sh
 
@@ -232,13 +241,16 @@ no-network:
 # must report `offline_mode` on the second run — with the unprivileged user as
 # well as root, which is where a permission asymmetry would show.
 #
+# Like the golden gate, every case runs on both architectures; NATIVE_ONLY=1 is
+# what CI passes, for the reason the golden comment gives.
+#
 # Deliberately no baseline: it compares two runs of one machine, so there is
 # nothing to re-generate when an image moves, and nothing to review on every
 # image update. The image is built inside a container (no host export): Docker
 # Desktop maps a bind-mounted file's owner onto the reader, which would let the
 # non-root audit read a /etc/shadow a real image refuses.
 equivalence:
-	@python3 scripts/equivalence.py $(EQUIV_ARGS)
+	@python3 scripts/equivalence.py $(if $(NATIVE_ONLY),--native-only,) $(EQUIV_ARGS)
 
 # systemd contract (SPECS.md §11): a real systemd as PID 1 (privileged,
 # cgroup writable), seven fixture units named pq-* that exist to be judged one
@@ -259,7 +271,7 @@ systemd-contract:
 # .State.OOMKilled` instead of interpreting an exit code. MEM_ARGS=--limit 8
 # makes it fail on purpose, which is how the gate was checked.
 mem-budget:
-	@python3 scripts/mem-budget.py $(MEM_ARGS)
+	@python3 scripts/mem-budget.py $(if $(NATIVE_ONLY),--native-only,) $(MEM_ARGS)
 
 # The write and socket contract of SPECS.md §1.2/§11 runs inside a pinned
 # container: strace needs SYS_PTRACE, and the audit must not inherit the CI
@@ -267,6 +279,10 @@ mem-budget:
 # escaped the tracer still cannot land on the host tree. The audit is live
 # because --root would skip the `ip` netlink tier and the gate would measure
 # nothing. Docker is required; CONTAINER_IMAGE picks another image.
+#
+# Host architecture only, for the reason no-network gives: strace names one
+# binary's syscalls, and that binary is exercised on both architectures by the
+# golden gate.
 write-contract:
 	@./scripts/write-contract-container.sh
 

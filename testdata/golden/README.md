@@ -90,18 +90,27 @@ Alpine do match across arches (also checked), which is why normalising `arch` ou
 of the payload still leaves a portable golden *for those three*. `archlinux`
 publishes no arm64 manifest at all: its case pins `linux/amd64`.
 
-A case whose architecture is not the host's is **still compared**, through
-binfmt_misc emulation (qemu-user, or Apple's Rosetta where Docker Desktop uses
-it), with the facts the translator owns dropped from both sides — the list is in
-`EMULATED` in `scripts/golden.py` and is printed at the end of every run. On an
-Apple-silicon host this is what makes `make golden` cover `testdata/golden/amd64/`
-without a Linux box:
+**Every case runs on both architectures**, always: `amd64` and `arm64`, one run
+per case and per architecture, the foreign one under binfmt_misc emulation
+(qemu-user, or Apple's Rosetta where Docker Desktop uses it). The facts the
+translator owns are dropped from both sides — the list is in `EMULATED` in
+`scripts/golden.py` and is printed at the end of every run. A case that pins a
+platform is left alone, because the image decides: `archlinux` publishes no
+arm64 manifest.
+
+This is deliberate: a gate that ran only the host's architecture was "tested on
+arm64" and meant "only on arm64", and that is how the amd64 half stopped being
+checked at all on an arm64 machine. So on an Apple-silicon host `make golden`
+covers `testdata/golden/amd64/` too, without a Linux box:
 
 ```sh
-make golden                                  # arm64 natively, arch's amd64 case emulated
-python3 scripts/golden.py --platform linux/amd64   # the whole amd64 matrix
-python3 scripts/golden.py --native-only      # skip what this host cannot run natively
+make golden                                   # six cases x two architectures x two modes
+python3 scripts/golden.py --native-only       # this host's architecture only (CI)
+python3 scripts/golden.py --platform linux/amd64   # one architecture, on purpose
 ```
+
+CI passes `NATIVE_ONLY=1`: a GitHub runner has no binfmt translator, so it
+judges the architecture it runs on, and the other half is judged here.
 
 What emulation costs, measured rather than assumed: the translator execs the
 guest, so `/proc/<pid>/exe` is the interpreter (`/usr/bin/qemu-x86_64`, or
