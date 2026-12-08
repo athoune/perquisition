@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/athoune/perquisition/internal/engine"
+	"github.com/athoune/perquisition/internal/hclconf"
 )
 
 // fileDecl is one configuration file after parsing: its two flattened views,
@@ -125,7 +126,7 @@ func (s *scan) readFile(path, group string) {
 		return
 	}
 
-	parsed, err := parseFileFor(path, raw)
+	parsed, err := hclconf.Parse(path, raw)
 	if err != nil {
 		s.addSource(path, outcomeUnparsable, err.Error())
 		s.unparsable = append(s.unparsable, path)
@@ -138,7 +139,7 @@ func (s *scan) readFile(path, group string) {
 	s.files = append(s.files, fileDecl{
 		Path:    path,
 		Group:   group,
-		Format:  formatOf(path),
+		Format:  hclconf.Format(path),
 		Scalars: scalars,
 		Lists:   lists,
 		Complex: complex,
@@ -160,18 +161,54 @@ func (s *scan) readFile(path, group string) {
 	s.checks = append(s.checks, nodeChecks...)
 }
 
-func parseFileFor(path string, raw []byte) (obj, error) {
-	if strings.HasSuffix(path, ".json") {
-		return parseJSON(raw)
+// flatten reduces a body to two views the merge can compare: scalar leaves by
+// dotted path (last occurrence wins *within* a file, which is HCL's own rule),
+// and list leaves as values to accumulate. The four service keys are not
+// flattened: they are declarations of their own, read by services.go.
+//
+// This lives here, not in hclconf, because it is Consul's merge prep and not the
+// grammar: Nomad's merge ignores a later empty value and replaces a `plugin`
+// block, so a shared flatten would invite the wrong rule on the next collector.
+func flatten(o hclconf.Body) (scalars map[string]string, lists map[string][]string, complex []string) {
+	scalars = map[string]string{}
+	lists = map[string][]string{}
+	var walk func(prefix string, o hclconf.Body)
+	walk = func(prefix string, o hclconf.Body) {
+		keys := make([]string, 0, len(o))
+		for k := range o {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if prefix == "" && isServiceKey(k) {
+				continue
+			}
+			path := k
+			if prefix != "" {
+				path = prefix + "." + k
+			}
+			for _, v := range o[k] {
+				switch v.Kind {
+				case hclconf.KindScalar:
+					scalars[path] = v.Scalar
+				case hclconf.KindList:
+					for _, item := range v.List {
+						if item.Kind != hclconf.KindScalar {
+							// A list of objects is not a setting this build
+							// models; name the path rather than stringify it.
+							complex = append(complex, path)
+							continue
+						}
+						lists[path] = append(lists[path], item.Scalar)
+					}
+				case hclconf.KindObject:
+					walk(path, v.Obj)
+				}
+			}
+		}
 	}
-	return parseHCL(raw)
-}
-
-func formatOf(path string) string {
-	if strings.HasSuffix(path, ".json") {
-		return "json"
-	}
-	return "hcl"
+	walk("", o)
+	return scalars, lists, complex
 }
 
 // secretPaths are the fields whose *presence* is the audit fact and whose value
