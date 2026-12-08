@@ -226,10 +226,13 @@ Findings, not fixes — the collectors that own them are their owners' to change
 does not keep, and it shares its cause with two collectors whose bottom half a
 container cannot reach at all: `selinux` (in a container `/sys` is a fresh sysfs
 mount, so `selinuxfs` — a separate filesystem on the host — is never there, and
-every baseline here says `skipped`) and `auditd` past its `EPERM`. Those are
-qualified on a purpose-built guest rather than here; `scripts/golden-vm/`
-carries the recipe, and its README says what such a guest would have to be
-booted through. The other two are built and gating: the `--root`/live
+every baseline here says `skipped`) and `auditd` past its `EPERM`. SELinux is
+qualified on `scripts/lsm-vm/`, a Rocky 10 aarch64 guest that boots with it: its
+README records the four states observed there (enforcing, permissive,
+not_booted, disabled) and the one defect the live read found. AppArmor needs no
+guest of its own — `scripts/golden-vm`'s Ubuntu guest has it, and `make -C
+scripts/golden-vm qual ONLY=apparmor` reads it. The other two are built and
+gating: the `--root`/live
 equivalence run is `scripts/equivalence.py` (`make equivalence`), and the
 memory budget under `--memory=256m` is `scripts/mem-budget.py`
 (`make mem-budget`) — both are in `make ci`, so leaving them in this list would
