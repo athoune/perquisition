@@ -248,6 +248,7 @@ internal/facts/            cross-collector facts (init detection)
 internal/collect/<name>/   one package per collector — the unit of parallel work
 internal/collect/all/      the single list of collectors (blank imports)
 internal/pkgdb/            package-database parsers, owned by `packages`
+internal/hclconf/          the bounded HCL/JSON reader for HashiCorp agent files (§6.27)
 internal/vhosts/           the vhosts model, plus one parser package per web server (§6.22)
 docs/                      verification guide: what the binary does, how to check it
 scripts/                   CI helpers: the strace write/socket contract (host script + container wrapper)

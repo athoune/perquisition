@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/athoune/perquisition/internal/hclconf"
 )
 
 // isServiceKey reports the four top-level keys that declare registrations
@@ -28,29 +30,29 @@ func isServiceKey(k string) bool {
 // not a block, or a `services` key that is not a list of blocks, is a file
 // Consul would refuse: the whole file is unparsable rather than silently
 // missing a registration.
-func extractRegistrations(o obj, path string) ([]service, []check, error) {
+func extractRegistrations(o hclconf.Body, path string) ([]service, []check, error) {
 	services := []service{}
 	checks := []check{}
 
 	for _, v := range o["service"] {
-		if v.kind != kindObject {
+		if v.Kind != hclconf.KindObject {
 			return nil, nil, fmt.Errorf("`service` is not a block")
 		}
-		svc, err := buildService(v.obj, path)
+		svc, err := buildService(v.Obj, path)
 		if err != nil {
 			return nil, nil, err
 		}
 		services = append(services, svc)
 	}
 	for _, v := range o["services"] {
-		if v.kind != kindList {
+		if v.Kind != hclconf.KindList {
 			return nil, nil, fmt.Errorf("`services` is not a list of blocks")
 		}
-		for _, item := range v.list {
-			if item.kind != kindObject {
+		for _, item := range v.List {
+			if item.Kind != hclconf.KindObject {
 				return nil, nil, fmt.Errorf("`services` holds a non-block element")
 			}
-			svc, err := buildService(item.obj, path)
+			svc, err := buildService(item.Obj, path)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -58,24 +60,24 @@ func extractRegistrations(o obj, path string) ([]service, []check, error) {
 		}
 	}
 	for _, v := range o["check"] {
-		if v.kind != kindObject {
+		if v.Kind != hclconf.KindObject {
 			return nil, nil, fmt.Errorf("`check` is not a block")
 		}
-		c, err := buildCheck(v.obj, path)
+		c, err := buildCheck(v.Obj, path)
 		if err != nil {
 			return nil, nil, err
 		}
 		checks = append(checks, c)
 	}
 	for _, v := range o["checks"] {
-		if v.kind != kindList {
+		if v.Kind != hclconf.KindList {
 			return nil, nil, fmt.Errorf("`checks` is not a list of blocks")
 		}
-		for _, item := range v.list {
-			if item.kind != kindObject {
+		for _, item := range v.List {
+			if item.Kind != hclconf.KindObject {
 				return nil, nil, fmt.Errorf("`checks` holds a non-block element")
 			}
-			c, err := buildCheck(item.obj, path)
+			c, err := buildCheck(item.Obj, path)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -85,7 +87,7 @@ func extractRegistrations(o obj, path string) ([]service, []check, error) {
 	return services, checks, nil
 }
 
-func buildService(o obj, path string) (service, error) {
+func buildService(o hclconf.Body, path string) (service, error) {
 	svc := service{
 		SourcePath: path,
 		Tags:       []string{},
@@ -105,32 +107,32 @@ func buildService(o obj, path string) (service, error) {
 	}
 
 	for _, v := range o["tags"] {
-		switch v.kind {
-		case kindList:
-			for _, item := range v.list {
-				if item.kind != kindScalar {
+		switch v.Kind {
+		case hclconf.KindList:
+			for _, item := range v.List {
+				if item.Kind != hclconf.KindScalar {
 					return service{}, fmt.Errorf("a service tag is not a scalar")
 				}
-				svc.Tags = append(svc.Tags, item.scalar)
+				svc.Tags = append(svc.Tags, item.Scalar)
 			}
-		case kindScalar:
-			svc.Tags = append(svc.Tags, v.scalar)
+		case hclconf.KindScalar:
+			svc.Tags = append(svc.Tags, v.Scalar)
 		}
 	}
 	for _, v := range o["meta"] {
-		if v.kind != kindObject {
+		if v.Kind != hclconf.KindObject {
 			continue
 		}
-		for k := range v.obj {
+		for k := range v.Obj {
 			svc.MetaKeys = append(svc.MetaKeys, k)
 		}
 	}
 
 	for _, v := range o["check"] {
-		if v.kind != kindObject {
+		if v.Kind != hclconf.KindObject {
 			return service{}, fmt.Errorf("service %q has a `check` that is not a block", nameOrEmpty(svc.Name))
 		}
-		c, err := buildCheck(v.obj, path)
+		c, err := buildCheck(v.Obj, path)
 		if err != nil {
 			return service{}, err
 		}
@@ -138,14 +140,14 @@ func buildService(o obj, path string) (service, error) {
 		svc.Checks = append(svc.Checks, c)
 	}
 	for _, v := range o["checks"] {
-		if v.kind != kindList {
+		if v.Kind != hclconf.KindList {
 			return service{}, fmt.Errorf("service %q has `checks` that is not a list", nameOrEmpty(svc.Name))
 		}
-		for _, item := range v.list {
-			if item.kind != kindObject {
+		for _, item := range v.List {
+			if item.Kind != hclconf.KindObject {
 				return service{}, fmt.Errorf("service %q has a non-block check", nameOrEmpty(svc.Name))
 			}
-			c, err := buildCheck(item.obj, path)
+			c, err := buildCheck(item.Obj, path)
 			if err != nil {
 				return service{}, err
 			}
@@ -159,7 +161,7 @@ func buildService(o obj, path string) (service, error) {
 // buildCheck derives the kind from the keys the block sets. `unknown` when it
 // sets none of them, rather than a guess from the check's name: a check named
 // "http health" that runs a script is a real configuration.
-func buildCheck(o obj, path string) (check, error) {
+func buildCheck(o hclconf.Body, path string) (check, error) {
 	c := check{
 		SourcePath: path,
 		Kind:       "unknown",
@@ -177,10 +179,10 @@ func buildCheck(o obj, path string) (check, error) {
 		c.TLSSkipVerify = &b
 	}
 	for _, v := range o["header"] {
-		if v.kind != kindObject {
+		if v.Kind != hclconf.KindObject {
 			return check{}, fmt.Errorf("a check `header` is not a block")
 		}
-		for k := range v.obj {
+		for k := range v.Obj {
 			c.HeaderKeys = append(c.HeaderKeys, k)
 		}
 	}
@@ -219,17 +221,17 @@ func buildCheck(o obj, path string) (check, error) {
 
 // scriptShape publishes the executable and the argument count. The argv itself
 // is never published: it is arbitrary code, and it is where a token ends up.
-func scriptShape(o obj) (*string, *int) {
+func scriptShape(o hclconf.Body) (*string, *int) {
 	if args, ok := o["args"]; ok {
 		for _, v := range args {
-			if v.kind != kindList || len(v.list) == 0 {
+			if v.Kind != hclconf.KindList || len(v.List) == 0 {
 				continue
 			}
 			program := ""
-			if v.list[0].kind == kindScalar {
-				program = v.list[0].scalar
+			if v.List[0].Kind == hclconf.KindScalar {
+				program = v.List[0].Scalar
 			}
-			count := len(v.list) - 1
+			count := len(v.List) - 1
 			return &program, &count
 		}
 	}
@@ -249,7 +251,7 @@ func scriptShape(o obj) (*string, *int) {
 // redactedTarget publishes an address with its userinfo removed: a check URL
 // that carries `user:pass@` is the §6.22 ProxyPass case, and its absence is the
 // fact, not its value.
-func redactedTarget(o obj, key string) *string {
+func redactedTarget(o hclconf.Body, key string) *string {
 	v, ok := single(o, key)
 	if !ok {
 		return nil
@@ -277,23 +279,23 @@ func redactUserinfo(s string) (string, bool) {
 }
 
 // scalarAt returns the last scalar occurrence of a key, or nil.
-func scalarAt(o obj, key string) *string {
+func scalarAt(o hclconf.Body, key string) *string {
 	var out *string
 	for _, v := range o[key] {
-		if v.kind == kindScalar {
-			s := v.scalar
+		if v.Kind == hclconf.KindScalar {
+			s := v.Scalar
 			out = &s
 		}
 	}
 	return out
 }
 
-func single(o obj, key string) (string, bool) {
+func single(o hclconf.Body, key string) (string, bool) {
 	var out string
 	found := false
 	for _, v := range o[key] {
-		if v.kind == kindScalar {
-			out = v.scalar
+		if v.Kind == hclconf.KindScalar {
+			out = v.Scalar
 			found = true
 		}
 	}
@@ -303,7 +305,7 @@ func single(o obj, key string) (string, bool) {
 // has reports whether a key is present at all, whatever its shape: a check's
 // `args` is a list, and a presence test that only looked at scalars would read a
 // script check as an unknown one.
-func has(o obj, key string) bool {
+func has(o hclconf.Body, key string) bool {
 	_, ok := o[key]
 	return ok
 }
