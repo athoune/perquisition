@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.27 (2026-12-08) — v1 scope is decided and **twenty-nine**
+Status: draft v0.28 (2026-12-08) — v1 scope is decided and **twenty-nine**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -13,6 +13,10 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.28: §12 gains the one candidate §6.28 leaves open — Nomad's job
+inventory, which is a cluster fact (the local agent's `/v1/jobs`) and not a
+file, so the section's missing `jobs[]` is a decision on record rather than an
+omission a reader has to guess.
 Changes in v0.27: §6.28 lands its collector, `collect/nomad`, and the status
 paragraph names it. One correction comes with the code: the merge paragraph's
 pointer example was `vault.enabled`, but `vault` is published one row **per
@@ -5848,6 +5852,16 @@ From this spec's discussion:
   under `/sys/fs/bpf`, the kubelet unit — "is this a cluster node, and what
   carries its pod traffic" is a different question from "who can reach this
   host", and the two must not share a risk rule
+- **Nomad's job inventory** (why §6.28 has no `jobs[]`): a job enters through the
+  CLI or the API and lives in the replicated log, so there is no file to read —
+  §1.2 refuses the API that would list it and §6.22 refused the raft store by
+  name, and §6.28 publishes the agent's declaration only. What remains is "what
+  does this node actually run", and it is a *cluster* fact, not a host one: the
+  local agent's own `/v1/jobs` answers it, at the price of the probe's first
+  outbound request on a machine it is supposed to be reading — the same trade the
+  tailnet exec tier (§6.15) and hoster identification are waiting on.
+  The client's allocation directory (§6.28's `data_dir.alloc`) is the file-side
+  shadow of that answer, and it is a count on purpose.
 - policy routing rules (`ip rule show`) and the non-main tables that §6.16's
   `tables_visible` names without reading: a rule set is its own fact
   (`fwmark`, priorities, `from`/`to` selectors), the exec output is
