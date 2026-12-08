@@ -392,11 +392,12 @@ type pathState struct {
 }
 
 // allocState is the client's allocation directory: a count and a cut flag, never
-// a listing of allocation ids.
+// a listing of allocation ids. `entries` is null when the directory exists and
+// refused its listing — a rejected listing is our limit, not an empty client.
 type allocState struct {
 	Path      string `json:"path"`
 	Present   bool   `json:"present"`
-	Entries   int    `json:"entries"`
+	Entries   *int   `json:"entries"`
 	Truncated bool   `json:"truncated"`
 }
 
