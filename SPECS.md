@@ -1,6 +1,6 @@
 # SPECS — perquisition
 
-Status: draft v0.28 (2026-12-08) — v1 scope is decided and **twenty-nine**
+Status: draft v0.29 (2026-12-08) — v1 scope is decided and **twenty-nine**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
@@ -13,6 +13,16 @@ arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.29: §6.28 is exercised against a real host — Nomad 2.1.1 from
+HashiCorp's package, in the amd64 guest — and the run corrected two field
+shapes rather than adding features: `data_dir.keystore` is
+`<server data dir>/keystore` (the daemon joins "keystore" to *its* data
+directory; `<data_dir>/keystore` is a path a live host does not create), and
+`data_dir.alloc.entries` is `null` when the directory exists and refuses its
+listing, because `present: false` for a 0711 allocation directory blamed the
+host for our own read (rule 8). §11.1 carries the row, including the trap the
+run confirmed against the daemon itself: a later `server { enabled = false }`
+is discarded, and `ignored[]` is what says so.
 Changes in v0.28: §12 gains the one candidate §6.28 leaves open — Nomad's job
 inventory, which is a cluster fact (the local agent's `/v1/jobs`) and not a
 file, so the section's missing `jobs[]` is a decision on record rather than an
@@ -4660,8 +4670,8 @@ none.
                   "raft_db_bytes": 32768, "serf_dir_present": true },
       "client": { "path": "/var/lib/nomad/client", "present": true },
       "alloc": { "path": "/var/lib/nomad/alloc", "present": true,
-                 "entries": 12, "truncated": false },
-      "keystore": { "path": "/var/lib/nomad/keystore", "present": true } } },
+                 "entries": 12, "truncated": false },   // entries null when refused
+      "keystore": { "path": "/var/lib/nomad/server/keystore", "present": true } } },
   "conflicts": [                        // declarations that took effect and disagree
     { "key": "server.bootstrap_expect",
       "values": [ { "path": "/etc/nomad.d/10-base.hcl", "value": "3" },
@@ -4682,7 +4692,9 @@ none.
 - **`role` is derived from two switches, and `none` is a fact.** Nomad refuses to
   start an agent that enables neither mode, and publishing `role: none` says
   exactly that about the files: it is not a claim that the process is down.
-  `unknown` is reserved for an agent whose files could not be read at all.
+  `unknown` is reserved for an agent whose declaration is absent or unreadable —
+  no file at all, or a file we could not open — because "the files enable
+  neither" is a claim about files, and there are none to make it about.
 - **`declared` is null when no file could be read**, and `outcome` says why: a
   refused directory and an agent with an empty configuration are different facts,
   and a `declared` full of nulls would blur them.
@@ -4711,11 +4723,15 @@ none.
   (`server.raft_logstore_backend`) publishes `raft_dir_present: true` with
   `raft_db_present: false`, and the collector does not infer the backend from a
   directory it does not parse — the declaration it already published says which.
-  `serf/` says a gossip identity exists. `alloc` is a bounded `ReadDir`: an entry
-  count and a `truncated` flag, never a listing of allocation ids. `keystore` is a
-  `Stat` on where current servers keep the encryption keyring, and a `false` says
-  that path is absent, not that the host holds no key: older layouts are not
-  modelled, and rule 8 applies to layouts as much as to files.
+  `serf/` says a gossip identity exists. `alloc` is a `Stat` for its presence and
+  a bounded `ReadDir` for its count, never a listing of allocation ids:
+  `present: true` with `entries: null` is a directory that exists and refused the
+  listing (a 0711 allocation directory does exactly that), and a `present: false`
+  there would blame the host for a limit of ours (rule 8). `keystore` is a `Stat`
+  on `<server data dir>/keystore`, which is where the daemon joins its own
+  directory and "keystore" — **not** `<data_dir>/keystore`, a path a live 2.1.1
+  host does not create; a `false` says that path is absent, not that the host
+  holds no key.
 - **`server.data_dir`, `client.state_dir` and `client.alloc_dir` are read when the
   files declare them** and default to `<data_dir>/server`, `<data_dir>/client` and
   `<data_dir>/alloc`, which is the daemon's documented default. The default is a
@@ -5796,6 +5812,28 @@ was still a stub, and the first host to register a service will be the first row
 every behaviour in its section — the lexical merge, a `conflicts[]` winner, the
 HCL subset, the token-name allowlist — is fixture-only until then, and this is
 the sentence that says so rather than letting the fixtures speak for a host.
+
+**`nomad` (§6.28)** — the packaged agent, in the amd64 guest the harness now
+provisions (`scripts/golden-vm`), Nomad **2.1.1** from HashiCorp's apt repository.
+
+| Behaviour | Fixtures | Live |
+|---|---|---|
+| the packaged ladder: `/etc/nomad.d` `0755 nomad:nomad`, `nomad.hcl` `0644`, `nomad.env` empty `0644`, unit `-config /etc/nomad.d` + `EnvironmentFile=-…` | yes | **yes**: the four are as §6.28 assumes, and the empty `nomad.env` publishes `outcome: read` with no names |
+| the packaged file declares **both** modes | yes | **yes**: `role: both`, `server.bootstrap_expect: 1`, `data_dir: /opt/nomad/data` |
+| a later file discarding an empty value, and `ignored[]` saying so | yes | **yes**: `zz-server-off.hcl` sets `server { enabled = false }`, the daemon **stays a server** (`nomad server members` lists it alive), and the row is `reason: empty` |
+| a later non-empty scalar winning | yes | **yes**: `datacenter = "dc2"` in a file sorting before `nomad.hcl` is the DC the node registered under |
+| the data directory the daemon actually creates | partly | **yes**: `server/{raft/raft.db,serf,keystore,node-id}`, `client/state.db`, `alloc` at `0711 root` — and the keystore row was **wrong** before this run, so the section changed |
+| a `0600` configuration carrying the gossip key, audited unprivileged | yes | **yes**: `partial`/`permission_denied` with the path in `sources[]`, the other files still published, and the key absent from the audit (searched) |
+| `-dev` with no configuration | yes | **yes**: `ok`, `outcome: absent`, `role: unknown`, the argv note, `evidence[]` naming the binary and the two data directories |
+| an Enterprise `audit` block | no | **no**: it needs a licence. The sink's `delivery_guarantee` remains fixture-only |
+| a multi-server cluster's `raft.db` growth | no | **no**: one node, one bootstrap |
+
+What the run cost, and what it bought: one guest (provisioned once, the disk kept
+outside the worktree), and two field shapes corrected — a `<data_dir>/keystore`
+that never exists, and an `alloc.present: false` that read as "no allocations"
+when the listing was what we lost. Both are in the branch that added this row.
+The committed fixture `testdata/roots/nomad/package/` reproduces the packaged
+layout, including the trap file, so the shape stays pinned without a VM.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
