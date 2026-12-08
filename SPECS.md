@@ -5053,7 +5053,11 @@ not a property of the host (AGENTS rule 8), said in those words.
 `vault.hcl`, `0700 vault:vault` on the data directory. The full answer therefore
 needs root; unprivileged, the refusal is `partial` with the path named, and
 `evidence[]` is still published so that "installed and unreadable" never reads as
-"not installed".
+"not installed". Those modes are the packaging's and not yet a measurement: no
+Vault host has been audited, so §11.1 owes the run that would confirm them. The
+collector's evidence so far is its fixtures, a synthetic root and the
+live-versus-`--root` equivalence gate, which is what `EQUIVALENT` in
+`scripts/equivalence.py` now asserts on every run.
 
 **Offline (`--root`)**: `RuntimeOnly: false`. Every read goes through `ctx.Root`,
 and an image answers it completely — including a data directory captured with the

@@ -59,6 +59,12 @@ EQUIVALENT = {
     # register. The live and the exported tree answer the same bytes.
     "etcd",
     "consul",
+    # `vault` too: the config files, the listener TLS material (a Stat) and the
+    # data directory's shape all go through ctx.Root, and §6.28 refuses to run
+    # the binary at all — `vault status` is the API under another name. §6.28's
+    # own sentence: "an image answers it completely, including a data directory
+    # captured with the image".
+    "vault",
     "selinux",
     "sudo",
     "systemd",
