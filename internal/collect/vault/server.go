@@ -296,20 +296,20 @@ func (s *scan) raftDir(path string) *dataDir {
 	dd.RaftDBBytes = sizeOf(s, path+"/raft/raft.db")
 	dd.WALPresent = s.root.IsDir(path + "/raft/wal")
 
-	raw, truncated, err := s.root.ReadFileLimited(path+"/node-id", 64)
-	switch {
-	case err == nil && !truncated:
-		if v := strings.TrimSpace(string(raw)); v != "" {
-			dd.NodeIDEffective = &v
-			dd.NodeIDPresent = true
+	// A successful read is the presence: Vault creates `node-id` when it assigns
+	// a GUID at initialization, and an empty one is a file it created and has not
+	// filled. Only a value we cut at our cap is refused, and it is named as ours.
+	if raw, truncated, err := s.root.ReadFileLimited(path+"/node-id", 64); err == nil {
+		dd.NodeIDPresent = true
+		switch {
+		case truncated:
+			s.valueNotes = append(s.valueNotes,
+				path+"/node-id exceeded our 64-byte read; the effective node id is not published")
+		default:
+			if v := strings.TrimSpace(string(raw)); v != "" {
+				dd.NodeIDEffective = &v
+			}
 		}
-	case err == nil && truncated:
-		dd.NodeIDPresent = true
-		s.valueNotes = append(s.valueNotes,
-			path+"/node-id exceeded our 64-byte read; the effective node id is not published")
-	case err == nil:
-		// An empty node-id is a file Vault created and has not filled.
-		dd.NodeIDPresent = true
 	}
 	return dd
 }

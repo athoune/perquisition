@@ -624,6 +624,26 @@ func TestMissingStore(t *testing.T) {
 	}
 }
 
+// TestEmptyNodeID: Vault writes node-id when it assigns a GUID. An empty file is
+// a presence, not an absence, and the effective id is simply not there yet.
+func TestEmptyNodeID(t *testing.T) {
+	_, out := run(t, map[string]string{
+		"/etc/vault.d/v.hcl": "storage \"raft\" {\n  path = \"/data\"\n}\n",
+		"/data/vault.db":     "x",
+		"/data/node-id":      "",
+	})
+	dd := out.Server.DataDir
+	if dd == nil || !dd.Present {
+		t.Fatalf("data_dir = %+v", dd)
+	}
+	if !dd.NodeIDPresent {
+		t.Error("node_id_present = false for a node-id file that exists")
+	}
+	if dd.NodeIDEffective != nil {
+		t.Errorf("node_id_effective = %v, want null for an empty file", dd.NodeIDEffective)
+	}
+}
+
 // TestBudget: a file cut by our own cap is not parsed, and the cap is named as
 // ours (AGENTS rule 8) — a declaration cut in half can lose a listener or a seal.
 func TestBudget(t *testing.T) {
