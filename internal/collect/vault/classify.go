@@ -20,7 +20,8 @@ const (
 // serverStanzas are the stanzas and settings only `vault server` reads.
 var serverStanzas = map[string]bool{
 	"storage": true, "ha_storage": true, "seal": true, "service_registration": true,
-	"ui": true, "ui_settings": true, "api_addr": true, "cluster_addr": true,
+	"ui": true, "ui_settings": true, "cluster_name": true,
+	"api_addr": true, "cluster_addr": true,
 	"disable_mlock": true, "disable_clustering": true,
 	"default_lease_ttl": true, "max_lease_ttl": true, "default_max_request_duration": true,
 	"plugin_directory": true, "plugin_file_uid": true, "plugin_file_permissions": true,

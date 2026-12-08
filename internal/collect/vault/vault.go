@@ -51,8 +51,12 @@ type data struct {
 	Evidence  []evidenceRow `json:"evidence"`
 }
 
-// serverRow is the merged declaration of `vault server`. There is one server per
-// host, the §6.25 rule for a daemon that owns a host-wide identity.
+// serverRow is the merged declaration of `vault server`. One server per host is
+// an assumption §6.28 writes down rather than a consequence: a daemon that owns a
+// host-wide identity is the §6.25 rule, and Vault refuses two `storage` stanzas.
+// Two servers configured on one host therefore collide on the singleton stanzas
+// and are published as a conflict — the assumption announcing its own violation,
+// where a merged average would hide it.
 type serverRow struct {
 	ConfigPaths []string    `json:"config_paths"` // sorted: Vault documents no order
 	Format      string      `json:"format"`       // hcl|json|mixed

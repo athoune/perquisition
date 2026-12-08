@@ -60,11 +60,10 @@ func mergeFiles(files []*fileDecl, maxUnmapped int) *merged {
 
 	for _, key := range sortedKeys(seen) {
 		if len(seen[key]) > 1 {
-			// A scalar inside a singleton block that is itself declared twice is
-			// not a second finding: the block conflict already says the
-			// declaration cannot start, and two `storage` blocks do not "disagree
-			// about path", they are two backends.
-			if singletonCovers(key) {
+			// A scalar inside a block unit is not a file-wide scalar: two
+			// `storage` blocks do not "disagree about path", they are two
+			// backends, and two `listener` blocks are two listeners.
+			if unitCovers(key) {
 				continue
 			}
 			m.conflicts = append(m.conflicts, conflict{Key: key, Paths: paths[key]})
@@ -225,16 +224,26 @@ func (m *merged) secretRefs() []secretRef {
 	return out
 }
 
-// singletonBlocks are the stanzas Vault allows once, in either daemon.
-var singletonBlocks = map[string]bool{
+// blockUnits are the stanzas whose interior is read block by block, never as a
+// file-wide scalar: a singleton because a second copy is its own finding, and a
+// repeating one because two `listener "tcp"` blocks declare two listeners and
+// their two addresses are not a disagreement about one address. Flattening them
+// onto a single path is what the conflict scan does, so it is exactly what this
+// list has to exclude — otherwise every host with two listeners reports a
+// fabricated conflict and a `partial` that says the files contradict each other.
+var blockUnits = map[string]bool{
+	// singletons
 	"storage": true, "ha_storage": true, "seal": true, "service_registration": true,
 	"vault": true, "cache": true, "api_proxy": true, "exec": true,
 	"template_config": true, "auto_auth": true,
+	// repeating blocks
+	"listener": true, "template": true, "method": true, "sink": true,
+	"retry_join": true, "env_template": true, "pki_external_ca": true, "tpm_cert": true,
 }
 
-func singletonCovers(key string) bool {
+func unitCovers(key string) bool {
 	root, _, _ := strings.Cut(key, ".")
-	return singletonBlocks[root]
+	return blockUnits[root]
 }
 
 func matchPrefix(name string, prefixes []string) bool {

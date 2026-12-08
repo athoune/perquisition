@@ -423,6 +423,57 @@ func TestScalarDisagreement(t *testing.T) {
 	}
 }
 
+// TestTwoListenersAreOneServer: two listeners are the documented way to listen on
+// two interfaces, and they must not read as a disagreement about one address.
+func TestTwoListenersAreOneServer(t *testing.T) {
+	res, out := run(t, map[string]string{
+		// Each file carries a server marker as well as its listener: a file with
+		// only shared stanzas cannot name its daemon (§6.28), and this test is
+		// about the two listeners, not about classification.
+		"/etc/vault.d/a.hcl": "ui = true\nlistener \"tcp\" {\n  address = \"127.0.0.1:8200\"\n}\n",
+		"/etc/vault.d/b.hcl": "cluster_name = \"prod\"\nlistener \"tcp\" {\n  address = \":8200\"\n}\n",
+	})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v), want ok: two listeners are not a conflict", res.Status, res.Error)
+	}
+	if len(out.Conflicts) != 0 {
+		t.Errorf("conflicts = %+v, want none", out.Conflicts)
+	}
+	if len(out.Server.Declared.Listeners) != 2 {
+		t.Errorf("listeners = %d, want 2", len(out.Server.Declared.Listeners))
+	}
+}
+
+// TestTwoServersCollide pins the singleton assumption: a host running two Vault
+// servers is not representable, and the collision is published as a conflict
+// rather than averaged into one plausible-looking server.
+func TestTwoServersCollide(t *testing.T) {
+	res, out := run(t, map[string]string{
+		"/etc/vault.d/a.hcl": "storage \"raft\" {\n  path = \"/a\"\n}\nlistener \"tcp\" {\n  address = \":8200\"\n}\n",
+		"/etc/vault.d/b.hcl": "storage \"raft\" {\n  path = \"/b\"\n}\nlistener \"tcp\" {\n  address = \":8500\"\n}\n",
+	})
+	if res.Status != engine.StatusPartial || res.Error == nil || res.Error.Code != engine.CodeIncomplete {
+		t.Fatalf("status = %s, error = %v", res.Status, res.Error)
+	}
+	if out.Server == nil {
+		t.Fatal("server is nil")
+	}
+	if out.Server.Declared.Storage != nil {
+		t.Error("one storage was picked out of two: that is the average the shape refuses")
+	}
+	if len(out.Conflicts) != 1 || out.Conflicts[0].Key != "storage" {
+		t.Fatalf("conflicts = %+v", out.Conflicts)
+	}
+	// The listeners are not contested: they accumulate, which is why the two
+	// servers are visible at all rather than silently merged.
+	if len(out.Server.Declared.Listeners) != 2 {
+		t.Errorf("listeners = %d, want both", len(out.Server.Declared.Listeners))
+	}
+	if got := strings.Join(out.Server.ConfigPaths, ","); got != "/etc/vault.d/a.hcl,/etc/vault.d/b.hcl" {
+		t.Errorf("config_paths = %s", got)
+	}
+}
+
 // TestMixedFile: a file carrying both daemons' stanzas is a finding, and no half
 // declaration is published from it.
 func TestMixedFile(t *testing.T) {
@@ -676,4 +727,34 @@ func TestExtensions(t *testing.T) {
 	if out.Server == nil {
 		t.Fatal("the .hcl file was not read")
 	}
+}
+
+// TestModelledKeysIdentifyTheirDaemon pins an invariant that is invisible
+// otherwise: every scalar this build publishes must also be a marker that names
+// the daemon when it is the only thing a file declares. `cluster_name` shipped
+// published-but-not-classifying for exactly as long as it took this test to be
+// written, which is why it is written.
+func TestModelledKeysIdentifyTheirDaemon(t *testing.T) {
+	shared := map[string]bool{
+		"pid_file": true, "log_level": true, "log_format": true, "log_file": true,
+	}
+	check := func(name string, modelled map[string]bool, own, other map[string]bool) {
+		for key := range modelled {
+			root, _, _ := strings.Cut(key, ".")
+			if shared[root] || blockUnits[root] {
+				continue
+			}
+			if !own[root] {
+				t.Errorf("%s: %q is published but does not identify the daemon", name, root)
+			}
+			if other[root] {
+				t.Errorf("%s: %q identifies both daemons, so it cannot identify either", name, root)
+			}
+			if strings.Contains(key, ".") {
+				t.Errorf("%s: %q is nested under a block unit and should not be a file-wide scalar", name, key)
+			}
+		}
+	}
+	check("server", serverModelled, serverStanzas, agentStanzas)
+	check("agent", agentModelled, agentStanzas, serverStanzas)
 }

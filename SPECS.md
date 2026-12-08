@@ -4802,6 +4802,19 @@ agent's. `listener`, `pid_file`, `log_level`, `log_format`, `log_file` and
   `pid_file` and nothing else is a file whose owner we cannot name, and the note
   says so instead of guessing from the path.
 
+**`server` is a singleton — and that is an assumption, not a consequence.** One
+host gets one `server` row: a daemon that owns a host-wide identity is the §6.25
+rule, and Vault itself refuses two `storage` stanzas, so the shape has one row to
+give. A host running **two** servers this way — two `-config` files, two data
+directories, two ports — is therefore not representable, and the collector does
+not pretend otherwise: their singletons collide, so `conflicts[]` names both
+paths, the contested block is null and the result is
+`partial`/`incomplete_data`. That is the signal that the assumption was wrong on
+this host, and it is preferred to a silent average of two clusters. Representing
+them would take `instances[]` of §6.26's shape and an indirection through every
+field here, which is a decision to take when a host shows up with one — not
+before, on a guess.
+
 **The ladder, and the third absence of an order.** `-config` names a file **or a
 directory** — *"if the path is a directory, all files which end in .hcl or .json
 are loaded"* — and it can be repeated, which is why the same three problems
