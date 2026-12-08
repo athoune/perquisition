@@ -44,6 +44,7 @@ type Keywords struct {
 	Etcd        Etcd        `yaml:"etcd"`
 	Consul      Consul      `yaml:"consul"`
 	Vault       Vault       `yaml:"vault"`
+	Nomad       Nomad       `yaml:"nomad"`
 }
 
 // Exec is the policy of the exec helper.
@@ -532,6 +533,36 @@ type VaultBudget struct {
 	MaxDirEntries  int   `yaml:"max_dir_entries"`
 }
 
+// Nomad is the `nomad` collector's configuration (SPECS.md §6.28).
+//
+// ConfigDirs holds the one directory the agent's unit passes; the order inside it
+// is documented lexical, and there is no second directory because `-config-file`
+// is argv. EnvFile is the unit's EnvironmentFile, read for variable *names* only.
+type Nomad struct {
+	ConfigDirs []string      `yaml:"config_dirs"`
+	EnvFile    string        `yaml:"env_file"`
+	Extensions []string      `yaml:"extensions"`
+	Evidence   NomadEvidence `yaml:"evidence"`
+	Budget     NomadBudget   `yaml:"budget"`
+}
+
+// NomadEvidence names what proves an agent is installed (binaries) and what
+// proves one has run (data_dirs). The second is never read as the configured
+// data directory: that one is the declaration's.
+type NomadEvidence struct {
+	Binaries []string `yaml:"binaries"`
+	DataDirs []string `yaml:"data_dirs"`
+}
+
+// NomadBudget bounds every read. MaxDirEntries caps the allocation directory
+// count; a cut sets `truncated` and is named as ours.
+type NomadBudget struct {
+	MaxConfigFiles int   `yaml:"max_config_files"`
+	MaxConfigBytes int64 `yaml:"max_config_bytes"`
+	MaxDirEntries  int   `yaml:"max_dir_entries"`
+	MaxUnmapped    int   `yaml:"max_unmapped"`
+}
+
 // Duration is a time.Duration that unmarshals from "15s".
 type Duration time.Duration
 
@@ -656,6 +687,9 @@ func (k *Keywords) validate() error {
 	if err := k.Vault.validate(); err != nil {
 		return err
 	}
+	if err := k.Nomad.validate(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -752,6 +786,41 @@ func (v *Vault) validate() error {
 	}
 	if len(v.Evidence.Binaries) == 0 || len(v.Evidence.DataDirs) == 0 {
 		return fmt.Errorf("config: vault.evidence needs binaries and data_dirs; without them an installed server whose -config is argv is published as absent")
+	}
+	return nil
+}
+
+// validate refuses a nomad block with a zero budget or no ladder, for the same
+// reason: a collector that reads nothing answers `ok` about a host it never
+// looked at.
+func (n *Nomad) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_config_files", int64(n.Budget.MaxConfigFiles)},
+		{"max_config_bytes", n.Budget.MaxConfigBytes},
+		{"max_dir_entries", int64(n.Budget.MaxDirEntries)},
+		{"max_unmapped", int64(n.Budget.MaxUnmapped)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: nomad.budget.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+	if len(n.ConfigDirs) == 0 {
+		return fmt.Errorf("config: nomad.config_dirs is empty; the collector would look nowhere")
+	}
+	if len(n.Extensions) == 0 {
+		return fmt.Errorf("config: nomad.extensions is empty; every file in the directory would be skipped")
+	}
+	for _, ext := range n.Extensions {
+		if !strings.HasPrefix(ext, ".") || strings.ContainsAny(ext, "/ ") {
+			return fmt.Errorf("config: nomad.extensions entry %q must be a suffix such as .hcl", ext)
+		}
+	}
+	if len(n.Evidence.Binaries) == 0 {
+		return fmt.Errorf("config: nomad.evidence.binaries is empty; an installed agent whose -config is argv would read as absent")
 	}
 	return nil
 }

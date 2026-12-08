@@ -633,3 +633,28 @@ vault:
     max_config_bytes: 65536
     max_unmapped: 256
     max_dir_entries: 1024            # a store listing; a cut sets `truncated`
+
+nomad:
+  # One directory, and it is the packaged one: HashiCorp's deb/rpm and the
+  # dist/systemd unit both pass `-config /etc/nomad.d`, while a `-config-file`
+  # lives in argv, which 6.1 refuses. No second path is consulted on purpose:
+  # two contributing directories would make every disagreeing key an argv
+  # question (SPECS.md 6.28).
+  config_dirs:
+    - /etc/nomad.d
+  # Not a configuration file: the unit's EnvironmentFile. Nomad documents no
+  # environment override for agent settings, so this is published as variable
+  # NAMES (an operator puts AWS_* here), never values, and its refusal never
+  # degrades the result.
+  env_file: /etc/nomad.d/nomad.env
+  extensions: [.hcl, .json]
+  evidence:
+    binaries: [/usr/bin/nomad, /usr/local/bin/nomad]
+    # A data directory found here is evidence that an agent has run, never a
+    # member's data directory: the configured one is the declaration's.
+    data_dirs: [/var/lib/nomad, /opt/nomad, /opt/nomad/data]
+  budget:
+    max_config_files: 32
+    max_config_bytes: 65536
+    max_dir_entries: 1024          # the allocation directory count
+    max_unmapped: 256
