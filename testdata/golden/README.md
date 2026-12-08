@@ -61,6 +61,14 @@ compares it under emulation (see the section above), which is what makes a
 collector change reviewable from this project's own machine instead of a CI
 round-trip.
 
+**A local amd64 host is a third route**, and it is measured rather than argued:
+`scripts/golden-vm/` boots a qemu guest, provisions it with cloud-init
+(docker from the release, the Go minor `go.mod` asks for), runs the harness
+*inside* it, and produced **twelve files byte-identical** to the set the runner
+published — same sha256, `git status` clean. It costs 6m52s for six pulls and
+twelve audits at 2.4–4.2s each, plus about 50s of boot. Readiness, host keys and
+the guest a low-level collector needs are that directory's README.
+
 **The artifact is a snapshot of the binary at the ref it ran on.** Generate it
 after the last merge that changes the binary, or expect one more lap: a
 regeneration at `b645696` was merged after another branch had changed
@@ -215,7 +223,13 @@ Findings, not fixes — the collectors that own them are their owners' to change
 ## Not here yet
 
 `systemd` in a privileged container or VM is the one §11 promise this harness
-does not keep. The other two are built and gating: the `--root`/live
+does not keep, and it shares its cause with two collectors whose bottom half a
+container cannot reach at all: `selinux` (in a container `/sys` is a fresh sysfs
+mount, so `selinuxfs` — a separate filesystem on the host — is never there, and
+every baseline here says `skipped`) and `auditd` past its `EPERM`. Those are
+qualified on a purpose-built guest rather than here; `scripts/golden-vm/`
+carries the recipe, and its README says what such a guest would have to be
+booted through. The other two are built and gating: the `--root`/live
 equivalence run is `scripts/equivalence.py` (`make equivalence`), and the
 memory budget under `--memory=256m` is `scripts/mem-budget.py`
 (`make mem-budget`) — both are in `make ci`, so leaving them in this list would
