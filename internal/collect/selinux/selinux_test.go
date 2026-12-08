@@ -249,6 +249,32 @@ func TestOfflineImageWithDisabledConfigStillAnswers(t *testing.T) {
 	}
 }
 
+// /proc/self/attr/current is NUL-terminated on a real host (measured on Rocky
+// 10, kernel 6.12): the trailing byte is not whitespace, so TrimSpace alone
+// published it, and no hand-written fixture had ever carried one.
+func TestSelfContextKeepsNoNul(t *testing.T) {
+	dir := enginetest.Tree(t, map[string]string{
+		"/sys/fs/selinux/enforce": "1\n",
+		"/proc/self/attr/current": "unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023\x00",
+	})
+
+	res := enginetest.Run(t, enginetest.Lookup(t, "selinux"), dir, enginetest.Options{})
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%v)", res.Status, res.Error)
+	}
+
+	got := dataOf(t, res).SelfContext
+	if got == nil {
+		t.Fatal("self_context = nil, want the running context")
+	}
+	if strings.ContainsRune(*got, 0) {
+		t.Errorf("self_context = %q, want no NUL byte in the value", *got)
+	}
+	if want := "unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023"; *got != want {
+		t.Errorf("self_context = %q, want %q", *got, want)
+	}
+}
+
 func TestEmptySelfContextIsNull(t *testing.T) {
 	dir := enginetest.Tree(t, map[string]string{
 		"/sys/fs/selinux/enforce": "1\n",

@@ -328,7 +328,10 @@ func readTrimmed(ctx *engine.Context, path string, max int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(b)), nil
+	// selinuxfs answers with a newline, and /proc/self/attr/current is
+	// NUL-terminated: a NUL is not whitespace, so TrimSpace alone published it
+	// ("...c0.c1023\x00" on a real Rocky 10 host, which no fixture had shown).
+	return strings.TrimSpace(strings.TrimRight(string(b), "\x00")), nil
 }
 
 func ptr[T any](v T) *T { return &v }
