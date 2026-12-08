@@ -3,9 +3,10 @@
 // collector that audits one of those agents, which is why it is a package of its
 // own rather than a file inside the collector that needed it first.
 //
-// The grammar is one contract. Consul, Nomad and Vault all load `.hcl` and
-// `.json` from a directory in lexical order, and all three refuse a file they
-// cannot read whole. §6.27 states the rule that matters here: a construct
+// The grammar is one contract: Consul, Nomad and Vault all accept HCL and the
+// JSON form of the same keys, and all three refuse a file they cannot read
+// whole. What they do **not** share is the order and the meaning of a merge —
+// see the paragraph below. §6.27 states the rule that matters here: a construct
 // outside the subset makes the *whole file* unparsable, with the line named,
 // because half a configuration file is how a collector invents a declaration the
 // host never made — worse than publishing nothing, which at least says so.
@@ -28,10 +29,13 @@
 // confidence of a fact.
 //
 // What this package deliberately does not decide is what a daemon's *merge*
-// means. Consul lets the later file win a scalar and append a list; Nomad
-// ignores a later empty value and replaces a whole `plugin` block; each
-// collector owns its own rule because the rule is a property of the daemon, not
-// of the grammar. A shared merge would be a shared lie.
+// means. Consul loads a directory in lexical order and lets the later file win a
+// scalar and append a list; Nomad discards a later empty value and replaces a
+// whole `plugin` block — a bool's empty value being `false`; Vault documents no
+// order at all for `-config=<dir>`, refuses two `storage` stanzas and accumulates
+// `listener` ones. Each collector owns its own rule because the rule is a
+// property of the daemon, not of the grammar. A shared merge would be a shared
+// lie.
 package hclconf
 
 import (
