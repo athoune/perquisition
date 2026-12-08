@@ -18,10 +18,14 @@ checked rather than assumed — a guest provisioned by this directory ran
 make up            # boot; first boot provisions (docker + the Go go.mod asks for)
 make golden        # compare the amd64 baselines, in the guest
 make golden-update # regenerate them there, then fetch them into testdata/golden/amd64/
+make qual          # AppArmor is this guest's: read the row live, as root
 make ssh | console | status | down
 make clean         # drop seed, keys, logs — keeps the disk
 make fresh         # ... and the disk: new guest, new host keys, docker layers gone
 ```
+
+The boot, readiness and ssh core is `../vm.mk`, shared with `../lsm-vm/` so the
+two guests cannot drift on the two traps below.
 
 The first `make up` takes **7m54s** on an M-series laptop: cloud-init's `apt`
 pass — `docker.io`, then `golang-1.25-go`, which drags in `golang-1.25-src`
@@ -87,18 +91,15 @@ host's netlink answers EINVAL to a translator and EPERM to a container), and
 `systemd` needs a privileged container or a VM to be anything but `unknown`.
 
 Those halves are qualified on a purpose-built guest instead — the same recipe
-(cloud image, NoCloud seed, ssh, run the probe *inside*, not in a container),
-with an SELinux distribution for `selinux`: `enforcing`, then `permissive` after
-`setenforce 0`; `disabled` and `not_booted` separated by `selinux=0` on the
-kernel command line and `SELINUX=` in `/etc/selinux/config`, which is two
-reboots. One-off, and the findings belong in that collector's fixtures — not in
-CI, and not in the goldens, whose rows describe an image rather than a host.
+(cloud image, NoCloud seed, ssh, run the probe *inside*, not in a container).
+That guest now exists: `../lsm-vm/` is a Rocky 10 aarch64 one for SELinux, and
+its README records the four states it was booted through. AppArmor needs no
+second guest — this one has it, which is what `make qual` here reads.
 
-A second guest means copying this directory and changing `RELEASE`/`IMAGE_URL`
-(and, for a non-Debian release, the package list in `seed.sh`); the harness
-itself is distro-agnostic — it only needs ssh, docker and a Go toolchain
-matching `go.mod`. Give it another `SSH_PORT` and another `STATE` so the two
-guests never share a known_hosts.
+A second guest means copying a guest directory and changing `IMAGE_URL`,
+`SSH_PORT` and its `seed.sh`; the boot core is `../vm.mk`, and it is
+distro-agnostic — it needs ssh, and a guest that runs the harness also needs
+docker and a Go toolchain matching `go.mod`.
 
 ## The rules this obeys
 
