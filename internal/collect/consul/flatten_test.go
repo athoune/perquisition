@@ -67,3 +67,21 @@ telemetry {
 		t.Errorf("complex = %v, want [routes]", complex)
 	}
 }
+
+// TestFlattenKeepsLabels: the shared reader now records block labels (Nomad,
+// Vault, §6.28), and a flatten that dropped them would publish two labelled
+// blocks under one key. Consul's own files have none, so this pins the rule for
+// the grammar it accepts, not for a configuration it ships.
+func TestFlattenKeepsLabels(t *testing.T) {
+	b, err := hclconf.ParseHCL([]byte("sink \"audit\" {\n  path = \"/var/log/a.log\"\n}\nsink \"other\" {\n  path = \"/var/log/b.log\"\n}\n"))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	scalars, _, _ := flatten(b)
+	if got := scalars["sink.audit.path"]; got != "/var/log/a.log" {
+		t.Errorf("sink.audit.path = %q", got)
+	}
+	if got := scalars["sink.other.path"]; got != "/var/log/b.log" {
+		t.Errorf("sink.other.path = %q", got)
+	}
+}

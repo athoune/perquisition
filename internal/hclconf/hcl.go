@@ -11,16 +11,21 @@
 // host never made — worse than publishing nothing, which at least says so.
 //
 // Supported: #, // and /* */ comments; `key = value`; `key { … }` blocks,
-// repeated occurrences accumulating; `key = { … }`; lists; quoted strings with
-// the standard escapes; heredocs (<<EOF, <<-EOF) as opaque strings; numbers;
+// repeated occurrences accumulating; `key "label" { … }` labelled blocks, the
+// labels kept with the block (Nomad writes `plugin "docker" { … }`, Vault writes
+// `listener "tcp" { … }`); `key = { … }`; lists; quoted strings with the
+// standard escapes; heredocs (<<EOF, <<-EOF) as opaque strings; numbers;
 // true/false/null; bare words as strings; dotted keys (`tls.defaults.ca_file`),
 // kept as **one** key: the reader does not split a bare dotted key into nested
 // blocks, so a collector reads the leaves through its own dotted-path walk (the
-// merge is where the path is spelled). Anything else — a function call, a
-// `%{ if }` template directive, an unquoted value with a space, HCL2 `for` — is
-// refused. `${…}` is kept verbatim and never expanded: a value computed from a
-// template needs the template and its variables, and a probe that expanded one
-// would publish a guess with the confidence of a fact.
+// merge is where the path is spelled). A label is a **quoted** string, which is
+// how both agents write them: a bare word after a key is not distinguishable from
+// a second key path, and guessing which one it is would attach a block to the
+// wrong name. Anything else — a function call, a `%{ if }` template directive, an
+// unquoted value with a space, HCL2 `for` — is refused. `${…}` is kept verbatim
+// and never expanded: a value computed from a template needs the template and its
+// variables, and a probe that expanded one would publish a guess with the
+// confidence of a fact.
 //
 // What this package deliberately does not decide is what a daemon's *merge*
 // means. Consul lets the later file win a scalar and append a list; Nomad
@@ -50,12 +55,16 @@ const (
 
 // Value is one parsed value. `Obj` holds occurrences rather than a single value
 // because two `service {}` blocks in one file are two declarations, not one
-// overwritten.
+// overwritten. `Labels` is empty for an unlabelled block and for every scalar,
+// list and JSON value; a labelled block keeps its labels in the order the file
+// wrote them, because `plugin "docker"` and `plugin "docker" "extra"` are two
+// different declarations.
 type Value struct {
 	Kind   Kind
 	Scalar string
 	List   []Value
 	Obj    Body
+	Labels []string
 }
 
 // Body is a parsed file: every key maps to the occurrences it had, in file
@@ -218,8 +227,24 @@ func (p *parser) body(closing byte, depth int) (Body, error) {
 				return nil, err
 			}
 			v = Value{Kind: KindObject, Obj: inner}
+		case '"':
+			labels, err := p.labels()
+			if err != nil {
+				return nil, err
+			}
+			if p.eof() || p.peek() != '{' {
+				return nil, p.errf("labelled block %q has no body; labels introduce a block, not a value",
+					strings.Join(append(append([]string{}, path...), labels...), " "))
+			}
+			p.pos++
+			inner, err := p.body('}', depth+1)
+			if err != nil {
+				return nil, err
+			}
+			v = Value{Kind: KindObject, Obj: inner, Labels: labels}
 		default:
-			return nil, p.errf("key %q is followed by %q, expected = or {", strings.Join(path, "."), p.peek())
+			return nil, p.errf("key %q is followed by %q; expected = or { (a label must be quoted)",
+				strings.Join(path, "."), p.peek())
 		}
 		assign(out, path, v)
 
@@ -261,6 +286,26 @@ func (p *parser) key() ([]string, error) {
 			continue
 		}
 		return path, nil
+	}
+}
+
+// labels reads the quoted labels that introduce a block: `plugin "docker" { … }`,
+// or `job "group" "task" { … }` for a construct HCL allows and neither agent
+// writes. A label must be quoted: a bare word is refused by the caller, because
+// after a key it is not distinguishable from a second key path and guessing
+// which one it is would attach a block to the wrong name.
+func (p *parser) labels() ([]string, error) {
+	var out []string
+	for {
+		p.skip()
+		if p.eof() || p.peek() != '"' {
+			return out, nil
+		}
+		s, err := p.quoted()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
 	}
 }
 

@@ -107,6 +107,55 @@ func TestHCLSubset(t *testing.T) {
 			},
 		},
 		{
+			name: "labelled blocks keep their labels",
+			src:  "plugin \"docker\" {\n  config {\n    allow_privileged = true\n  }\n}\nhost_volume \"certs\" {\n  path = \"/etc/ssl/certs\"\n}\n",
+			want: func(t *testing.T, b Body) {
+				plugins := b["plugin"]
+				if len(plugins) != 1 || plugins[0].Kind != KindObject {
+					t.Fatalf("plugin = %+v", plugins)
+				}
+				if len(plugins[0].Labels) != 1 || plugins[0].Labels[0] != "docker" {
+					t.Fatalf("plugin labels = %v", plugins[0].Labels)
+				}
+				if got := scalar(t, plugins[0].Obj, "config", "allow_privileged"); got != "true" {
+					t.Errorf("plugin.docker.config.allow_privileged = %q", got)
+				}
+				vols := b["host_volume"]
+				if len(vols) != 1 || len(vols[0].Labels) != 1 || vols[0].Labels[0] != "certs" {
+					t.Fatalf("host_volume = %+v", vols)
+				}
+			},
+		},
+		{
+			name: "repeated labelled blocks are two declarations",
+			src:  "plugin \"docker\" {\n  config {\n    x = 1\n  }\n}\nplugin \"raw_exec\" {\n  config {\n    enabled = true\n  }\n}\n",
+			want: func(t *testing.T, b Body) {
+				plugins := b["plugin"]
+				if len(plugins) != 2 {
+					t.Fatalf("plugin occurrences = %d, want 2", len(plugins))
+				}
+				if plugins[0].Labels[0] != "docker" || plugins[1].Labels[0] != "raw_exec" {
+					t.Errorf("labels = %v / %v", plugins[0].Labels, plugins[1].Labels)
+				}
+			},
+		},
+		{
+			name: "several labels on one block",
+			src:  "job \"group\" \"task\" {\n  count = 1\n}\n",
+			want: func(t *testing.T, b Body) {
+				jobs := b["job"]
+				if len(jobs) != 1 || len(jobs[0].Labels) != 2 {
+					t.Fatalf("job = %+v", jobs)
+				}
+				if jobs[0].Labels[0] != "group" || jobs[0].Labels[1] != "task" {
+					t.Errorf("labels = %v", jobs[0].Labels)
+				}
+				if got := scalar(t, jobs[0].Obj, "count"); got != "1" {
+					t.Errorf("job.count = %q", got)
+				}
+			},
+		},
+		{
 			name: "comments",
 			src:  "# hash\n// slash\n/* block\n   comment */\ndatacenter = \"dc1\" # trailing\n",
 			want: func(t *testing.T, b Body) {
@@ -191,6 +240,9 @@ func TestHCLRefusals(t *testing.T) {
 		{"unclosed block", "service {\n  name = \"a\"\n", "unexpected end of file"},
 		{"unclosed heredoc", "a = <<EOF\nbody\n", "not closed"},
 		{"malformed number", "a = 1.2.3\n", "starts like a number"},
+		{"bare label", "a label {\n  x = 1\n}\n", "must be quoted"},
+		{"label without a block", "a \"x\" = 1\n", "has no body"},
+		{"unterminated label", "a \"x {\n", "unterminated string"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,6 +275,11 @@ func TestJSONShape(t *testing.T) {
 	}
 	if occs := b["tags"]; len(occs) != 1 || len(occs[0].List) != 1 || occs[0].List[0].Scalar != "a" {
 		t.Errorf("tags = %v", occs)
+	}
+	// JSON has no labels: a block read from it carries none, which is how a
+	// collector tells the two grammars apart without looking at the filename.
+	if occs := b["ports"]; len(occs) != 1 || occs[0].Labels != nil {
+		t.Errorf("ports labels = %v, want nil", occs[0].Labels)
 	}
 
 	if _, err := ParseJSON([]byte(`[{"name": "x"}]`)); err == nil {

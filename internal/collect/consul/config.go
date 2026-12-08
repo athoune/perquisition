@@ -202,13 +202,26 @@ func flatten(o hclconf.Body) (scalars map[string]string, lists map[string][]stri
 						lists[path] = append(lists[path], item.Scalar)
 					}
 				case hclconf.KindObject:
-					walk(path, v.Obj)
+					walk(withLabels(path, v.Labels), v.Obj)
 				}
 			}
 		}
 	}
 	walk("", o)
 	return scalars, lists, complex
+}
+
+// withLabels appends a labelled block's labels to its dotted path. The shared
+// reader records them for Nomad (`plugin "docker"`) and Vault (`listener "tcp"`);
+// a collector that dropped them would collapse `sink "a" { … }` and
+// `sink "b" { … }` into one key and publish the second over the first. Consul's
+// own blocks are unlabelled, so this changes nothing it publishes today, and it
+// is here rather than in hclconf because the path is the merge's spelling.
+func withLabels(path string, labels []string) string {
+	for _, label := range labels {
+		path = path + "." + label
+	}
+	return path
 }
 
 // secretPaths are the fields whose *presence* is the audit fact and whose value
