@@ -1,19 +1,32 @@
 # SPECS — perquisition
 
-Status: draft v0.24 (2026-12-06) — v1 scope is decided and **twenty-seven**
+Status: draft v0.25 (2026-12-08) — v1 scope is decided and **twenty-seven**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
 `accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`, `ssh`,
-`etcd`, `consul`): engine and contracts are feature-complete, and the last two
-came with §6.26 and §6.27 implemented by `collect/etcd` and `collect/consul` —
-`make stubs` names whichever of the two is not in the tree you are on.
+`etcd`, `consul`): engine and contracts are feature-complete, and §6.28 (`nomad`)
+specifies the twenty-eighth, the collector to land next.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
 arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.25: §6.28 (`nomad`) adds the orchestrator a host declares, and it is
+deliberately not §6.27 in another font. Three differences are written into the
+section because they are the ones a reader would otherwise have to re-derive:
+Nomad's jobs are cluster state and not files, so there is no `jobs[]` and the
+section says why; Nomad's merge **discards a later empty value**, and "empty" is
+decided by the field's type — a plain bool's empty is `false`, a pointer's is
+never — which is why the collector carries the type of every key it models and why
+`ignored[]` exists, publishing the line an operator wrote that did nothing; and
+the ladder is one directory (`-config` is argv, §6.1), which makes
+`conflicts[].winner_path` a string where §6.27's is nullable. The shared grammar
+gained labelled blocks (`plugin "docker" { … }`), because Nomad and Vault write
+them and refusing a construct the daemon decodes is our limit (rule 8) — stated in
+§6.27, where the reader is now a package of its own rather than Consul's private
+file.
 Changes in v0.24: §6.26 (`etcd`) and §6.27 (`consul`) add the two coordinators a
 host declares. Both publish declarations, never runtime facts: the bbolt and raft
 stores are out by §6.22's own precedent, `ExecStart` is out by §6.1's, and the
@@ -4180,12 +4193,23 @@ to a merge instead of an alias.
 the same keys. JSON goes through `encoding/json`. HCL is read by a subset parser
 whose supported constructs are exactly these: `#`/`//`/`/* */` comments; `key =
 value`; `key { … }` blocks, repeated occurrences accumulating into a list;
-`key = { … }`; lists; quoted strings with escapes; numbers; booleans; `null`;
-dotted keys (`tls.defaults.ca_file = "…"`, which HCL reads as nesting); heredocs
-(`<<EOF`, `<<-EOF`) read as opaque strings. Anything else — a function call, a
-`%{ if }` template directive, an unquoted value with a space, HCL2 `for` — makes
-the **whole file** `unparsable` with the line named. A partial parse of a policy
-file is how a collector invents a service the host never registered.
+`key "label" { … }` labelled blocks, the labels recorded with the block (added in
+v0.25 for §6.28 — Nomad and Vault write them, and refusing a construct the daemon
+decodes is our limit, not the host's); `key = { … }`; lists; quoted strings with
+escapes; numbers; booleans; `null`; dotted keys (`tls.defaults.ca_file = "…"`,
+kept as **one** key — the collector's dotted-path walk is what renders the
+nesting); heredocs (`<<EOF`, `<<-EOF`) read as opaque strings. Anything else — a
+function call, a `%{ if }` template directive, an unquoted value with a space,
+HCL2 `for` — makes the **whole file** `unparsable` with the line named. A partial
+parse of a policy file is how a collector invents a service the host never
+registered.
+
+The reader is a shared package (`internal/hclconf`), not this collector's private
+file: §6.28 and Vault's agent read the same grammar, and two copies of a parser
+are two contracts that drift. What is **not** shared is the merge — each daemon
+decides what a later file means, and §6.28 shows how far that goes (Consul
+overrides and appends; Nomad discards an empty value, and a bool's empty value is
+`false`) — so the merge stays in the collector that owns the daemon.
 
 `${…}` interpolation is kept verbatim and never expanded: a two-file
 configuration whose values are computed needs the template and its variables, and
@@ -4361,9 +4385,374 @@ does not move, `probe.version` moves, one `DATA-CHANGELOG.md` row at the version
 that first ships it.
 
 **Costs**: three ladder paths, at most 64 files, 64 KiB each, one HCL/JSON parse
-per file, three `Stat`s. No dependency: the HCL reader is ours, and the JSON path
-is stdlib. The parser is the risk this section carries, and its refusals are
-tested per construct rather than assumed.
+per file, three `Stat`s. No dependency: the HCL reader is ours (shared with
+§6.28), and the JSON path is stdlib. The parser is the risk this section carries,
+and its refusals are tested per construct rather than assumed.
+
+### 6.28 Nomad (`nomad`)
+
+**Goal** (per user): the Nomad agent this host *declares* — region, datacenter,
+node name and class, server or client, bootstrap expectation, join targets,
+addresses, ports, TLS material, the ACL switch, the Vault and Consul
+integrations, the Enterprise audit sinks, the plugin switches that decide what may
+run here, and the host volumes that hand host paths to tasks. Same shape as §6.26
+and §6.27: a declaration, never a runtime fact.
+
+**No catalogue, and that is not the same omission as Consul's.** Consul's
+services and checks are *files*, which is why §6.27 can publish them. Nomad's jobs
+are not: a job enters through the CLI or the API and lives in the replicated log,
+and §1.2 refuses the API that would list it, while §6.22 already refused the raft
+store by name. So this section publishes no `jobs[]` — inventing one would mean
+reading a database with a parser, which is the one thing this tree has never done.
+The single artefact that hints at workload history is the client's allocation
+directory, and it is published as a bounded count (`data_dir.alloc`), never as an
+inventory.
+
+**Two modes, and silence is neither.** Consul's `server` is one boolean whose
+silence means client. Nomad has two independent blocks — `server { enabled }` and
+`client { enabled }` — and an agent may be both (supported, discouraged) or
+neither (a configuration the agent refuses to start with). `role` is derived from
+the two switches into a closed vocabulary `server`|`client`|`both`|`none`|
+`unknown`, and `none` is a fact about the files, not a verdict on the host: the
+collector does not judge whether the daemon would start, the daemon does that.
+
+**The ladder is one directory, on purpose.** HashiCorp's package and the
+`nomad.service` its distribution ships both pass `-config /etc/nomad.d`, and that
+is the only path this build consults. A second conventional path would not be
+discovered but guessed — a hand-written unit and a `-config-file` are argv, and
+§6.1 refuses `ExecStart` — and two contributing directories would make every
+disagreeing key an argv question, which §6.27 pays for with a nullable winner and
+a `partial` on every such host. A host configured elsewhere is `ok` with
+`evidence[]` and a note naming the limit, never a host without Nomad.
+
+**The merge order is documented; the empty value is the trap.** Nomad states the
+file rule in one sentence: the agent loads `.hcl` and `.json` from a directory *"in
+lexicographical order… any non-empty values from the latest config file will
+append or replace parameters in the current configuration. An empty value means
+`""` for strings, `0` for integer or float values, and `false` for booleans. Since
+empty values are ignored you cannot disable a parameter like `server` mode once
+you've enabled it."* Three consequences, and each one shapes the data:
+
+1. `config_paths[]` is in **read order**, the third list in this spec exempted
+   from AGENTS rule 5 after §6.25's and §6.27's: a sorted list is the same names
+   with the winner's identity removed.
+2. **The type of a field decides what "empty" means, and the types differ on
+   purpose.** `server.enabled` is a plain bool, so a later `enabled = false` is
+   discarded; `vault.enabled` is a pointer in the daemon's own struct, so a later
+   `enabled = false` **wins**. `bootstrap_expect` is an int, so `0` is discarded;
+   a duration (`token_ttl = "0s"`) parses to zero and is discarded the same way.
+   `disable_update_check` is a pointer, so `false` overrides. This build carries
+   the type of every key it models — a table of the keys it publishes, not of the
+   daemon's hundred — because without it `winner_path` would be a guess, and this
+   section's whole value is telling an operator which of their two files took
+   effect. A key this build cannot type is published by name in `unmapped[]`
+   instead.
+3. **Lists have two rules, both read from the daemon's merge and not from the
+   prose.** `client.servers` and `client.host_networks` are *appended*, so they
+   are published as the union across files, sorted, and never as a conflict.
+   `server.server_join.retry_join` and `start_join` are *replaced* by the next
+   non-empty list, so the effective list is published and the file whose list was
+   discarded is named in `ignored[]`.
+
+A scalar declared twice with the same value is not a row; two declarations that
+both took effect and disagree are a `conflicts[]` row; a declaration the daemon
+**discarded** is an `ignored[]` row, and that second list is this section's
+distinctive finding. Both are computed for modelled keys only, and both carry the
+file each declaration came from.
+
+**`conflicts[]` has a decidable winner here, so the field is a string.** §6.27
+made `winner_path` nullable because two `-config-dir` flags are ordered by argv.
+Nomad's ladder is one directory, and the order inside it is documented lexical, so
+the later *participating* file always wins and `winner_path` is never null. If a
+day comes when a second directory is consulted, the field becomes nullable and
+this paragraph is the thing to change.
+
+**`ignored[]` publishes what did not take effect.** Two reasons, and no third:
+`empty` — a declaration in a file that is not the first to set the key, whose
+value fails its field's empty test, so the daemon dropped it (`server { enabled =
+false }` under a `10-base.hcl` that already enabled it is the canonical case, and
+upstream says so in one sentence); `replaced` — a `server_join` list that a later
+non-empty list replaced wholesale, published with `value: null` because a list is
+not a scalar and this build does not stringify one. A host whose
+`10-base.hcl` enables `server` and whose `20-server.hcl` "disables" it is not a
+half-migrated cluster: it is an operator who wrote a line that does nothing, and
+no other collector in this tree would ever show them.
+
+**Named blocks are published per declaration, never composed.** Nomad writes
+`plugin "docker" {…}`, `host_volume "certs" {…}`, `audit { sink "audit" {…} }`
+— labelled blocks, and the shared reader now records the labels (§6.27). Each
+declaration is published as its own row with `source_path`, and two files
+declaring the same name yield two rows: `plugins[]`, `host_volumes[]`,
+`audit.sinks[]`, `audit.filters[]`, `consul[]`, `vault[]`. Composing them is not
+this collector's job, because the daemon's block merge differs per block —
+`plugin` replaces a non-empty `config` *map* as a whole while keeping the other
+fields, Consul and Vault blocks merge by `name` — and a probe that reimplemented
+three block merges would be a second configuration engine with a second set of
+bugs. The reader gets both declarations and the file that wrote each.
+
+**Secrets: names, never bytes.** `server.encrypt` (the gossip key),
+`acl.replication_token`, `consul.token`, `consul.auth` (a `user:password` pair in
+one string) and the `vault.token` a pre-workload-identity file may still carry are
+published in `secrets[]` as **field names**. `tls.key_file`, `vault.key_file` and
+`consul.key_file` are paths whose presence is a `Stat` (`key_present`), never a
+read. A `plugin` block's `config` map is free-form, per-driver, and the Docker
+driver's `auth.config` is a credentials file: `plugins[].config_keys[]` publishes
+the top-level keys and nothing under them, plus the two values this build knows
+the meaning of — `enabled` and `allow_privileged` — because "this client will run
+a privileged container" is exactly what an audit is looking for.
+
+**`nomad.env` is a source, not a configuration file.** HashiCorp's package ships
+`/etc/nomad.d/nomad.env` and its unit reads it as `EnvironmentFile=`. Nomad
+documents no environment override for agent settings — the one it names is the
+Enterprise licence, `NOMAD_LICENSE`/`NOMAD_LICENSE_PATH` — so those variables are
+the agent process's environment, consumed by drivers and credential helpers, and
+the file is where an operator puts `AWS_*` and friends. `agent.environment`
+publishes the path, an outcome, and the variable **names**; its refusal is a row
+with `outcome: denied` and a note, **not** a `partial`: the agent's declaration is
+complete without it.
+
+**Two integrations carry defaults nobody wrote.** Nomad merges a default `consul`
+block and a default `ui` block into every configuration, so an empty `consul[]`
+means "this host wrote nothing", not "the integration is off": the defaults turn
+service advertising and auto-join on. Publishing those defaults as declarations
+would be inventing fields the files never set — §6.25's rule for a default the
+host never wrote — so the collector publishes only what is declared and says the
+rest in one note.
+`vault[]` and `consul[]` are arrays because Enterprise allows several clusters,
+merged by `name` (`default` when a file is silent); a Community host has one or
+none.
+
+**Data**:
+
+```jsonc
+{
+  "agent": {                            // null when the ladder path does not exist
+    "config_paths": [                   // READ ORDER: lexical within the directory
+      "/etc/nomad.d/10-base.hcl", "/etc/nomad.d/nomad.hcl" ],
+    "outcome": "read",                  // read|denied|unparsable|absent
+    "role": "server",                   // server|client|both|none|unknown
+    "declared": {                       // null when no file could be read
+      "region": "global",
+      "datacenter": "dc1",
+      "name": "web-01",                 // Nomad's `name`, which defaults to the hostname
+      "data_dir": "/var/lib/nomad",     // required by the daemon; null when silent
+      "plugin_dir": null,
+      "bind_addr": "0.0.0.0",
+      "addresses": { "http": null, "rpc": null, "serf": null },
+      "advertise": { "http": "10.0.0.5", "rpc": null, "serf": null },
+      "ports": { "http": 4646, "rpc": 4647, "serf": 4648 },
+      "log_level": "INFO", "log_json": null, "log_file": null,
+      "enable_debug": null, "enable_syslog": null,
+      "disable_update_check": null,     // a pointer in the daemon: false DOES override
+      "leave_on_interrupt": null, "leave_on_terminate": null,
+      "server": {
+        "enabled": true,
+        "bootstrap_expect": 3,
+        "authoritative_region": null,
+        "non_voting_server": null,
+        "raft_protocol": null,
+        "raft_logstore_backend": "boltdb",   // boltdb|wal as declared; null when silent
+        "data_dir": null,                    // server.data_dir, a default under data_dir
+        "license_path": "/etc/nomad.d/license.hclic",
+        "license_present": true,             // a Stat; the licence is never read
+        "server_join": { "retry_join": [ "10.0.0.1", "10.0.0.2" ],
+                         "retry_max": 3, "retry_interval": "15s",
+                         "start_join": [] } },
+      "client": {
+        "enabled": false,
+        "servers": [],                       // union + sorted: the daemon appends
+        "server_join": { "retry_join": [], "retry_max": null,
+                         "retry_interval": null },   // no start_join: server-only
+        "node_class": null, "node_pool": null,
+        "meta_keys": [], "options_keys": [ "driver.allowlist" ],
+        "driver_allowlist": [ "docker" ], "driver_denylist": [],
+        "disable_remote_exec": null,
+        "chroot_env_keys": [ "/etc/passwd" ],
+        "reserved": { "cpu": null, "memory": null, "disk": null,
+                      "reserved_ports": null },
+        "state_dir": null, "alloc_dir": null,
+        "host_networks": [],
+        "host_volumes": [ { "name": "certs", "path": "/etc/ssl/certs",
+                            "read_only": true,
+                            "source_path": "/etc/nomad.d/client.hcl" } ] },
+      "acl": { "enabled": true, "token_ttl": "30s", "policy_ttl": null,
+               "role_ttl": null, "token_min_expiration_ttl": null,
+               "token_max_expiration_ttl": null },
+      "tls": { "http": true, "rpc": true,
+               "ca_file": "/etc/nomad.d/ca.crt", "cert_file": "/etc/nomad.d/nomad.crt",
+               "key_file": "/etc/nomad.d/nomad.key", "key_present": true,
+               "verify_server_hostname": true, "verify_https_client": true,
+               "tls_min_version": null, "rpc_upgrade_mode": null },
+      "vault": [ { "name": null, "enabled": true, "address": null, "namespace": null,
+                   "create_from_role": null, "jwt_auth_backend_path": null,
+                   "ca_file": null, "ca_path": null, "cert_file": null,
+                   "key_file": null, "key_present": null,
+                   "tls_server_name": null, "tls_skip_verify": null,
+                   "default_identity": { "aud": [ "vault.io" ], "ttl": "1h",
+                                         "env": null, "file": null, "filepath": null,
+                                         "extra_claim_keys": [] },
+                   "source_path": "/etc/nomad.d/vault.hcl" } ],
+      "consul": [ { "name": null, "address": "127.0.0.1:8500", "namespace": null,
+                    "auto_advertise": true, "server_auto_join": null,
+                    "client_auto_join": null, "checks_use_advertise": null,
+                    "server_service_name": null, "client_service_name": null,
+                    "ssl": null, "verify_ssl": null, "ca_file": null,
+                    "cert_file": null, "key_file": null, "key_present": null,
+                    "grpc_address": null,
+                    "source_path": "/etc/nomad.d/consul.hcl" } ],
+      "ui": { "enabled": null, "show_cli_hints": null, "consul_ui_url": null,
+              "vault_ui_url": null, "label_text": null },
+      "audit": { "enabled": null,
+                 "sinks": [ { "name": "audit", "type": "file",
+                              "delivery_guarantee": "best-effort", "format": "json",
+                              "mode": null, "path": "/var/lib/nomad/audit/audit.log",
+                              "rotate_bytes": null, "rotate_duration": null,
+                              "rotate_max_files": null,
+                              "source_path": "/etc/nomad.d/audit.hcl" } ],
+                 "filters": [ { "name": "metrics", "type": "HTTPEvent",
+                                "endpoints": [ "/v1/metrics" ], "stages": [ "*" ],
+                                "operations": [ "*" ],
+                                "source_path": "/etc/nomad.d/audit.hcl" } ] },
+      "plugins": [ { "name": "docker", "enabled": null, "allow_privileged": true,
+                     "args_count": 0, "config_keys": [ "auth", "volumes" ],
+                     "source_path": "/etc/nomad.d/nomad.hcl" } ] },
+    "unmapped": [ "telemetry.prometheus_metrics" ],   // sorted; names only
+    "secrets": [ "acl.replication_token", "consul.token", "server.encrypt" ],
+    "environment": { "path": "/etc/nomad.d/nomad.env", "outcome": "read",
+                     "names": [ "AWS_ACCESS_KEY_ID" ] },   // NAMES only
+    "data_dir": {                       // omitted when declared.data_dir is null
+      "path": "/var/lib/nomad", "present": true,
+      "server": { "path": "/var/lib/nomad/server", "present": true,
+                  "raft_dir_present": true, "raft_db_present": true,
+                  "raft_db_bytes": 32768, "serf_dir_present": true },
+      "client": { "path": "/var/lib/nomad/client", "present": true },
+      "alloc": { "path": "/var/lib/nomad/alloc", "present": true,
+                 "entries": 12, "truncated": false },
+      "keystore": { "path": "/var/lib/nomad/keystore", "present": true } } },
+  "conflicts": [                        // declarations that took effect and disagree
+    { "key": "server.bootstrap_expect",
+      "values": [ { "path": "/etc/nomad.d/10-base.hcl", "value": "3" },
+                  { "path": "/etc/nomad.d/nomad.hcl", "value": "5" } ],
+      "winner_path": "/etc/nomad.d/nomad.hcl" } ],
+  "ignored": [                          // declarations the daemon discarded
+    { "path": "/etc/nomad.d/nomad.hcl", "key": "server.enabled",
+      "value": "false", "reason": "empty" },
+    { "path": "/etc/nomad.d/10-join.hcl", "key": "server.server_join.retry_join",
+      "value": null, "reason": "replaced" } ],
+  "sources": [ { "source": "nomad", "path": "/etc/nomad.d", "outcome": "read",
+                 "detail": "2 file(s)" } ],
+  "evidence": [ { "kind": "binary", "path": "/usr/bin/nomad",
+                  "outcome": "present" } ]
+}
+```
+
+- **`role` is derived from two switches, and `none` is a fact.** Nomad refuses to
+  start an agent that enables neither mode, and publishing `role: none` says
+  exactly that about the files: it is not a claim that the process is down.
+  `unknown` is reserved for an agent whose files could not be read at all.
+- **`declared` is null when no file could be read**, and `outcome` says why: a
+  refused directory and an agent with an empty configuration are different facts,
+  and a `declared` full of nulls would blur them.
+- **A declaration the daemon discarded is published, not silently resolved.**
+  `ignored[]` is the difference between "two files disagree" (a `conflict`, which
+  the daemon settles) and "one file's line has no effect" (which no amount of
+  reading the merged result would reveal). It is the one row a Nomad operator
+  cannot get from `nomad operator debug` without knowing the merge rule.
+- **Only modelled keys produce rows.** A `telemetry` or `autopilot` key is a name
+  in `unmapped[]`, never an `ignored[]` row: the collector refuses to explain a
+  merge rule for a field it does not model, because explaining is a claim.
+- **`conflicts[].values[].value` is the value as the file spelled it, a string**,
+  and `null` when the key is in `secrets[]` — the §6.27 shape, with the same
+  exception written down: a conflict about the gossip key is published as the key
+  and both paths, and the value stays the operator's.
+- **`plugins[]` publishes the two switches whose meaning is documented and the
+  config keys, never the config.** `allow_privileged` on the Docker driver and
+  `enabled` on `raw_exec`/`exec` are the difference between "this client runs
+  containers" and "this client runs anything, as root"; every other config key is
+  a name.
+- **`host_volumes[]` is the client's host-path surface**, published as the
+  declaration: `name`, `path`, `read_only`, `source_path`. Nothing under the path
+  is read: §1.4 bounds every walk, and the volume's content is the operator's.
+- **`data_dir` is Stats and two bounds.** `server/raft/raft.db` is the BoltDB log
+  store and its size is worth publishing; a server on the experimental WAL backend
+  (`server.raft_logstore_backend`) publishes `raft_dir_present: true` with
+  `raft_db_present: false`, and the collector does not infer the backend from a
+  directory it does not parse — the declaration it already published says which.
+  `serf/` says a gossip identity exists. `alloc` is a bounded `ReadDir`: an entry
+  count and a `truncated` flag, never a listing of allocation ids. `keystore` is a
+  `Stat` on where current servers keep the encryption keyring, and a `false` says
+  that path is absent, not that the host holds no key: older layouts are not
+  modelled, and rule 8 applies to layouts as much as to files.
+- **`server.data_dir`, `client.state_dir` and `client.alloc_dir` are read when the
+  files declare them** and default to `<data_dir>/server`, `<data_dir>/client` and
+  `<data_dir>/alloc`, which is the daemon's documented default. The default is a
+  *path*, not a setting: it decides which Stats answer, and publishing it is not
+  inventing a field. A `data_dir` that is not absolute is published and **not
+  inspected**: the daemon requires an absolute path, and a `Stat` against a
+  relative one would resolve against the probe's working directory, which is the
+  operator's host audited by accident.
+- **`nomad.env` names only.** An `AWS_SECRET_ACCESS_KEY` in that file is why the
+  field is a name list, and why the file is not published as a source with a
+  value.
+- **`consul[]` and `ui` are declarations; Nomad merges its own defaults.** The
+  note is emitted when the agent is readable, so "the files said nothing" is never
+  read as "the integration is off".
+- **`audit` is Enterprise, and `delivery_guarantee: best-effort` is the finding**:
+  upstream states it means a request can go unaudited. A sink's `path` is
+  published; the log is never read.
+- **`vault[].default_identity.extra_claim_keys[]` is a name list** — the claims
+  are job-derived strings (`${job.region}`…) and this build never expands an
+  interpolation (§6.27).
+- **`unmapped[]` is dotted paths of keys we saw and do not model**, sorted, names
+  only: telemetry, autopilot, sentinel, RPC tuning and license-adjacent blocks are
+  large, versioned, and irrelevant to "what is this host"; their *presence* is the
+  fact.
+- **`evidence[]` proves installation; a data directory proves use.** A binary is
+  `kind: "binary"`; a conventional data directory (`/var/lib/nomad`,
+  `/opt/nomad`) is `kind: "data_dir"` and is never read as a member's data
+  directory, because the configured one is the declaration's.
+- **`start_join` is a server key.** The daemon documents it as server-only and
+  does not start clients from it, so `client.server_join` has no such field: a
+  client block that writes one gets `client.server_join.start_join` in
+  `unmapped[]` — the key's presence with its name, not a value this build would
+  have to pretend the daemon reads.
+
+**Status**: `ok` when the ladder answered and every file parsed; `partial`/
+`permission_denied` when the directory or a file was refused — a configuration
+carrying `server.encrypt`, `consul.token` or `acl.replication_token` invites a
+`0600` mode, and the refusal is named in `sources[]`;
+`partial`/`parse_error` when a file is outside the HCL subset, invalid JSON, or a
+value that is not the type its key requires — a boolean manufactured from a
+string is the kind of guess a reader acts on; `partial`/`budget_exceeded` when the
+file count or a file's size hit our caps, because a declaration cut by our limit
+is ours (rule 8). `skipped`/`not_found` only when the ladder path does not exist
+and `evidence[]` is empty; a binary with no readable configuration is `ok` with a
+note, because `-config` is argv (§6.1 refuses `ExecStart`) — and so is `-dev`,
+which enables both modes from the command line, so a dev-mode host reads as
+`role: none` in `declared` and says so in the note rather than in a field.
+
+**Non-root**: the answer needs root only when the operator has protected the file,
+which is what a configuration holding the gossip key or a token invites; an
+unprivileged run publishes what it can, names every refusal, and still answers
+from `evidence[]`. `Privileged: true` records which of the two cases a hardened
+host gives you, and the `nomad.env` refusal stays a row, never a `partial`.
+
+**Offline (`--root`)**: `RuntimeOnly: false` — the whole answer is file reads, and
+an image's `data_dir` Stats answer as they do live.
+
+**Meta**: `Priority` 50, `RuntimeOnly: false`, `Privileged: true`, not
+prerequisite, not exclusive.
+
+**Envelope consequence**: a new `nomad` key under `results`; `schema_version`
+does not move (`results` is open), `probe.version` moves, one `DATA-CHANGELOG.md`
+row at the version that first ships it.
+
+**Costs**: one directory listing, at most 32 files, 64 KiB each, one HCL/JSON
+parse per file, about ten `Stat`s, one bounded allocation listing. No exec and no
+network. No dependency: the reader is the shared `internal/hclconf` and the JSON
+path is stdlib. The grammar grew one construct for this section — labelled blocks
+— and that is stated in §6.27 rather than here, because the reader is one contract
+for three collectors.
 
 ## 7. Root / non-root coverage matrix
 
@@ -4396,6 +4785,7 @@ tested per construct rather than assumed.
 | auditd | yes (0750 `/etc/audit`, `CAP_AUDIT_CONTROL` for the kernel half) | files `denied` per path → `partial`, every field `null` — never "not installed"; the kernel half `denied`/`unsupported` in a container → `partial` with the errno named; `skipped` only when the tree is absent *and* the kernel has no `CONFIG_AUDIT` |
 | etcd | yes (`0640 root:etcd` env file, `0700 etcd` data dir) | `partial` with the refused path in `sources[]`; `evidence[]` (binary, conventional data dir) is still published, so "installed and unreadable" never reads as "not installed" |
 | consul | yes (`0750 consul:consul` on `/etc/consul.d` on some distributions) | `partial` with the refused directory in `sources[]`; a directory that answered is published completely, and the binary is still named in `evidence[]` |
+| nomad | yes (a configuration carrying `server.encrypt`, `consul.token` or `acl.replication_token` is `0600` in practice) | `partial` with the refused path in `sources[]`; a directory that answered is published completely, the binary and the conventional data directories are still named in `evidence[]`, and a refused `nomad.env` is a row in `environment`, not a `partial` — that file is not the declaration |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
 `skipped` + explicit reason on hardening. **Every degradation must carry a
