@@ -4881,11 +4881,10 @@ the keys whose *names* the allowlist recognises as sensitive
 
 ```jsonc
 {
-  "server": {                            // null when no server-kind file exists
+  "server": {                            // null when no server-kind file parsed
     "config_paths": [ "/etc/vault.d/vault.hcl" ],   // sorted: Vault documents no order
-    "outcome": "read",                   // read|denied|unparsable|absent
     "format": "hcl",                     // hcl|json|mixed
-    "declared": {                        // null when no file could be read
+    "declared": {                        // null when the files declared nothing we model
       "cluster_name": "vault-prod",
       "api_addr": "https://10.0.0.5:8200",
       "cluster_addr": "https://10.0.0.5:8201",
@@ -4908,7 +4907,7 @@ the keys whose *names* the allowlist recognises as sensitive
                           "ca_file": "/etc/vault/ca.pem",
                           "client_cert_file": null, "client_key_file": null,
                           "client_key_present": null } ] },
-      "ha_storage": { "type": null, "path": "/opt/vault/ha" },   // null when absent
+      "ha_storage": { "type": "consul", "path": null },   // null when absent
       "listeners": [ { "type": "tcp", "address": "0.0.0.0:8200",
                        "cluster_address": null,
                        "tls_disabled": false,      // tls_disable, spelled as a string or a bool
@@ -4922,7 +4921,8 @@ the keys whose *names* the allowlist recognises as sensitive
                        "unauthenticated_metrics_access": null } ],
       "seal": {                          // null = Shamir, and null is a fact
         "type": "awskms",
-        "settings": { "key_id": "…", "region": "eu-west-3" } },  // non-secret names only
+        "settings": { "kms_key_id": "alias/vault-unseal",        // names as Vault spells them
+                      "region": "eu-west-3" } },
       "service_registration": { "type": "consul", "address": "127.0.0.1:8500" } },
     "unmapped": [ "telemetry.statsd_address" ],   // dotted names, never values
     "secret_refs": [                              // the form and the reference
@@ -4933,10 +4933,10 @@ the keys whose *names* the allowlist recognises as sensitive
       "wal_present": false, "node_id_present": true,
       "node_id_effective": "6f1c…",                // null when the file is absent
       "entries": null, "truncated": false } },
-  "agent": {                             // null when no agent-kind file exists
+  "agent": {                             // null when no agent-kind file parsed
     "config_paths": [ "/etc/vault/agent-config.hcl" ],
-    "outcome": "read",
-    "declared": {                        // null when no file could be read
+    "format": "hcl",
+    "declared": {                        // null when the files declared nothing we model
       "vault": { "address": "https://vault-fqdn:8200", "namespace": null,
                  "ca_cert": "/etc/vault/ca.pem", "ca_path": null,
                  "client_cert": null, "client_key": null,
@@ -4957,21 +4957,27 @@ the keys whose *names* the allowlist recognises as sensitive
                      "destination": "/etc/vault/server.key",
                      "destination_present": true, "perms": null } ],
     "exec": { "program": "/usr/local/bin/app", "args_count": 2 },   // never the argv
-    "cache": true, "api_proxy": null,
+    "cache": { "use_auto_auth_token": "force" },   // null when absent; the file's spelling
+  "api_proxy": null,
     "unmapped": [ "template_config.static_secret_render_interval" ],
     "secret_refs": [ { "key": "auto_auth.method.config.secret_id", "source": "literal" } ] },
   "conflicts": [ { "key": "disable_mlock",
                    "paths": [ "/etc/vault.d/a.hcl", "/etc/vault.d/b.hcl" ] } ],
   "sources": [ { "source": "vault", "path": "/etc/vault.d", "outcome": "read",
-                 "detail": "1 file(s): 1 server" } ],
+                 "detail": "1 file(s)" },
+               { "source": "vault", "path": "/etc/vault.d/vault.hcl", "outcome": "read",
+                 "detail": "server" } ],
   "evidence": [                          // why we say Vault is here
     { "kind": "binary", "path": "/usr/bin/vault", "outcome": "present" } ]
 }
 ```
 
-- **`declared` is null when no file of that kind could be read**, and `outcome`
-  says why: a refused tree and a daemon configured by nothing are different
-  facts, and a `declared` full of nulls would blur them.
+- **A row exists only when a file of that kind parsed.** An unreadable file has
+  no kind — classification needs the stanza set — so it lives in `sources[]` with
+  its refusal, and the result's status carries the reason. That is why neither
+  row has an `outcome` field whose only possible value would be `read`. A
+  `declared` of null then means the files parsed and declared nothing this build
+  models, which is a different fact from a row that is not there.
 - **A null block is a fact, and the only one this section invents nothing for.**
   `seal: null` means Shamir, which Vault documents as the default when no seal is
   configured; `ha_storage: null` means HA rides on `storage`, which Vault also
@@ -5022,7 +5028,9 @@ the keys whose *names* the allowlist recognises as sensitive
 - **`unmapped[]` is dotted names of keys this build saw and does not model**,
   sorted: telemetry, `template_config`, `tpm_cert` and `pki_external_ca` are
   large, versioned and irrelevant to "what is this host", and their *presence* is
-  the fact.
+  the fact. So is every seal parameter this build neither publishes nor records
+  as a secret — `tls_client_key` among them, which may be an inline PEM: a
+  parameter nobody named would be the wrong kind of quiet.
 
 **Status**: `ok` when every ladder path answered and every file of a known kind
 parsed; `partial`/`permission_denied` when a file or a directory was refused —
@@ -5032,9 +5040,11 @@ outside the HCL subset or is invalid JSON; `partial`/`budget_exceeded` when a
 file, a listing or the unmapped list hit our cap, the cap named;
 `partial`/`incomplete_data` when a `mixed` or `unknown` file exists, when a
 singleton stanza is declared twice, or when a scalar has two values — each with a
-note; `partial`/`incomplete_data` also when two ladder **directories** contribute
-files of the same kind, because which `-config` was passed is argv and §6.27's
-rule applies unchanged. `skipped`/`not_found` only when no ladder path exists at
+note. Two ladder entries contributing is **not** a degrade: Vault loads every
+file it is given, so the declarations are published and a note says that which
+`-config` the daemon receives is argv — the files are a set, not provably one
+daemon's. That is the one place §6.27's rule does not transfer, and the reason is
+that Consul's files have a precedence while these have none. `skipped`/`not_found` only when no ladder path exists at
 all **and** no binary and no data directory exist. A binary with no declaration is
 `ok` **with a note**: the host runs Vault and the declaration is argv — our limit,
 not a property of the host (AGENTS rule 8), said in those words.
