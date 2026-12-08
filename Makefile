@@ -206,8 +206,13 @@ check-release:
 # unprivileged user, compared to a baseline under testdata/golden/<arch>/.
 # Docker is required, and the harness builds its own linux/<arch> binary.
 # `golden-update` rewrites the baselines — review the diff, it is the gate's
-# evidence. A machine with no baseline for its architecture prints `skipped`;
-# CI should pass STRICT=1 so a missing baseline fails instead.
+# evidence. A case whose architecture is not this host's is still compared, on
+# the facts a container translator does not mediate (scripts/golden.py names
+# them at the end of the run); an emulated baseline is never written, so a
+# missing one prints `skipped` — CI passes STRICT=1 so it fails instead.
+# An arm64 host that needs to *write* the amd64 set boots a guest instead:
+# `make -C scripts/golden-vm` (provisioned by cloud-init, measured to produce
+# the runner's bytes exactly). See scripts/golden-vm/README.md.
 golden:
 	@python3 scripts/golden.py $(if $(STRICT),--strict,)
 
