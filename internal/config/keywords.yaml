@@ -605,3 +605,31 @@ consul:
     max_services: 256
     max_checks: 512
     max_unmapped: 256
+
+vault:
+  # One ladder for two daemons (SPECS.md 6.29). Vault's -config takes a file or a
+  # directory, and a directory loads every .hcl/.json inside it, so each entry
+  # below is a merge scope. Vault documents NO order for that load and refuses two
+  # `storage` stanzas, which is why config_paths is sorted and a duplicate
+  # singleton is a conflict without a winner.
+  config_dirs:
+    - /etc/vault.d                   # HashiCorp's package, server and agent
+    - /vault/config                  # the official image runs -config=/vault/config
+    - /etc/vault-agent.d             # agent convention, where a package puts one
+  config_files:
+    - /etc/vault/config.hcl          # the path upstream's server examples use
+    - /etc/vault/agent-config.hcl    # the path upstream's agent example uses
+    - /etc/vault.hcl
+  # Vault itself loads only these two suffixes from a directory.
+  extensions: [.hcl, .json]
+  # The artefacts that prove Vault is installed when no file declares it. A data
+  # directory found here is evidence, never this instance's path: a silent
+  # `storage` gets `path: null`, not a guessed /opt/vault/data.
+  evidence:
+    binaries: [/usr/bin/vault, /usr/local/bin/vault, /bin/vault]
+    data_dirs: [/opt/vault/data, /vault/file, /vault/data, /var/lib/vault]
+  budget:
+    max_config_files: 64
+    max_config_bytes: 65536
+    max_unmapped: 256
+    max_dir_entries: 1024            # a store listing; a cut sets `truncated`

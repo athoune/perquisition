@@ -33,6 +33,7 @@ import (
 	_ "github.com/athoune/perquisition/internal/collect/sudo"
 	_ "github.com/athoune/perquisition/internal/collect/supervisors"
 	_ "github.com/athoune/perquisition/internal/collect/systemd"
+	_ "github.com/athoune/perquisition/internal/collect/vault"
 	_ "github.com/athoune/perquisition/internal/collect/vhosts"
 	_ "github.com/athoune/perquisition/internal/collect/vpn"
 )

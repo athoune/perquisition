@@ -1,18 +1,40 @@
 # SPECS — perquisition
 
-Status: draft v0.25 (2026-12-08) — v1 scope is decided and **twenty-seven**
+Status: draft v0.26 (2026-12-08) — v1 scope is decided and **twenty-eight**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
 `accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`, `ssh`,
-`etcd`, `consul`): engine and contracts are feature-complete, and §6.28 (`nomad`)
-specifies the twenty-eighth, the collector to land next.
+`etcd`, `consul`, `vault`): engine and contracts are feature-complete. §6.29
+(`vault`) is implemented by `collect/vault`; §6.28 (`nomad`) is specified and has
+no collector yet, so the section number and the landing order disagree on purpose
+— a number follows the day its section was written, the count follows the
+registry.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
 arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
 what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
 the hosts and images that would exercise what they cannot.
+Changes in v0.26: §6.29 (`vault`) adds the secrets server and its agents. One
+collector, two daemons: the server stanza set (`storage`, `seal`, `listener`) and
+the agent's (`auto_auth`, `cache`, `template`) do not overlap, so the file says
+which daemon it configures and a file that carries both is a finding rather than
+a guess. Three decisions are written down because each is a place the shape had
+to change to stay true: Vault documents **no order** for `-config=<dir>` and
+refuses two `storage` stanzas, so `config_paths` is sorted — no third exemption to
+AGENTS rule 5 — and `conflicts[]` has no winner field at all; the `seal` grammar's
+`env://`, `file://` and `string://` indirection is published as a *form and a
+reference*, which is the only reason "the unseal PIN is in this file" and "the
+seal key is written in clear in the configuration" are two different facts; and
+an agent's sink is a file that holds a live token, so `sinks[]` publishes where it
+lands while `template.contents` and `exec.command`'s argv are never published at
+all. The audit-device gap is stated rather than implied: `vault audit enable`
+persists in the store, so no file can say whether this server audits anything.
+The reader needed no change of its own: #73 landed labelled blocks for Nomad's
+`plugin "docker"` and Vault's `storage "raft" {}` is the same construct. What
+this branch does correct is the package comment, which claimed that all three
+agents load a directory in lexical order — true for Consul, false for Vault.
 Changes in v0.25: §6.28 (`nomad`) adds the orchestrator a host declares, and it is
 deliberately not §6.27 in another font. Three differences are written into the
 section because they are the ones a reader would otherwise have to re-derive:
@@ -4194,7 +4216,7 @@ the same keys. JSON goes through `encoding/json`. HCL is read by a subset parser
 whose supported constructs are exactly these: `#`/`//`/`/* */` comments; `key =
 value`; `key { … }` blocks, repeated occurrences accumulating into a list;
 `key "label" { … }` labelled blocks, the labels recorded with the block (added in
-v0.25 for §6.28 — Nomad and Vault write them, and refusing a construct the daemon
+v0.25 for §6.28 and §6.29 — Nomad and Vault write them, and refusing a construct the daemon
 decodes is our limit, not the host's); `key = { … }`; lists; quoted strings with
 escapes; numbers; booleans; `null`; dotted keys (`tls.defaults.ca_file = "…"`,
 kept as **one** key — the collector's dotted-path walk is what renders the
@@ -4205,7 +4227,7 @@ parse of a policy file is how a collector invents a service the host never
 registered.
 
 The reader is a shared package (`internal/hclconf`), not this collector's private
-file: §6.28 and Vault's agent read the same grammar, and two copies of a parser
+file: §6.28 and §6.29 read the same grammar, and two copies of a parser
 are two contracts that drift. What is **not** shared is the merge — each daemon
 decides what a later file means, and §6.28 shows how far that goes (Consul
 overrides and appends; Nomad discards an empty value, and a bool's empty value is
@@ -4754,6 +4776,300 @@ path is stdlib. The grammar grew one construct for this section — labelled blo
 — and that is stated in §6.27 rather than here, because the reader is one contract
 for three collectors.
 
+### 6.29 Vault (`vault`)
+
+**Goal** (per user): what this host *declares* about Vault — the server's
+configuration (which backend and which local path, which listeners and which TLS
+material, which seal and where its credentials come from, the addresses it
+advertises), and each agent's (which server it talks to and whether it verifies
+it, which auth method, where the tokens it obtains are written). Never the
+cluster's state, never a secret's bytes, and never a verdict.
+
+**One collector, two daemons, and the file says which.** `vault server` and
+`vault agent` share the binary, the HCL grammar and the `-config` flag, and share
+almost no stanza: `storage`, `ha_storage`, `seal`, `service_registration`, `ui`,
+`cluster_addr`, `api_addr`, `disable_mlock`, `plugin_directory` and the lease
+TTLs are the server's; `auto_auth`, `cache`, `api_proxy`, `template`,
+`template_config`, `exec`, `env_template` and the top-level `vault {}` are the
+agent's. `listener`, `pid_file`, `log_level`, `log_format`, `log_file` and
+`telemetry` are both, so they do not decide. Each file is therefore classified
+`server`, `agent`, `mixed` or `unknown`, and the classification is published:
+
+- a `mixed` file (both families) forces `partial`/`incomplete_data` and its
+  declaration is **not** published: Vault would refuse that file for either
+  daemon, and picking one half would invent a daemon the file never configured;
+- an `unknown` file (only shared stanzas) does the same. A file that says
+  `pid_file` and nothing else is a file whose owner we cannot name, and the note
+  says so instead of guessing from the path.
+
+**The ladder, and the third absence of an order.** `-config` names a file **or a
+directory** — *"if the path is a directory, all files which end in .hcl or .json
+are loaded"* — and it can be repeated, which is why the same three problems
+Consul has (§6.27) reappear here with different answers:
+
+1. **`config_paths[]` is sorted.** Vault documents no lexical order and no
+   "later wins". Sorted, because a list whose order means nothing is a list whose
+   order invents a winner. This is deliberately *not* a new exemption to AGENTS
+   rule 5: §6.25 and §6.27 are exempt because their order is a documented fact,
+   and this one is not.
+2. **`conflicts[]` has no `winner_path` field at all**, in either direction. A
+   scalar declared twice with two different values is a finding; which value the
+   daemon would use is not decidable from the files, and Consul's nullable winner
+   would here be a field that is always null.
+3. **Accumulating stanzas accumulate.** `listener`, `template`, `method`,
+   `sink` and `retry_join` may repeat by design, across files as well as within
+   one, and repetition is never a conflict.
+
+Composition across files is legitimate — Vault merges the loaded files — so a
+server split between `10-common.hcl` and `20-storage.hcl` is one declaration, not
+two. What is not legitimate is a **singleton stanza declared twice**
+(`storage`, `ha_storage`, `seal`, `service_registration`, `vault`, `cache`,
+`api_proxy`, `exec`, `template_config`, `auto_auth`): Vault refuses two `storage`
+stanzas, and this build publishes the duplicate in `conflicts[]` with both paths
+and the block `null`. Two files disagreeing about `disable_mlock` is how a
+half-migrated host looks, and it is published as that, never averaged.
+
+**Four refusals, each a temptation.**
+
+- **The API is out.** `/v1/sys/seal-status`, `vault status`, the mount table,
+  policies, auth methods, leases: an `AF_INET` connection with a token (§1.2,
+  §8). Sealed/active/standby, quota headroom and the token's own TTL are the
+  local phase's.
+- **The store is out.** `vault.db` is the bolt FSM and `raft/raft.db` is the raft
+  log (or `raft/wal/` under the WAL store). Both are bbolt/journal formats §6.22
+  and §6.26 already refused by name. What is published is the *shape*: sizes, the
+  presence of the WAL directory and of `node-id`, and for the `file` backend a
+  capped count of top-level entries.
+- **`ExecStart` is out** (§6.1), and with it `-dev`, `-dev-root-token-id` and
+  *which* `-config` was passed. A binary with no file declaration is
+  `evidence[]` plus a note, never "no Vault here".
+- **The audit devices are out, and this one is not a preference.** `vault audit
+  enable` writes to the store; there is no configuration stanza that enables an
+  audit device. A file-only collector therefore **cannot say whether this server
+  audits anything**, which is the first question an auditor asks about a secrets
+  server. §12 records it as a gap with the reason, and the collector publishes the
+  one adjacent key it can see (`allow_audit_log_prefixing`) rather than letting an
+  empty result imply silence.
+
+Enterprise stanzas (`kms_library`, `replication`, `sentinel`,
+`adaptive_overload_protection`, `license-entitlement`, `reporting`) are published
+as names in `unmapped[]`. `license_path` is the exception: it is a path, and
+`license_present` is a `Stat` on it — "this host runs an Enterprise licence from
+this file" is a fact, while the licence itself is never opened.
+
+**Secrets: the form and the reference, never the bytes.** Two grammars make this
+section's secrets more than a name list, and both are documented upstream:
+
+- The `seal` stanza accepts `env://name`, `file://path` and `string://data` in a
+  sensitive value's place. So `seal.pin` has a *form* — and the three forms are
+  three different audit facts: the PIN is in an environment variable we cannot
+  see, it is in a file we can name, or **it is written in clear in the
+  configuration file**, which is a finding an operator wants and a byte we must
+  not archive.
+- A `retry_join` block's `auto_join` is a go-discover string, and it carries
+  `access_key_id=` and `secret_access_key=` in practice. It is published as the
+  **parameter names** it contains plus the provider value, never as the string.
+
+Every other modelled scalar is published through an allowlist. A key this build
+does not model is named in `unmapped[]` — never valued — so an unmodelled
+credential cannot leak by being forgotten. `secret_refs[]` is belt and braces for
+the keys whose *names* the allowlist recognises as sensitive
+(`pin`, `token`, `password`, `secret_key`, `access_key`, `secret_id`,
+`client_secret`, `api_key`, `hmac_key`, `passphrase`), wherever they appear.
+
+**Data**:
+
+```jsonc
+{
+  "server": {                            // null when no server-kind file exists
+    "config_paths": [ "/etc/vault.d/vault.hcl" ],   // sorted: Vault documents no order
+    "outcome": "read",                   // read|denied|unparsable|absent
+    "format": "hcl",                     // hcl|json|mixed
+    "declared": {                        // null when no file could be read
+      "cluster_name": "vault-prod",
+      "api_addr": "https://10.0.0.5:8200",
+      "cluster_addr": "https://10.0.0.5:8201",
+      "ui": true,
+      "disable_mlock": false,            // null when the files are silent
+      "default_lease_ttl": "768h",
+      "max_lease_ttl": "768h",
+      "log_level": "info", "log_format": "json", "log_file": null,
+      "pid_file": null,
+      "plugin_directory": "/usr/local/libexec/vault",
+      "plugin_directory_present": true,
+      "raw_storage_endpoint": null,
+      "introspection_endpoint": null,
+      "allow_audit_log_prefixing": null,
+      "license_path": null, "license_present": null,
+      "storage": {                       // null when the file declares none
+        "type": "raft", "path": "/opt/vault/data", "node_id": "raft_node_1",
+        "retry_join": [ { "leader_api_addr": "https://10.0.0.6:8200",
+                          "auto_join_provider": null, "auto_join_keys": [],
+                          "ca_file": "/etc/vault/ca.pem",
+                          "client_cert_file": null, "client_key_file": null,
+                          "client_key_present": null } ] },
+      "ha_storage": { "type": null, "path": "/opt/vault/ha" },   // null when absent
+      "listeners": [ { "type": "tcp", "address": "0.0.0.0:8200",
+                       "cluster_address": null,
+                       "tls_disabled": false,      // tls_disable, spelled as a string or a bool
+                       "tls_min_version": "tls12", "tls_max_version": null,
+                       "cert_file": "/etc/vault.d/tls/vault.crt", "cert_present": true,
+                       "key_file": "/etc/vault.d/tls/vault.key",  "key_present": true,
+                       "client_ca_file": null, "require_client_cert": null,
+                       "disable_client_certs": null,
+                       "proxy_protocol_behavior": null,
+                       "x_forwarded_for_authorized_addrs": [],
+                       "unauthenticated_metrics_access": null } ],
+      "seal": {                          // null = Shamir, and null is a fact
+        "type": "awskms",
+        "settings": { "key_id": "…", "region": "eu-west-3" } },  // non-secret names only
+      "service_registration": { "type": "consul", "address": "127.0.0.1:8500" } },
+    "unmapped": [ "telemetry.statsd_address" ],   // dotted names, never values
+    "secret_refs": [                              // the form and the reference
+      { "key": "seal.pin", "source": "file", "ref": "/etc/vault/seal-pin" } ],
+    "data_dir": {                                 // omitted when nothing is local
+      "path": "/opt/vault/data", "present": true,
+      "vault_db_bytes": 18874368, "raft_db_bytes": 4096,
+      "wal_present": false, "node_id_present": true,
+      "node_id_effective": "6f1c…",                // null when the file is absent
+      "entries": null, "truncated": false } },
+  "agent": {                             // null when no agent-kind file exists
+    "config_paths": [ "/etc/vault/agent-config.hcl" ],
+    "outcome": "read",
+    "declared": {                        // null when no file could be read
+      "vault": { "address": "https://vault-fqdn:8200", "namespace": null,
+                 "ca_cert": "/etc/vault/ca.pem", "ca_path": null,
+                 "client_cert": null, "client_key": null,
+                 "tls_skip_verify": null, "tls_server_name": null,
+                 "retry_num_retries": 5 },
+      "exit_after_auth": null, "pid_file": null,
+      "log_level": null, "log_format": null, "log_file": null,
+      "disable_keep_alives": [], "disable_idle_connections": [] },
+    "auto_auth": {                       // null when absent
+      "methods": [ { "type": "aws", "mount_path": "auth/aws-subaccount",
+                     "namespace": null, "wrap_ttl": null,
+                     "config_keys": [ "role", "type" ] } ],
+      "sinks": [ { "type": "file", "path": "/tmp/file-foo", "mode": null,
+                   "wrap_ttl": "5m", "dh_type": "curve25519", "dh_path": "…",
+                   "aad_env_var": "TEST_AAD_ENV" } ] },
+    "templates": [ { "source": "/etc/vault/server.key.ctmpl", "source_present": true,
+                     "inline": false, "contents_bytes": null,
+                     "destination": "/etc/vault/server.key",
+                     "destination_present": true, "perms": null } ],
+    "exec": { "program": "/usr/local/bin/app", "args_count": 2 },   // never the argv
+    "cache": true, "api_proxy": null,
+    "unmapped": [ "template_config.static_secret_render_interval" ],
+    "secret_refs": [ { "key": "auto_auth.method.config.secret_id", "source": "literal" } ] },
+  "conflicts": [ { "key": "disable_mlock",
+                   "paths": [ "/etc/vault.d/a.hcl", "/etc/vault.d/b.hcl" ] } ],
+  "sources": [ { "source": "vault", "path": "/etc/vault.d", "outcome": "read",
+                 "detail": "1 file(s): 1 server" } ],
+  "evidence": [                          // why we say Vault is here
+    { "kind": "binary", "path": "/usr/bin/vault", "outcome": "present" } ]
+}
+```
+
+- **`declared` is null when no file of that kind could be read**, and `outcome`
+  says why: a refused tree and a daemon configured by nothing are different
+  facts, and a `declared` full of nulls would blur them.
+- **A null block is a fact, and the only one this section invents nothing for.**
+  `seal: null` means Shamir, which Vault documents as the default when no seal is
+  configured; `ha_storage: null` means HA rides on `storage`, which Vault also
+  documents. Every other null means the files were silent, and the field is a
+  pointer for exactly that reason.
+- **`tls_disable` is published from both spellings.** Vault's listener
+  documentation types it `(string: "false")` while `ui` and `disable_mlock` are
+  booleans, and a host writes both forms. `true`/`false` in either spelling is a
+  fact; `"1"`, `"yes"` or an empty value is **not coerced** — the field stays
+  `null` and a note names the spelling. A manufactured boolean is the kind of
+  guess a reader acts on.
+- **`data_dir` exists only when the store is local.** For `raft` and `file` the
+  path is a file property; for `consul`, `s3`, `mysql`, `inmem` or any other
+  remote backend, `data_dir` is omitted and that absence *is* the answer: this
+  host holds no Vault state. The declared path is never defaulted — Vault's own
+  defaults for a raft path are not documented as a fixed directory, so a silent
+  `storage` gets `path: null` and a note rather than a guessed `/opt/vault/data`,
+  which is published as an `evidence[]` row instead ("something keeps state
+  here"), never as this instance's path.
+- **`node_id_effective` is the `node-id` file, and the two identities stay
+  apart.** A declared `node_id` is the declaration; the file is the GUID Vault
+  generated when the configuration was silent, written at initialization. Both
+  are published, named for what they are, and a disagreement between them is not
+  reconciled.
+- **Counts are null when the path is not there or refused, and `0` only for a
+  directory we listed and found empty.** Same rule as §6.26's member listing: a
+  store we never saw is not an empty one. `truncated` is our cap, and a note names
+  it (AGENTS rule 8).
+- **`entries` is the `file` backend's top-level count**, capped, and null for
+  every other backend: the file backend's object layout has no name we could
+  publish, and a count says "this store is not empty" without claiming a parse.
+- **Templates publish a destination and no contents.** A rendered template file
+  holds secrets; `destination` + `destination_present` + `perms` say where they
+  land and under which mode, `contents_bytes` says a heredoc's size, and the body
+  is never published — it is arbitrary text, and the audit is archived. `perms:
+  null` carries a note, because an agent writing a secret file with an undeclared
+  mode is not the same fact as one declaring `0600`.
+- **A sink's `path` is published and its token never is.** `sink "file"` is
+  where a live Vault token lands on this disk; `path`, `mode`, `wrap_ttl`,
+  `dh_type` and `dh_path` are the facts, and the token is not in the file — it is
+  in the sink's output, which this collector does not open.
+- **`exec.command` publishes the program and the argument count.** Same line as
+  §6.27's script check: the argv is arbitrary code and carries credentials more
+  often than not.
+- **`auto_auth.method.config` is published as key names**, because `role_id` and
+  `secret_id` are what it holds, and `secret_id_file_path` is a reference the
+  operator can act on, not a byte.
+- **`unmapped[]` is dotted names of keys this build saw and does not model**,
+  sorted: telemetry, `template_config`, `tpm_cert` and `pki_external_ca` are
+  large, versioned and irrelevant to "what is this host", and their *presence* is
+  the fact.
+
+**Status**: `ok` when every ladder path answered and every file of a known kind
+parsed; `partial`/`permission_denied` when a file or a directory was refused —
+`/etc/vault.d` is commonly `0750 root:vault` and `vault.hcl` `0640`, which is the
+packaging case and named in `sources[]`; `partial`/`parse_error` when a file is
+outside the HCL subset or is invalid JSON; `partial`/`budget_exceeded` when a
+file, a listing or the unmapped list hit our cap, the cap named;
+`partial`/`incomplete_data` when a `mixed` or `unknown` file exists, when a
+singleton stanza is declared twice, or when a scalar has two values — each with a
+note; `partial`/`incomplete_data` also when two ladder **directories** contribute
+files of the same kind, because which `-config` was passed is argv and §6.27's
+rule applies unchanged. `skipped`/`not_found` only when no ladder path exists at
+all **and** no binary and no data directory exist. A binary with no declaration is
+`ok` **with a note**: the host runs Vault and the declaration is argv — our limit,
+not a property of the host (AGENTS rule 8), said in those words.
+
+**Non-root**: `0750 root:vault` on `/etc/vault.d`, `0640 root:vault` on a packaged
+`vault.hcl`, `0700 vault:vault` on the data directory. The full answer therefore
+needs root; unprivileged, the refusal is `partial` with the path named, and
+`evidence[]` is still published so that "installed and unreadable" never reads as
+"not installed".
+
+**Offline (`--root`)**: `RuntimeOnly: false`. Every read goes through `ctx.Root`,
+and an image answers it completely — including a data directory captured with the
+image. Nothing here executes the `vault` binary: `vault status` would be the API
+under another name, and `vault -version` belongs to §6.10.
+
+**Meta**: `Priority` 50 (declaration only, nothing joins on it inside the probe),
+`RuntimeOnly: false`, `Privileged: true`, not prerequisite, not exclusive.
+
+**Envelope consequence**: a new `vault` key under `results`; `schema_version`
+does not move (`results` is open in the schema), `probe.version` moves, and one
+`DATA-CHANGELOG.md` row appears at the version that first ships it.
+
+**The neighbours.** The binary's version and package are §6.10's and §6.21's, the
+unit is §6.1's, the listening ports §6.9's, the `service_registration "consul"`
+target §6.27's (that agent's own declaration, not inferred here), the
+`storage "consul"` dependency §6.27's, and the seal's KMS endpoints are nowhere:
+they are a remote dependency this probe does not reach. This section owns one
+thing: what Vault would be if it started from these files, and whether the state
+it points at is on this disk.
+
+**Costs**: three directories and three file conventions consulted, at most 64
+files, 64 KiB each, one HCL/JSON parse per file, four `Stat`s and two small
+listings per local backend, one 64-byte read for `node-id`. No exec, no walk, no
+dependency: the reader is `internal/hclconf` and the JSON path is stdlib.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -4785,6 +5101,7 @@ for three collectors.
 | auditd | yes (0750 `/etc/audit`, `CAP_AUDIT_CONTROL` for the kernel half) | files `denied` per path → `partial`, every field `null` — never "not installed"; the kernel half `denied`/`unsupported` in a container → `partial` with the errno named; `skipped` only when the tree is absent *and* the kernel has no `CONFIG_AUDIT` |
 | etcd | yes (`0640 root:etcd` env file, `0700 etcd` data dir) | `partial` with the refused path in `sources[]`; `evidence[]` (binary, conventional data dir) is still published, so "installed and unreadable" never reads as "not installed" |
 | consul | yes (`0750 consul:consul` on `/etc/consul.d` on some distributions) | `partial` with the refused directory in `sources[]`; a directory that answered is published completely, and the binary is still named in `evidence[]` |
+| vault | yes (`0750 root:vault` on `/etc/vault.d`, `0640` on a packaged `vault.hcl`, `0700 vault:vault` on the data directory) | `partial` with the refused path in `sources[]`; `evidence[]` (binary, conventional data directory) is still published, so an installed server whose declaration is argv never reads as "not installed" |
 | nomad | yes (a configuration carrying `server.encrypt`, `consul.token` or `acl.replication_token` is `0600` in practice) | `partial` with the refused path in `sources[]`; a directory that answered is published completely, the binary and the conventional data directories are still named in `evidence[]`, and a refused `nomad.env` is a row in `environment`, not a `partial` — that file is not the declaration |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
@@ -5669,6 +5986,38 @@ is why it is written here rather than folded into §6.22.
 - **the client side.** `/etc/ssh/ssh_config` and `~/.ssh/config` are how this host
   *connects out*: a different question with a different risk rule, and not a fact
   about this host's SSH server.
+
+### Vault tiers deferred from §6.29
+
+Each is a question about a *running* Vault, and each needs something §6.29
+refuses on principle. They are recorded with their access path so the next agent
+does not rediscover the boundary:
+
+- **audit devices (`vault audit list`).** The single most important fact about a
+  secrets server, and the one no file can carry: enabling a device is a write to
+  the store. The probe's answer is a note, and the local phase's answer needs an
+  operator-provided token. Never inferred from `allow_audit_log_prefixing`.
+- **seal state, leader, raft index, quota headroom** (`/v1/sys/seal-status`,
+  `/v1/sys/leader`, `/v1/sys/quotas`). An authenticated `AF_INET` call: §1.2 and
+  §8 close it for the probe, and the local phase already holds the token story
+  (that is what it is for). Publishing "sealed" from a socket would also make the
+  probe's result depend on a moment, which §1.6 forbids.
+- **the mounted secrets engines and auth methods** (`/v1/sys/mounts`,
+  `/v1/sys/auth`). The catalogue the cluster holds, not the declaration this host
+  makes — the same split §6.27 draws for Consul services.
+- **policies and token TTLs.** Same transport, plus a redaction problem: a policy
+  document is not secret, but a token's metadata is, and the two arrive in the
+  same shape.
+- **certificate expiry of the listener's PEM.** `crypto/x509` on `tls_cert_file`
+  would answer it and is a §12 candidate of its own (TLS certificate expiry, all
+  servers at once); doing it here would put the same parser in twelve collectors.
+- **`vault-hsm`/PKCS#11 token labels**, and the mechanism behind a `seal "pkcs11"`
+  that is really a remote HSM: the label is a file fact (published), the HSM's
+  own state is not reachable without its vendor tooling.
+- **Vault Agent's rendered outputs.** `destination` and `perms` are published;
+  whether the file on disk still matches the template, and whether it is stale,
+  needs a mtime and a diff — the §6.26 timestamp argument, and a normalisation
+  rule the golden harness does not have.
 
 ### `initrd` (v2) — design kept, deferred
 

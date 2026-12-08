@@ -43,6 +43,7 @@ type Keywords struct {
 	Vhosts      Vhosts      `yaml:"vhosts"`
 	Etcd        Etcd        `yaml:"etcd"`
 	Consul      Consul      `yaml:"consul"`
+	Vault       Vault       `yaml:"vault"`
 }
 
 // Exec is the policy of the exec helper.
@@ -499,6 +500,38 @@ type ConsulBudget struct {
 	MaxUnmapped    int   `yaml:"max_unmapped"`
 }
 
+// Vault is the `vault` collector's configuration (SPECS.md §6.29).
+//
+// One ladder for two daemons: `vault server` and `vault agent` share the binary,
+// the grammar and the -config flag, and the file's stanza set says which one it
+// configures. A directory entry loads every .hcl/.json inside it; Vault
+// documents no order for that load, which is why nothing here may depend on one.
+type Vault struct {
+	ConfigDirs  []string      `yaml:"config_dirs"`
+	ConfigFiles []string      `yaml:"config_files"`
+	Extensions  []string      `yaml:"extensions"`
+	Evidence    VaultEvidence `yaml:"evidence"`
+	Budget      VaultBudget   `yaml:"budget"`
+}
+
+// VaultEvidence names the artefacts that prove Vault is installed when no file
+// declares it. A data directory is evidence, never this instance's path: the
+// raft default is not a documented fixed directory, and a guessed one is not a
+// fact about the host.
+type VaultEvidence struct {
+	Binaries []string `yaml:"binaries"`
+	DataDirs []string `yaml:"data_dirs"`
+}
+
+// VaultBudget bounds every read. MaxDirEntries caps a store listing; a cut sets
+// `truncated` and is named as ours (rule 8).
+type VaultBudget struct {
+	MaxConfigFiles int   `yaml:"max_config_files"`
+	MaxConfigBytes int64 `yaml:"max_config_bytes"`
+	MaxUnmapped    int   `yaml:"max_unmapped"`
+	MaxDirEntries  int   `yaml:"max_dir_entries"`
+}
+
 // Duration is a time.Duration that unmarshals from "15s".
 type Duration time.Duration
 
@@ -620,6 +653,9 @@ func (k *Keywords) validate() error {
 	if err := k.Consul.validate(); err != nil {
 		return err
 	}
+	if err := k.Vault.validate(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -682,6 +718,40 @@ func (c *Consul) validate() error {
 		if !strings.HasPrefix(ext, ".") || strings.ContainsAny(ext, "/ ") {
 			return fmt.Errorf("config: consul.extensions entry %q must be a suffix such as .hcl", ext)
 		}
+	}
+	return nil
+}
+
+// validate refuses a vault block that would read nothing, or that would forget
+// the half that proves an unreadable declaration is an installed server.
+func (v *Vault) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_config_files", int64(v.Budget.MaxConfigFiles)},
+		{"max_config_bytes", v.Budget.MaxConfigBytes},
+		{"max_unmapped", int64(v.Budget.MaxUnmapped)},
+		{"max_dir_entries", int64(v.Budget.MaxDirEntries)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: vault.budget.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+	if len(v.ConfigDirs) == 0 && len(v.ConfigFiles) == 0 {
+		return fmt.Errorf("config: vault.config_dirs and config_files are both empty; the collector would look nowhere")
+	}
+	if len(v.Extensions) == 0 {
+		return fmt.Errorf("config: vault.extensions is empty; every file in a config directory would be skipped")
+	}
+	for _, ext := range v.Extensions {
+		if !strings.HasPrefix(ext, ".") || strings.ContainsAny(ext, "/ ") {
+			return fmt.Errorf("config: vault.extensions entry %q must be a suffix such as .hcl", ext)
+		}
+	}
+	if len(v.Evidence.Binaries) == 0 || len(v.Evidence.DataDirs) == 0 {
+		return fmt.Errorf("config: vault.evidence needs binaries and data_dirs; without them an installed server whose -config is argv is published as absent")
 	}
 	return nil
 }
