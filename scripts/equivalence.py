@@ -65,6 +65,11 @@ EQUIVALENT = {
     # own sentence: "an image answers it completely, including a data directory
     # captured with the image".
     "vault",
+    # `nomad` is the same shape again: the one-directory ladder, the named blocks
+    # and the data directory's Stats and one bounded count all go through
+    # ctx.Root, with no exec, no /proc and no socket (§6.28: "RuntimeOnly: false —
+    # the whole answer is file reads"). An exported image answers it completely.
+    "nomad",
     "selinux",
     "sudo",
     "systemd",
