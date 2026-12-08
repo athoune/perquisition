@@ -24,6 +24,88 @@ func collect(t *testing.T, dir string) (*engine.Result, data) {
 	return res, out
 }
 
+// fixtureRoot is the committed fixture tree (testdata/roots/nomad/<case>/),
+// reachable as a root directly: collectors read through fsx, so a checked-in
+// directory is a host (SPECS.md §11).
+const fixtureRoot = "../../../testdata/roots/nomad/"
+
+// TestPackagedHost is the fixture the live run of 2.1.1 produced the shape of: a
+// packaged install (one node, both modes), a later file that tries to turn the
+// server off, an empty EnvironmentFile, and the data directory the daemon really
+// creates — including the keyring, which lives under `server/` and not under
+// `data_dir` (the first version of this collector got that wrong, and only a real
+// host said so).
+func TestPackagedHost(t *testing.T) {
+	res, out := collect(t, fixtureRoot+"package")
+	if res.Status != engine.StatusOK {
+		t.Fatalf("status = %s (%+v), want ok", res.Status, res.Error)
+	}
+	a := out.Agent
+	if a.Role != roleBoth {
+		t.Errorf("role = %q, want both (the package enables both modes)", a.Role)
+	}
+	want := []string{"/etc/nomad.d/nomad.hcl", "/etc/nomad.d/zz-server-off.hcl"}
+	if strings.Join(a.ConfigPaths, ",") != strings.Join(want, ",") {
+		t.Errorf("config_paths = %v, want %v", a.ConfigPaths, want)
+	}
+	if len(out.Ignored) != 1 {
+		t.Fatalf("ignored = %+v", out.Ignored)
+	}
+	ig := out.Ignored[0]
+	if ig.Path != "/etc/nomad.d/zz-server-off.hcl" || ig.Key != "server.enabled" ||
+		ig.Reason != reasonEmpty || ig.Value == nil || *ig.Value != "false" {
+		t.Errorf("ignored = %+v", ig)
+	}
+	if len(out.Conflicts) != 0 {
+		t.Errorf("conflicts = %+v, want none: the daemon discards the later false", out.Conflicts)
+	}
+
+	dd := a.DataDir
+	if dd == nil {
+		t.Fatal("data_dir is nil")
+	}
+	if !dd.Keystore.Present || dd.Keystore.Path != "/opt/nomad/data/server/keystore" {
+		t.Errorf("keystore = %+v, want the axis under server/", dd.Keystore)
+	}
+	if !dd.Alloc.Present || dd.Alloc.Entries == nil || *dd.Alloc.Entries != 1 {
+		t.Errorf("alloc = %+v, want present with one entry", dd.Alloc)
+	}
+	if a.Environment.Outcome != outcomeRead || len(a.Environment.Names) != 0 {
+		t.Errorf("environment = %+v, want an empty file that was read", a.Environment)
+	}
+}
+
+// TestDeniedAllocListing: a directory that exists and refuses its listing is
+// `present: true, entries: null` — a false there would blame the host for a limit
+// of ours (rule 8). The live run found the first version publishing `present:
+// false` for a 0711 allocation directory.
+func TestDeniedAllocListing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a 0111 directory: the refusal cannot be simulated here")
+	}
+	dir := enginetest.Tree(t, map[string]string{
+		"/etc/nomad.d/nomad.hcl":                    "data_dir = \"/opt/nomad/data\"\nclient {\n  enabled = true\n}\n",
+		"/opt/nomad/data/alloc/aaaa-1111/alloc/tmp": "x",
+	})
+	alloc := filepath.Join(dir, "opt/nomad/data/alloc")
+	if err := os.Chmod(alloc, 0o111); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(alloc, 0o755) })
+
+	res, out := collect(t, dir)
+	if res.Status != engine.StatusPartial || res.Error.Code != engine.CodePermission {
+		t.Fatalf("status = %s/%+v, want partial/permission_denied", res.Status, res.Error)
+	}
+	a := out.Agent.DataDir
+	if a == nil || !a.Alloc.Present {
+		t.Fatalf("alloc = %+v, want present: the directory exists", a.Alloc)
+	}
+	if a.Alloc.Entries != nil {
+		t.Errorf("entries = %d, want null: the listing was refused", *a.Alloc.Entries)
+	}
+}
+
 // TestServerAndClient is the documented shape end to end: two files where the
 // later one wins a scalar, an empty value the daemon discards, a plugin with a
 // privileged switch, a host volume, an audit-free host with telemetry named, the
@@ -202,7 +284,7 @@ client {
 	if !dd.Present || !dd.Server.RaftDirPresent || !dd.Server.RaftDBPresent || !dd.Server.SerfDirPresent {
 		t.Errorf("data_dir.server = %+v", dd.Server)
 	}
-	if !dd.Alloc.Present || dd.Alloc.Entries != 1 || dd.Alloc.Truncated {
+	if !dd.Alloc.Present || dd.Alloc.Entries == nil || *dd.Alloc.Entries != 1 || dd.Alloc.Truncated {
 		t.Errorf("data_dir.alloc = %+v", dd.Alloc)
 	}
 }

@@ -31,10 +31,15 @@ func (s *scan) inspectDataDir(base string, d *declared) *dataDir {
 		return dd
 	}
 
-	dd.Server = s.inspectServerDir(subdir(base, "server", d.Server.DataDir))
+	serverDir := subdir(base, "server", d.Server.DataDir)
+	dd.Server = s.inspectServerDir(serverDir)
 	dd.Client = s.statPath(subdir(base, "client", d.Client.StateDir))
 	dd.Alloc = s.inspectAllocDir(subdir(base, "alloc", d.Client.AllocDir))
-	dd.Keystore = s.statPath(base + "/keystore")
+	// The keyring lives under the *server* directory, not under data_dir: the
+	// daemon resolves its data directory first and joins "keystore" to it
+	// (nomad/server.go). Observed on 2.1.1 — /opt/nomad/data/keystore is absent
+	// while /opt/nomad/data/server/keystore holds the keyring.
+	dd.Keystore = s.statPath(serverDir + "/keystore")
 	return dd
 }
 
@@ -85,9 +90,19 @@ func (s *scan) statPath(path string) pathState {
 
 // inspectAllocDir counts the client's allocations, bounded: a listing of ids is
 // an inventory the cluster owns, and a count is the fact that this client has run
-// work.
+// work. `present` comes from a Stat, so a directory that exists but refuses its
+// listing is `present: true, entries: null` — a `present: false` there would
+// blame the host for a limit of ours (rule 8).
 func (s *scan) inspectAllocDir(path string) allocState {
 	a := allocState{Path: path}
+	if _, err := s.root.Stat(path); err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			s.denied = append(s.denied, path)
+		}
+		return a
+	}
+	a.Present = true
+
 	entries, err := s.root.ReadDir(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
@@ -95,15 +110,16 @@ func (s *scan) inspectAllocDir(path string) allocState {
 		}
 		return a
 	}
-	a.Present = true
 	max := s.cfg.Budget.MaxDirEntries
 	if len(entries) > max {
-		a.Entries = max
+		n := max
+		a.Entries = &n
 		a.Truncated = true
 		s.budget = append(s.budget, fmt.Sprintf(
 			"%s holds more than %d entries; the count is capped", path, max))
 		return a
 	}
-	a.Entries = len(entries)
+	n := len(entries)
+	a.Entries = &n
 	return a
 }
