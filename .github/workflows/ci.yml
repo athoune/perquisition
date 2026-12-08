@@ -107,8 +107,12 @@ jobs:
   # user, compared to the committed baselines under testdata/golden/amd64/.
   #
   # Baselines are per architecture (fedora's amd64 and arm64 images do not ship
-  # the same package set), and this runner is amd64: the arm64 baselines are
-  # checked the same way from an arm64 host, by whoever has one. The harness
+  # the same package set). Every case runs on *both* architectures now, the
+  # foreign one under emulation — but this runner has no binfmt translator, so
+  # the job passes NATIVE_ONLY=1: it judges the architecture it runs on, and the
+  # other half is judged from a developer machine that has an emulator. That is
+  # the trade-off §11 records; the alternative, a second runner, was declined as
+  # a second job for little new evidence. The harness
   # pulls its six images itself, builds a static linux/amd64 binary from this
   # checkout, runs every audit with --network=none --read-only, and asserts
   # beside the diff that our package count equals the image's own tally
@@ -136,7 +140,7 @@ jobs:
           # every job still passed).
           cache: false
       - name: six distributions, root and unprivileged
-        run: make golden STRICT=1
+        run: make golden STRICT=1 NATIVE_ONLY=1
 
   # SPECS.md §11: the same image audited twice — live, and through `--root` on
   # its own exported filesystem — must agree on every config-level collector,
@@ -164,7 +168,7 @@ jobs:
           # with the same vendor tree.
           cache: false
       - name: live and --root must agree
-        run: make equivalence
+        run: make equivalence NATIVE_ONLY=1
 
   # SPECS.md §11/§4: the full audit under a hard memory ceiling. Three claims,
   # and the middle one is why it exists: the daemon's own OOMKilled verdict (not
@@ -186,7 +190,7 @@ jobs:
           # with the same vendor tree.
           cache: false
       - name: full audit under 256 MiB
-        run: make mem-budget
+        run: make mem-budget NATIVE_ONLY=1
 
   # SPECS.md §11: a real systemd as PID 1 in a privileged container, seven
   # fixture units, and the cells the rule must produce: the deliberately failed

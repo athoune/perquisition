@@ -5358,11 +5358,15 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   the package count matches what the container itself reports
   (`dpkg-query -W | wc -l`, `rpm -qa | wc -l`, `apk info | wc -l`). The
   baselines are per architecture — a distro's amd64 and arm64 images do not
-  ship the same package set — and CI runs the gate on amd64 only: the arm64
-  baselines are checked from an arm64 host, which is this project's machine,
-  not the runner. A regression that only bites arm64 therefore waits for that
-  host instead of failing a PR, and pretending otherwise would be a gate
-  claimed rather than a gate run.
+  ship the same package set — and every case is compared on **both**
+  architectures, the foreign one through binfmt emulation, so an arm64 machine
+  checks the amd64 set and an amd64 machine checks the arm64 one, with the
+  translator's own facts dropped from both sides (`scripts/golden.py`,
+  `EMULATED`). CI passes `NATIVE_ONLY=1` because a GitHub runner has no binfmt
+  translator: it judges the architecture it runs on, which is amd64, and the
+  other half is judged from this project's machine. A regression that only
+  bites arm64 therefore waits for that host instead of failing a PR, and
+  pretending otherwise would be a gate claimed rather than a gate run.
 - **Offline mode**: the same container filesystem audited twice — live
   (`--root` unset) and mounted read-only into a second container with
   `--root /mnt/image` — must agree on every config-level collector and report

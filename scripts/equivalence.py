@@ -255,7 +255,7 @@ def first_diff(a, b, path: str) -> str | None:
 
 def check(case, mode, live: dict, offline: dict, cols: dict[str, str]) -> list[str]:
     problems: list[str] = []
-    label = f"{case.name}/{mode.name}"
+    label = f"{case.name}/{case.goarch}/{mode.name}"
     results, off = live["results"], offline["results"]
 
     runtime = {name for name, column in cols.items() if column == "skipped"}
@@ -332,6 +332,9 @@ def main() -> int:
                         help="comma-separated case names (default: all)")
     parser.add_argument("--verbose", action="store_true",
                         help="stream the probe's own per-collector progress")
+    parser.add_argument("--native-only", action="store_true",
+                        help="compare only this host's architecture; every case runs on both "
+                             "by default, the foreign one under emulation")
     parser.add_argument("--keep", action="store_true",
                         help="keep the inspection container alive after the run — kept "
                              "anyway after a failure, for looking at")
@@ -340,7 +343,8 @@ def main() -> int:
 
     try:
         g.NATIVE_ARCH = g.docker_arch()
-        cases = g.parse_cases(args.case)
+        cases = g.expand_arches(g.parse_cases(args.case),
+                                all_platforms=not args.native_only)
         binaries: dict[str, object] = {}
 
         def binary_for(case: g.Case):
@@ -365,7 +369,7 @@ def main() -> int:
             case_failed = False
             try:
                 for mode in g.MODES:
-                    label = f"{case.name}/{mode.name}"
+                    label = f"{case.name}/{case.goarch}/{mode.name}"
                     started = time.monotonic()
                     live = run_live(binary, case, mode)
                     offline = run_offline(cid, case, mode)

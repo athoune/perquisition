@@ -103,6 +103,9 @@ def main() -> int:
                         help="comma-separated case names (default: all)")
     parser.add_argument("--limit", type=int, default=256,
                         help="memory ceiling in MiB (default: 256, the §4 number)")
+    parser.add_argument("--native-only", action="store_true",
+                        help="measure only this host's architecture; every case runs on both "
+                             "by default, the foreign one under emulation")
     parser.add_argument("--verbose", action="store_true",
                         help="stream the probe's own per-collector progress")
     args = parser.parse_args()
@@ -111,7 +114,8 @@ def main() -> int:
 
     try:
         g.NATIVE_ARCH = g.docker_arch()
-        cases = g.parse_cases(args.case)
+        cases = g.expand_arches(g.parse_cases(args.case),
+                                all_platforms=not args.native_only)
         binaries: dict[str, object] = {}
 
         def binary_for(case: g.Case):
@@ -130,7 +134,7 @@ def main() -> int:
             binary = binary_for(case)
             g.ensure_image(case)
             for mode in g.MODES:
-                label = f"{case.name}/{mode.name}"
+                label = f"{case.name}/{case.goarch}/{mode.name}"
                 started = time.monotonic()
                 env, oom = audit_under_limit(binary, case, mode, limit, seq)
                 seq += 1
