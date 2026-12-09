@@ -80,8 +80,9 @@ const (
 )
 
 // dynamicExtensions are the file-provider extensions. Traefik parses YAML,
-// TOML and JSON; .json is decoded as YAML here because YAML 1.2 is a superset
-// of JSON, and .toml is the named gap above.
+// TOML and JSON; .json is decoded as YAML because YAML 1.2 is a superset of
+// JSON, and .toml goes through internal/tomlconf and the same decoder (see
+// toml.go for what that costs: the line number).
 var dynamicExtensions = []string{".yml", ".yaml", ".json", ".toml"}
 
 type parser struct{}
@@ -204,6 +205,15 @@ func (r *run) addSource(p, outcome string, detail *string) {
 	r.scope.Record(p, outcome, deref(detail))
 }
 
+// rerecordSource replaces the outcome of a file that read fine and then failed
+// to parse. The scope's ledger keeps the first row per path, so a plain
+// addSource after ReadFile would leave `read` standing over a document we could
+// not decode — a lie in the one array a reader consults to know whether a file
+// was understood.
+func (r *run) rerecordSource(p, outcome string, detail *string) {
+	r.scope.Rerecord(p, outcome, deref(detail))
+}
+
 // addSourceUnjudged publishes a row that must not decide the instance outcome:
 // a second static configuration we chose not to read.
 func (r *run) addSourceUnjudged(p, outcome string, detail *string) {
@@ -269,29 +279,34 @@ func (r *run) collect() {
 			strings.Join(rootRels(existing), ", "), vhosts.RelativePath(chosen)))
 	}
 
-	if isTOML(chosen) {
-		r.addSource(chosen, vhosts.OutcomeUnparsable,
-			vhosts.Ptr("TOML is not parsed by this build; the file was not turned into declarations"))
-		r.addProblem(engine.CodeUnsupported, fmt.Sprintf(
-			"%s is TOML, which this build cannot parse (no dependency is allowed for it, SPECS.md §1.4)",
-			vhosts.RelativePath(chosen)))
-		r.publish(vhosts.OutcomeUnparsable)
-		return
-	}
-
 	// The scope owns the read: it bounds the file, records the outcome, appends
 	// it to config_paths[] and flags the budget. A truncated static file is
-	// unusable (half a provider list), and it will fail the YAML parse below
-	// like any other broken document.
+	// unusable (half a provider list), and it will fail the parse below like any
+	// other broken document.
 	data, err := r.scope.ReadFile(chosen)
 	if err != nil {
 		r.publish(outcomeOf(err))
 		return
 	}
 
+	// Traefik reads YAML, TOML and JSON for this file. A TOML document is
+	// converted to JSON first (YAML 1.2 is a superset of JSON), and a construct
+	// the TOML reader refuses stops the file whole, with the line named.
+	if isTOML(chosen) {
+		converted, cerr := tomlAsJSON(data)
+		if cerr != nil {
+			r.rerecordSource(chosen, vhosts.OutcomeUnparsable, vhosts.Ptr("TOML outside the reader's subset"))
+			r.addProblem(engine.CodeParseFailed, fmt.Sprintf(
+				"%s is TOML this build cannot read: %v", vhosts.RelativePath(chosen), cerr))
+			r.publish(vhosts.OutcomeUnparsable)
+			return
+		}
+		data = converted
+	}
+
 	var static staticConfig
 	if err := yaml.Unmarshal(data, &static); err != nil {
-		r.addSource(chosen, vhosts.OutcomeUnparsable, vhosts.Ptr("not valid YAML"))
+		r.rerecordSource(chosen, vhosts.OutcomeUnparsable, vhosts.Ptr("not valid YAML"))
 		r.addProblem(engine.CodeParseFailed, fmt.Sprintf("%s is not valid YAML: %v", vhosts.RelativePath(chosen), err))
 		r.publish(vhosts.OutcomeUnparsable)
 		return
@@ -502,23 +517,29 @@ func (r *run) readDynamic(endpoints []string) {
 }
 
 func (r *run) readDynamicFile(p string) {
-	if isTOML(p) {
-		r.addSource(p, vhosts.OutcomeUnparsable,
-			vhosts.Ptr("TOML is not parsed by this build; the file was not turned into declarations"))
-		r.addProblem(engine.CodeUnsupported, fmt.Sprintf(
-			"%s is TOML, which this build cannot parse (no dependency is allowed for it, SPECS.md §1.4)",
-			vhosts.RelativePath(p)))
-		return
-	}
-
 	data, err := r.scope.ReadFile(p)
 	if err != nil {
 		return
 	}
 
+	// A file provider document may be TOML as well; it becomes JSON, and JSON
+	// is decoded as YAML below. `origin.line` is 0 for such a document: the YAML
+	// node parsed from JSON carries no line, and a fabricated one would point a
+	// human at the wrong offset.
+	if isTOML(p) {
+		converted, cerr := tomlAsJSON(data)
+		if cerr != nil {
+			r.rerecordSource(p, vhosts.OutcomeUnparsable, vhosts.Ptr("TOML outside the reader's subset"))
+			r.addProblem(engine.CodeParseFailed, fmt.Sprintf(
+				"%s is TOML this build cannot read: %v", vhosts.RelativePath(p), cerr))
+			return
+		}
+		data = converted
+	}
+
 	var doc dynamicConfig
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		r.addSource(p, vhosts.OutcomeUnparsable, vhosts.Ptr("not valid YAML or JSON"))
+		r.rerecordSource(p, vhosts.OutcomeUnparsable, vhosts.Ptr("not valid YAML or JSON"))
 		r.addProblem(engine.CodeParseFailed, fmt.Sprintf("%s is not valid YAML: %v", vhosts.RelativePath(p), err))
 		return
 	}
