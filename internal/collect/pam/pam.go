@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/athoune/perquisition/internal/engine"
+	"github.com/athoune/perquisition/internal/outcomes"
 )
 
 type collector struct{}
@@ -78,13 +79,13 @@ const (
 // The closed outcome vocabulary of §6.23: §6.13's four, plus `present` for a
 // source that was only stat'ed. A file whose content we parsed is `read`; an
 // include edge whose target we did not publish as a row is `present` when a
-// stat finds it.
+// stat finds it. The four shared words come from internal/outcomes.
 const (
-	outcomeRead    = "read"
+	outcomeRead    = outcomes.Read
 	outcomePresent = "present"
-	outcomeAbsent  = "absent"
-	outcomeDenied  = "denied"
-	outcomeFailed  = "failed"
+	outcomeAbsent  = outcomes.Absent
+	outcomeDenied  = outcomes.Denied
+	outcomeFailed  = outcomes.Failed
 )
 
 // data is the collector's answer. Every list is non-nil; `files[]` and `dirs[]`
@@ -476,18 +477,7 @@ func gapCode(outcome string) engine.Code {
 }
 
 // outcomeOf maps a read error onto the closed outcome vocabulary.
-func outcomeOf(err error) string {
-	switch {
-	case err == nil:
-		return outcomeRead
-	case errors.Is(err, fs.ErrNotExist):
-		return outcomeAbsent
-	case errors.Is(err, fs.ErrPermission):
-		return outcomeDenied
-	default:
-		return outcomeFailed
-	}
-}
+func outcomeOf(err error) string { return outcomes.Of(err) }
 
 // rel turns an absolute path inside the audited root into the root-relative
 // spelling `data` publishes: absolute host paths do not belong in an audit
