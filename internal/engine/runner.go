@@ -104,7 +104,7 @@ func Run(opts Options) (*Envelope, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 
 	sel, err := selectCollectors(opts.Only, opts.Skip)
 	if err != nil {

@@ -136,7 +136,7 @@ func readGoInfo(ctx *engine.Context, target string) (*goInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	ra, ok := f.(io.ReaderAt)
 	if !ok {

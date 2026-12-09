@@ -703,9 +703,10 @@ func cutTag(seg string) (tag, rest string, ok bool) {
 	word := seg[:i]
 	for c := 0; c < len(word); c++ {
 		ch := word[c]
-		if !(ch >= 'A' && ch <= 'Z' || ch == '_') {
-			return "", "", false
+		if ch >= 'A' && ch <= 'Z' || ch == '_' {
+			continue
 		}
+		return "", "", false
 	}
 	if !knownTags[word] {
 		return "", "", false

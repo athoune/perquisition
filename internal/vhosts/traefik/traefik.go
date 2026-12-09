@@ -393,8 +393,8 @@ func (r *run) readProviders(static *staticConfig) {
 			continue
 		}
 
-		switch t := providerType(key); {
-		case t == "file":
+		switch t := providerType(key); t {
+		case "file":
 			endpoints := make([]string, 0, 2)
 			if block.Filename != "" {
 				endpoints = append(endpoints, block.Filename)
@@ -409,7 +409,7 @@ func (r *run) readProviders(static *staticConfig) {
 			r.addProvider(t, true, endpoints, nil)
 			dynamic = append(dynamic, endpoints...)
 
-		case t == "docker" || t == "swarm" || t == "podman":
+		case "docker", "swarm", "podman":
 			r.addProvider(t, false, block.endpoints(), vhosts.Ptr(detailLabels))
 
 		default:

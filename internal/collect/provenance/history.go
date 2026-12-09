@@ -126,12 +126,12 @@ func readMaybeGzip(ctx *engine.Context, name string) ([]byte, *problem) {
 			}
 			return nil, &problem{engine.CodeIncomplete, fmt.Sprintf("%s: %s", name, errText(err))}
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		zr, err := gzip.NewReader(f)
 		if err != nil {
 			return nil, &problem{engine.CodeParseFailed, fmt.Sprintf("%s: not gzip: %s", name, errText(err))}
 		}
-		defer zr.Close()
+		defer func() { _ = zr.Close() }()
 		body, err := io.ReadAll(io.LimitReader(zr, maxHistoryFile))
 		if err != nil {
 			return nil, &problem{engine.CodeParseFailed, fmt.Sprintf("%s: %s", name, errText(err))}

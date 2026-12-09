@@ -768,10 +768,10 @@ func TestCauseBudgetIsBounded(t *testing.T) {
 	var unitLines, fileLines, failedLines, showLines strings.Builder
 	for _, n := range units {
 		name := n + ".service"
-		unitLines.WriteString(fmt.Sprintf("  %s loaded failed failed Unit\n", name))
-		fileLines.WriteString(fmt.Sprintf("%s enabled enabled\n", name))
-		failedLines.WriteString(fmt.Sprintf("  %s loaded failed failed Unit\n", name))
-		showLines.WriteString(fmt.Sprintf("Id=%s\nActiveState=failed\nSubState=failed\nUnitFileState=enabled\nType=simple\n\n", name))
+		fmt.Fprintf(&unitLines, "  %s loaded failed failed Unit\n", name)
+		fmt.Fprintf(&fileLines, "%s enabled enabled\n", name)
+		fmt.Fprintf(&failedLines, "  %s loaded failed failed Unit\n", name)
+		fmt.Fprintf(&showLines, "Id=%s\nActiveState=failed\nSubState=failed\nUnitFileState=enabled\nType=simple\n\n", name)
 	}
 	bins := []string{
 		fakeSystemctl(t, scTranscripts{

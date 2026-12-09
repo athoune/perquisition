@@ -104,10 +104,10 @@ X11Forwarding no
 		if s.Keyword != "passwordauthentication" {
 			continue
 		}
-		switch {
-		case s.Origin.Path == "etc/ssh/sshd_config.d/50-hardening.conf":
+		switch s.Origin.Path {
+		case "etc/ssh/sshd_config.d/50-hardening.conf":
 			dropIn = s
-		case s.Origin.Path == "etc/ssh/sshd_config":
+		case "etc/ssh/sshd_config":
 			mainRow = s
 		}
 	}

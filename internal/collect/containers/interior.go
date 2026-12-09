@@ -59,7 +59,7 @@ func (s *scan) interior(c *container, merged, short string) {
 		}
 		return
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	s.addSource("file", rel, svc.OutcomeRead, nil)
 
 	sub := subContext(s.ctx, root)

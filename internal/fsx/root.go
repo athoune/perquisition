@@ -167,7 +167,10 @@ func (r *Root) ReadFileLimited(name string, max int64) (data []byte, truncated b
 	if err != nil {
 		return nil, false, err
 	}
-	defer f.Close()
+	// The handle is read-only: a Close error here cannot lose data, so it is
+	// discarded rather than turned into a read failure. Same policy at every
+	// Close in this package, and errcheck wants the discard named.
+	defer func() { _ = f.Close() }()
 
 	if max <= 0 {
 		data, err = io.ReadAll(f)
@@ -233,7 +236,7 @@ func (r *Root) ReadDir(name string) ([]fs.DirEntry, error) {
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: unwrapPathError(err)}
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	entries, err := f.ReadDir(-1)
 	if err != nil {

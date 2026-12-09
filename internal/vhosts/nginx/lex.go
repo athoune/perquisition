@@ -52,26 +52,26 @@ func lex(src []byte) ([]token, error) {
 	i := 0
 	for i < len(src) {
 		c := src[i]
-		switch {
-		case c == '\n':
+		switch c {
+		case '\n':
 			line++
 			i++
-		case c == ' ' || c == '\t' || c == '\r':
+		case ' ', '\t', '\r':
 			i++
-		case c == '#':
+		case '#':
 			for i < len(src) && src[i] != '\n' {
 				i++
 			}
-		case c == ';':
+		case ';':
 			out = append(out, token{val: ";", raw: ";", line: line, kind: tokSemi})
 			i++
-		case c == '{':
+		case '{':
 			out = append(out, token{val: "{", raw: "{", line: line, kind: tokOpen})
 			i++
-		case c == '}':
+		case '}':
 			out = append(out, token{val: "}", raw: "}", line: line, kind: tokClose})
 			i++
-		case c == '"' || c == '\'':
+		case '"', '\'':
 			start := i
 			startLine := line
 			quote := c
