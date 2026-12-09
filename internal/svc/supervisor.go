@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/athoune/perquisition/internal/engine"
+	"github.com/athoune/perquisition/internal/outcomes"
 )
 
 // Outcome is SPECS.md §6.13's closed vocabulary, reused verbatim so that
@@ -19,12 +20,12 @@ import (
 type Outcome string
 
 const (
-	OutcomeRead         Outcome = "read"
-	OutcomeAbsent       Outcome = "absent"
-	OutcomeDenied       Outcome = "denied"
-	OutcomeUnparsable   Outcome = "unparsable"
-	OutcomeNotAttempted Outcome = "not_attempted"
-	OutcomeFailed       Outcome = "failed"
+	OutcomeRead         Outcome = outcomes.Read
+	OutcomeAbsent       Outcome = outcomes.Absent
+	OutcomeDenied       Outcome = outcomes.Denied
+	OutcomeUnparsable   Outcome = outcomes.Unparsable
+	OutcomeNotAttempted Outcome = outcomes.NotAttempted
+	OutcomeFailed       Outcome = outcomes.Failed
 )
 
 // Source families of sources[]. A ladder here only ever reads files
