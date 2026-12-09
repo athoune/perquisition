@@ -41,6 +41,8 @@
 //     never `matches: 0` (§1.3, AGENTS.md rule 8).
 package observability
 
+import "github.com/athoune/perquisition/internal/outcomes"
+
 // The engines, in the order their parsers are reported. The list is closed:
 // Phase 2 branches on `agents[].engine`, so a new value is a schema decision.
 //
@@ -171,15 +173,19 @@ const (
 
 // Outcomes of `sources[]`, the closed vocabulary §6.13 defined and this
 // collector reuses. `unparsable` covers our own truncated read too: the file
-// was read, but not completely, and the detail names the budget.
+// was read, but not completely, and the detail names the budget. The values are
+// owned by internal/outcomes.
 const (
-	OutcomeRead         = "read"
-	OutcomeAbsent       = "absent"
-	OutcomeDenied       = "denied"
-	OutcomeUnparsable   = "unparsable"
-	OutcomeNotAttempted = "not_attempted"
-	OutcomeFailed       = "failed"
+	OutcomeRead         = outcomes.Read
+	OutcomeAbsent       = outcomes.Absent
+	OutcomeDenied       = outcomes.Denied
+	OutcomeUnparsable   = outcomes.Unparsable
+	OutcomeNotAttempted = outcomes.NotAttempted
+	OutcomeFailed       = outcomes.Failed
 )
+
+// OutcomeOf classifies the error of one read against the audited tree.
+func OutcomeOf(err error) string { return outcomes.Of(err) }
 
 // Reference kinds, for the material an output carries: the same discipline as
 // §6.15's `secrets[]` and §6.29's `secret_refs[]`. An agent's configuration is
