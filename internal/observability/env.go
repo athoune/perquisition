@@ -677,7 +677,13 @@ func SimpleDiscover(env *Env, engine, name, layout string, main, dirs, evidence 
 	for _, d := range dirs {
 		if info, err := env.Root.Stat(d); err == nil && info.IsDir() {
 			foundDirs = append(foundDirs, d)
-			env.Record(d, OutcomeRead, "")
+			// A directory is enumerated, not read: `read` is the outcome of a
+			// file whose bytes were parsed, and a consumer that treats this row
+			// as one would look for declarations in a listing. The outcome stays
+			// `read` because the vocabulary has no better word and the directory
+			// *was* consulted; the detail is what stops it being mistaken for a
+			// file.
+			env.Record(d, OutcomeRead, "a configuration directory: listed for its files, not parsed itself")
 			continue
 		} else if err != nil {
 			out, detail := OutcomeAbsent, ""

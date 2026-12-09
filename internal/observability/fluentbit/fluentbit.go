@@ -329,7 +329,15 @@ func (r *run) publish() {
 
 func (r *run) publishService(sec section) {
 	if parsers, ok := sec.get("Parsers_File"); ok && parsers != "" {
-		r.s.RecordUnjudged(parsers, observability.OutcomeNotAttempted,
+		// The value is written relative to the configuration file that names it
+		// (`Parsers_File parsers.conf`), so it is resolved against that file's
+		// directory before it is published: a bare `parsers.conf` in the ledger
+		// names no directory a human could open.
+		target := parsers
+		if !path.IsAbs(target) {
+			target = path.Join(path.Dir(sec.file), target)
+		}
+		r.s.RecordUnjudged(target, observability.OutcomeNotAttempted,
 			"a parser definition, not an observability declaration")
 	}
 	on, ok := sec.get("HTTP_Server")
@@ -407,7 +415,22 @@ func (r *run) publishInput(sec section) {
 			}
 		}
 	case "systemd":
-		row(observability.InputJournal, "systemd")
+		// `Systemd_Filter _SYSTEMD_UNIT=sshd.service` is the unit filter, and it
+		// is repeatable. The unit names ride in `tags` under the `unit:` prefix,
+		// which is how the engines with a journal source agree to spell it; a
+		// filter on any other field is published verbatim under
+		// `systemd_filter:` rather than dropped.
+		var tags []string
+		for _, filter := range sec.getAll("Systemd_Filter") {
+			if name, ok := systemdUnit(filter); ok {
+				tags = append(tags, "unit:"+name)
+				continue
+			}
+			tags = append(tags, "systemd_filter:"+filter)
+		}
+		if in := row(observability.InputJournal, "systemd"); in != nil {
+			in.Tags = append(in.Tags, tags...)
+		}
 	case "forward", "tcp", "udp", "syslog":
 		in := row(observability.InputSocket, strings.ToLower(name))
 		if in == nil {
@@ -644,6 +667,21 @@ func tagGlob(pattern, tag string) bool {
 		tag = tag[i+len(part):]
 	}
 	return strings.HasSuffix(tag, parts[len(parts)-1])
+}
+
+// systemdUnit extracts the unit name from a `Systemd_Filter` value. The daemon
+// accepts any journal field there; only `_SYSTEMD_UNIT=` and `UNIT=` name a
+// unit, and anything else is published verbatim by the caller.
+func systemdUnit(filter string) (string, bool) {
+	for _, prefix := range []string{"_SYSTEMD_UNIT=", "UNIT="} {
+		if strings.HasPrefix(strings.TrimSpace(filter), prefix) {
+			unit := strings.TrimPrefix(strings.TrimSpace(filter), prefix)
+			if unit != "" {
+				return unit, true
+			}
+		}
+	}
+	return "", false
 }
 
 func kindOf(p string) string {

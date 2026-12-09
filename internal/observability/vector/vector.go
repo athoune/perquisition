@@ -579,7 +579,7 @@ func (p *pipeline) publish(s *observability.Scope, inst *observability.Instance)
 				Matches: row.matches,
 				Socket:  row.bind,
 				Format:  row.format,
-				Tags:    []string{},
+				Tags:    tagsOrEmpty(row.tags),
 				// Vector has no per-component disable: `enabled` stays null
 				// rather than claiming a state the file cannot write.
 				Enabled: nil,
@@ -808,6 +808,7 @@ type inputRow struct {
 	matches *observability.Matches
 	bind    *observability.Bind
 	format  *string
+	tags    []string
 }
 
 // sourceRows turns one source declaration into rows. Every kind that names no
@@ -855,10 +856,21 @@ func (p *pipeline) sourceRows(s *observability.Scope, c *component) []inputRow {
 		return rows
 
 	case "journald":
-		if units, ok := c.body.strings("include_units"); ok && len(units) > 0 {
-			c.doc.note("source %q filters the journal to %d unit(s): the model has no field for a journal unit filter, so it is not published", c.name, len(units))
+		// A journal unit filter is a fact about what is read, and `tags` is the
+		// only string array an input carries. The `unit:` prefix is how the three
+		// engines that have one agree to spell it (§6.30's `Tags` are labelled
+		// facts, not only routing keys — Splunk's `index:`/`sourcetype:` set the
+		// precedent).
+		var tags []string
+		if units, ok := c.body.strings("include_units"); ok {
+			for _, unit := range units {
+				tags = append(tags, "unit:"+unit)
+			}
 		}
-		return []inputRow{{kind: observability.InputJournal, format: format}}
+		if excluded, ok := c.body.strings("exclude_units"); ok && len(excluded) > 0 {
+			c.doc.note("source %q excludes %d unit(s) from the journal: excluded units are not published as tags, so only the included ones are named", c.name, len(excluded))
+		}
+		return []inputRow{{kind: observability.InputJournal, format: format, tags: tags}}
 
 	case "socket", "syslog", "http_server", "vector", "statsd", "datadog_agent":
 		if bind, ok := bindOf(c.body); ok {
@@ -1124,4 +1136,12 @@ func copyRoutes(in []observability.Route) []observability.Route {
 // gets a Stat instead of an expansion.
 func globMeta(pattern string) bool {
 	return strings.ContainsAny(pattern, "*?[")
+}
+
+// tagsOrEmpty keeps the model's promise that an array is always an array.
+func tagsOrEmpty(tags []string) []string {
+	if tags == nil {
+		return []string{}
+	}
+	return tags
 }
