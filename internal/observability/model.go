@@ -99,8 +99,9 @@ const (
 	// InputExec is a plugin that runs a program. Only argv0 is published: the
 	// rest of that line is where the token is (§6.19's `command_exe` rule).
 	InputExec = "exec"
-	// InputCloud is a cloud or SaaS provider API (a metrics poller). It names
-	// no path and no socket: the declaration is the provider, and the
+	// InputCloud is a remote pull: a cloud or SaaS provider API, a Kafka or
+	// NATS broker, an SNMP agent, a scrape target. It names no path and no
+	// socket on this host — the declaration names somebody else's — and the
 	// credentials are published as a form, never as bytes.
 	InputCloud = "cloud"
 	// InputUnknown is a source this build can see but cannot classify. It is a
@@ -350,7 +351,10 @@ type Matches struct {
 // Bind is one declared socket: a listening input, or the address an endpoint
 // answers on.
 type Bind struct {
-	// Proto is tcp|udp.
+	// Proto is the declared scheme: tcp|udp for an inet bind, and the engine's
+	// own word for a unix one (`unix`, `unix_stream`, `unix_datagram`). It is
+	// not restricted to two values, because a unix-domain bind has neither and
+	// inventing one would describe a socket the host does not have.
 	Proto string `json:"proto"`
 	// Address is the bind address as written; "*" when only a port is named.
 	Address string `json:"address"`
