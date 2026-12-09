@@ -74,6 +74,16 @@ EQUIVALENT = {
     "sudo",
     "systemd",
     "vhosts",
+    # `observability` is the same shape again, and the collector with the most
+    # to lose from the claim: every field it publishes is a declaration read
+    # through ctx.Root — the ladder, the seven grammar packages, the Stat behind
+    # `inputs[].exists`, the glob count behind `inputs[].matches` — with no exec,
+    # no /proc and no socket (§6.30's `RuntimeOnly: false`). What an agent is
+    # doing right now is not this collector's question, and §6.30 says so in its
+    # own words: "In `--root` mode it answers completely, `exists` included
+    # wherever the image carries the path." That is the claim this gate measures
+    # on every run.
+    "observability",
 }
 
 # One path inside an otherwise-equivalent collector: `ansible.scan_budget`
