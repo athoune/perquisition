@@ -99,6 +99,7 @@ reading the upstream LICENSE will see both.
 | pacman `local/*/desc` parser | `%SECTION%` delimited text | ~50 lines |
 | gentoo `/var/db/pkg` walk | a directory of tiny key/value files | ~20 lines |
 | `/etc/os-release` parsing | shell-like quoting, fixed key set, no escaping surprises | ~120 lines |
+| TOML reader (`internal/tomlconf`) | Vector and Telegraf are TOML by default (§6.30), and traefik's static file too; a dependency (`BurntSushi/toml`, `pelletier/go-toml`, both MIT) was refused for two consumers, and `internal/hclconf` is the precedent | ~1 000 lines with a test per construct |
 | JSON output, flags, logging | stdlib (`encoding/json`, `flag`, `log/slog`) | — |
 | FS root indirection | `os.OpenRoot` (Go ≥ 1.25), `Root.FS()` | — |
 

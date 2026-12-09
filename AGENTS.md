@@ -17,12 +17,16 @@ twelve-way conflict at merge time. The skeleton was written to keep the number o
 shared files at zero for collector work.
 
 **The one collector with several grammars.** `vhosts` (§6.22) owns five web
-servers, so the platform lands the model and one parser package per engine
-*first*, then five agents take one engine each: `internal/vhosts/<engine>/`, its
-own `keywords.vhosts.<engine>` sub-block, its own fixtures. Same rule, one
-directory down — the parser registers itself from `init()`, so
-`internal/collect/vhosts/`, `internal/collect/all/all.go` and the shared
-`vhosts:` budgets are written once and never touched by an engine branch.
+servers and `observability` (§6.30) seven telemetry agents, so the platform lands
+the model and one parser package per engine *first*, then N agents take one
+engine each: `internal/vhosts/<engine>/` or `internal/observability/<engine>/`,
+its own `<engine>:` sub-block of the collector's ladder in `keywords.yaml`, its
+own fixtures. Same rule, one directory down — the parser registers itself from
+`init()`, so `internal/collect/vhosts/`, `internal/collect/observability/`,
+`internal/collect/all/all.go` and the shared budgets are written once and never
+touched by an engine branch. A new engine is a platform edit (one field in
+`internal/config/config.go`, one keywords block, one registration line); an
+existing one is entirely its owner's.
 
 ## Ownership
 
@@ -32,6 +36,8 @@ directory down — the parser registers itself from `init()`, so
 | `testdata/roots/<your-name>/` | you | yes |
 | `internal/vhosts/<your-engine>/` | you, if you took that engine (§6.22) | yes, entirely |
 | `internal/vhosts/` (the model) | platform | no — frozen before the fan-out |
+| `internal/observability/<your-engine>/` | you, if you took that engine (§6.30) | yes, entirely |
+| `internal/observability/` (the model) | platform | no — frozen before the fan-out |
 | `internal/engine/` | platform | no — see *If you need the engine changed* |
 | `internal/svc/` | platform | no — the ladders `init`, `systemd`, `openrc` and `supervisors` all read; same route as the engine |
 | `internal/pkgdb/` | the agent that owns `packages` | no — `provenance` reads its file lists too |
@@ -39,7 +45,8 @@ directory down — the parser registers itself from `init()`, so
 | `internal/fsx/`, `internal/execx/` | platform | no |
 | `internal/facts/` | platform | no |
 | `internal/hclconf/` | shared | only to add a grammar construct the corpus needs (`Labels` came with Vault's `storage "raft" {}`), with a test per construct and a note in the commit message — the grammar is one contract for every HashiCorp agent collector |
-| `internal/config/keywords.yaml` | shared | only to add a tunable your collector needs; say so in the commit message. Under `vhosts:`, the budgets are the platform's and one `<engine>:` sub-block is its owner's |
+| `internal/tomlconf/` | shared | same rule: one contract for every collector that reads TOML (Vector, Telegraf, and traefik's static file), a test per construct, and a note in the commit message |
+| `internal/config/keywords.yaml` | shared | only to add a tunable your collector needs; say so in the commit message. Under `vhosts:` and `observability:`, the budgets are the platform's and one `<engine>:` sub-block is its owner's |
 | `internal/collect/all/all.go` | shared | no (your collector is already listed) |
 | `cmd/`, `Makefile`, `go.mod`, `go.sum`, `vendor/` | shared | no, except adding a dependency (see below) |
 | `SPECS.md`, `README.md`, `DEPENDENCIES.md` | shared | no; report a spec problem in your PR description |
@@ -268,12 +275,15 @@ are shared contracts, and everyone pays for them.
 | `consul` | implemented — the reference for a documented merge order (lexical within a directory, later file wins a scalar, the command line outranks every file), for a conflict published with its winner instead of averaged, and for a bounded HCL reader whose unsupported constructs make the whole file `unparsable` rather than half-parsed |
 | `nomad` | implemented — the reference for a merge that **discards a later empty value**, where "empty" is decided by the field's type, and for `ignored[]` publishing the line an operator wrote that did nothing; also for a data-directory shape that is a `Stat` and a bounded count, never an entry |
 | `vault` | implemented — the reference for **one ladder, two daemons** (the file's stanza set says which one it configures, and a file carrying both is a `partial` finding rather than a guess), for a merge that is *not* lexical (`config_paths` sorted, `conflicts[]` without a winner field at all, because Vault documents no order and refuses two `storage` stanzas), for secrets published as a **form and a reference** (`literal`/`env`/`file`, from the seal stanza's own `env://`/`file://`/`string://` indirection) with the go-discover `auto_join` string published as parameter *names*, and for stating an absence instead of implying silence (no file can say whether Vault audits: `vault audit enable` persists in the store) |
+| `observability` | **registered, grammars in flight** — the reference for the rule that decides what may leave a collector's `data` at all: *on this host, the path; off this host, the shape*. `outputs[].target` names a local file or socket and nothing else; a remote destination is `null` with `target_scope: offhost`, and `kind`/`protocol`/`tls`/`auth` survive as the audit-grade half. Also the reference for `inputs[].kind` refusing to conflate five ways of reading (a `beats` input has no path because the file is on another host), for `in_force` and `enabled` as two different tri-states (`null` when activation lives in `ExecStart`), for `managed_by` (a fleet-pushed configuration makes the file not the truth), and for an agent published with `evidence[]` instead of "not installed". Model, ladder and seven parser packages landed on `engine/observability-model`; each grammar is its own branch, and until one lands the engine answers `partial`/`not_implemented` naming it |
 
-Twenty-nine collectors are implemented — the thirteen of the original scope
+Thirty collectors are registered — the thirteen of the original scope
 plus `machine` (§6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17),
 `accounts` (§6.20), `provenance` (§6.21), `supervisors` (§6.19), `vhosts`
 (§6.22), `containers` (§6.18), `pam` (§6.23), `auditd` (§6.24), `ssh` (§6.25),
-`etcd` (§6.26), `consul` (§6.27), `vault` (§6.29) and `nomad` (§6.28). `etcd`, `consul` and
+`etcd` (§6.26), `consul` (§6.27), `vault` (§6.29), `nomad` (§6.28) and
+`observability` (§6.30 — implemented as a collector, its seven grammars in
+flight). `etcd`, `consul` and
 `vault` were registered before their collectors landed: the platform wrote the
 ladder in `keywords.yaml`, the envelope key, the `DATA-CHANGELOG.md` rows and
 their sections, so each implementation proceeded on its own branch without
