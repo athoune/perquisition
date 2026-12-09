@@ -615,7 +615,12 @@ vault:
   config_dirs:
     - /etc/vault.d                   # HashiCorp's package, server and agent
     - /vault/config                  # the official image runs -config=/vault/config
-    - /etc/vault-agent.d             # agent convention, where a package puts one
+    # A convention, not a package fact: no upstream document and no distribution
+    # installs one, and §11.1 names no host that has one. Kept because a ladder is
+    # a tuning list (that is why it lives here) and a missing path costs a host,
+    # while an extra one costs a listing. The documented agent declaration is the
+    # file below.
+    - /etc/vault-agent.d
   config_files:
     - /etc/vault/config.hcl          # the path upstream's server examples use
     - /etc/vault/agent-config.hcl    # the path upstream's agent example uses
