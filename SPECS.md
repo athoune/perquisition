@@ -1,16 +1,15 @@
 # SPECS — perquisition
 
-Status: draft v0.30 (2026-12-08) — v1 scope is decided and **thirty**
+Status: draft v0.31 (2026-12-09) — v1 scope is decided and **thirty**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
 `accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`, `ssh`,
 `etcd`, `consul`, `vault`, `nomad`, `observability`): engine and contracts are
 feature-complete, and §6.28 and §6.29 are implemented by `collect/nomad` and
-`collect/vault`. `observability` (§6.30) is implemented as a collector — its
-frozen model, its keyword ladder and seven parser packages, one per engine — and
-the seven grammars are the engine branches' work: it answers
-`not_implemented` naming the engine a host runs, never `ok` with an empty list.
+`collect/vault`. `observability` (§6.30) is implemented with all seven
+grammars, one parser package per engine; its first live host produced a real
+pipeline and three defects, and `COVERAGE.md` carries that run.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
 arm64 baselines checked from an arm64 host (§11 says why). What
@@ -6065,8 +6064,26 @@ the contract; these are the trade-offs behind it.
 
 ### Still open
 
-Nothing. The last item — `--pretty` on a TTY — was decided on 2026-11-30 (see
-"Decided (2026-11-30)" above).
+- **§6.30's model, five items three engine branches reported independently and
+  none of them is a defect of the freeze.** `Auth` is singular while an output
+  carries several materials (`username` *and* `token`), so the second is
+  invisible. No row has a note field, so "seen and cannot carry" rides on
+  `sources[].detail`, which is per file. `Endpoint.TLS` is a `bool` where every
+  other enablement in the model is tri-state: a bare port declaration can only
+  say `false`, not "not declared". There is no `console` kind, so a `stdout`
+  sink is `unknown`+`none` in three engines and `file`+`none` in one. And
+  `target_scope` has no value for "an address exists and is withheld": a
+  `datadog` `*_dd_url` pointing at a local proxy, or a `filebeat`/`logs` path
+  written as a template, can only be `offhost` or `unknown`, and the two are not
+  the same claim. All five are v2: each needs a `DATA-CHANGELOG` row and seven
+  parsers retouched, which is a branch of its own.
+- **§6.30 has no way to self-evidence completeness.** `counts` publishes what a
+  parser produced, never what the file held, so a parser that dropped two
+  sections still answers `ok` — `vhosts` shares the blindness with its
+  `declarations` count. A host whose `fluent-bit.conf` is the upstream sample is
+  indistinguishable from one whose file had five inputs and lost four. The
+  next step is a per-instance "read N sections, published M" the platform can
+  cross-check, and it is a model decision, not a fix.
 
 ### Collector findings — arbitrated
 
