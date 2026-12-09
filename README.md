@@ -14,17 +14,18 @@ and how to check it from outside the process in
 
 ## Status
 
-Phase 1 is **feature-complete**: the engine, the contracts and all twenty-five
+Phase 1 is **feature-complete**: the engine, the contracts and all twenty-nine
 collectors are implemented — the thirteen of the v1 scope plus `machine`
 (`SPECS.md` §6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `containers`
 (§6.18), `supervisors` (§6.19), `accounts` (§6.20), `provenance` (§6.21), `vhosts`
-(§6.22, the five web servers behind one model), `pam` (§6.23), `auditd` (§6.24)
-and `ssh` (§6.25). The
+(§6.22, the five web servers behind one model), `pam` (§6.23), `auditd` (§6.24),
+`ssh` (§6.25), `etcd` (§6.26), `consul` (§6.27), `nomad` (§6.28) and `vault`
+(§6.29). The
 write-and-socket contract of §1.2/§11 is a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What
 is missing before a release is **live coverage, not code**: the fixtures pin
-what a filesystem and a container image can show, and `SPECS.md` §11.1 keeps, as
+what a filesystem and a container image can show, and `COVERAGE.md` keeps, as
 a ledger, the hosts and images that would exercise what they cannot.
 
 A first live pass has been run by hand (2026-11-27: one arm64 host, systemd
@@ -38,7 +39,7 @@ IPv6 literals, hex netmasks, and a bare `scopeid` read as an RT_SCOPE byte —
 all three fixed. §11's golden runs are that gate now (`make golden STRICT=1`:
 six images, root and unprivileged, on amd64 in CI, with the arm64 baselines
 compared from an arm64 host); what they cannot reach — a real service manager,
-a non-root run on a hardened tree, an rpm host — is the ledger of §11.1, not a
+a non-root run on a hardened tree, an rpm host — is the ledger of `COVERAGE.md`, not a
 missing gate.
 
 A third pass (2026-11-29, Ubuntu 26.04, arm64, root, all twenty collectors)
@@ -48,7 +49,7 @@ also caught two defects — `atjobs`/`atspool` read as crontabs, and an entry
 budget applied to the raw `/tmp` listing instead of the filtered one. Both
 were fixed and the pass was re-run on the same host: the spool defect is gone
 from the new output, while the budget one cannot be observed on a host that
-never reaches the cap and still rests on its test. `SPECS.md` §11.1 keeps the
+never reaches the cap and still rests on its test. `COVERAGE.md` keeps the
 ledger of what a host actually exercised and what only fixtures have, because
 the two are not the same claim.
 
@@ -81,6 +82,8 @@ the two are not the same claim.
 | `ssh` | implemented | the SSH policy a host *declares*: `sshd_config` walked the way sshd walks it — first obtained value wins, `Include` expanded in place at the line that names it, glob matches in lexical order — so a drop-in read through the Include Debian and Alpine ship at the top of the file overrides the directives below it, and `settings[].status` says which lines are dead (`shadowed` only when the file proves it, `ambiguous` when overlapping Match blocks decide); host keys are a `stat` plus the one `.pub` line, so the private material is never opened, and `permissions_ok` carries the refusal sshd(8) documents; `/etc/conf.d/sshd` declarations are published and never evaluated (`in_force: null`, forcing `partial`); dropbear is detected and published `not_parsed`, never as an empty list — §6.25 |
 | `etcd` | implemented | the standalone member's declaration — cluster name, endpoints, TLS *paths* with `key_present` by Stat, quota and compaction, plus the data directory's shape (`db_bytes`, `wal_segments`, `snapshots`): never the bbolt store (§6.22 refused it), never `ExecStart` (§6.1), and never the API. Debian's `etcd-server` ships no configuration file at all, so on that host the answer is `evidence[]` plus a note naming our limit; the kubeadm static pod is detected and published `not_parsed` because the `cluster` candidate owns it — §6.26 |
 | `consul` | implemented | the agent's declaration and the service catalogue it registers: `config_paths` in **lexical read order** (the documented merge order, so the later file wins a scalar and `conflicts[]` names both), a merge that appends for list keys published as a union instead of a winner claim, a bounded HCL reader whose unsupported constructs make the whole file `unparsable` rather than half-parsed, `secrets[]` naming `encrypt` and every `acl.tokens.*` slot — and the persisted `acl-tokens.json` published as a `Stat` and never opened, because its entire content is secret — §6.27 |
+| `nomad` | implemented | the agent's declaration: one directory (`-config` is argv, §6.1), the documented lexical merge with `ignored[]` publishing the line an operator wrote that the daemon discarded (`reason: empty`, decided by the field's type — a plain bool's empty is `false`, a pointer's is never), `role` from Nomad's two independent switches, `conflicts[]` with `winner_path` always a string, `secrets[]` naming `server.encrypt`, `acl.replication_token`, `consul.token` and `consul.auth`, `environment` as variable names only, and `data_dir` stat'ed (`keystore` is `<server data dir>/keystore`; `alloc.entries` is null when the listing was refused); jobs are cluster state, not files, so there is no `jobs[]` — §6.28 |
+| `vault` | implemented | the server's and its agents' declaration: one ladder, two daemons (the stanza set says which one a file configures, and a file carrying both is a `partial` finding rather than a guess), `config_paths` **sorted** because Vault documents no order and refuses two `storage` stanzas, `conflicts[]` with no winner field at all, `secret_refs[]` publishing a seal's `literal`/`env`/`file` form and reference and never a byte, listeners with cert *paths* and `key_present` by Stat, storage with path/node-id/retry-join (a go-discover `auto_join` string as its provider plus parameter *names*), and `data_dir` for a local backend only; the agent half publishes sinks' paths and never a token, templates' paths and never contents, and exec's program with an argument count and never argv — §6.29 |
 
 `make stubs` prints the collectors that are registered but not implemented in
 this build: the platform lands the envelope key, the ladder and the budget
@@ -175,16 +178,11 @@ and the release job runs it before publishing.
 Requirements: Go ≥ 1.25 (`os.Root`), no cgo, no network at build time
 (`vendor/` is committed, builds use `-mod=vendor`).
 
-Measured stripped size with every collector linked: **12.3 MB**
-(`linux/amd64`), 11.7 MB on `linux/arm64`, **8.5 MB** with `-tags norpm`,
-10.7 MB on `linux/riscv64` (builds, untested). The `vpn` collector added
-**136 KiB** to `linux/amd64` (11,948,192 → 12,087,456 bytes against `c33384c`),
-which is what four ladders and one shared parser cost when nothing is
-exec'd; the `ip` collector then added **212 KiB** (12,087,456 → 12,304,544
-bytes), for its file, AF_NETLINK and exec tiers with no dependency; the
-`provenance` collector added **152 KiB** (12,304,544 → 12,460,192 bytes), which
-is five ownership lookups, four configuration parsers and a `/proc` walk over
-the code `go-rpmdb` already links. The binary
+Measured stripped size with every collector linked, on 2026-12-09:
+**14.3 MB** (`linux/amd64`, 14,262,432 bytes), 13.4 MB on `linux/arm64`,
+12.4 MB on `linux/riscv64` (builds, untested), and **10.5 MB** with
+`-tags norpm` on amd64. That leaves 0.7 MB under the 15 MB ceiling of
+`SPECS.md` §9: re-measure before adding a dependency. The binary
 is not where `go-rpmdb` costs:
 `vendor/` is 137 MB of source, 70 MB of it `modernc.org/libc` shims, and
 `-tags norpm` does not shrink that. See `DEPENDENCIES.md` §2.1.
@@ -248,8 +246,12 @@ internal/facts/            cross-collector facts (init detection)
 internal/collect/<name>/   one package per collector — the unit of parallel work
 internal/collect/all/      the single list of collectors (blank imports)
 internal/pkgdb/            package-database parsers, owned by `packages`
+internal/dockerapi/        the one Docker HTTP client over its unix socket (§6.10, §6.18)
 internal/hclconf/          the bounded HCL/JSON reader for HashiCorp agent files (§6.27)
+internal/svc/              init and declared services for a root: "/" or a container's (§6.18)
+internal/buildinfo/        build identity (version, commit, date), injected by ldflags
 internal/vhosts/           the vhosts model, plus one parser package per web server (§6.22)
+SPECS.md                   the contract; CHANGELOG.md is its history, COVERAGE.md the live-evidence ledger
 docs/                      verification guide: what the binary does, how to check it
 scripts/                   CI helpers: the strace write/socket contract (host script + container wrapper)
 ```

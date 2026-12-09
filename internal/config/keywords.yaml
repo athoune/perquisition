@@ -616,7 +616,7 @@ vault:
     - /etc/vault.d                   # HashiCorp's package, server and agent
     - /vault/config                  # the official image runs -config=/vault/config
     # A convention, not a package fact: no upstream document and no distribution
-    # installs one, and §11.1 names no host that has one. Kept because a ladder is
+    # installs one, and `COVERAGE.md` names no host that has one. Kept because a ladder is
     # a tuning list (that is why it lives here) and a missing path costs a host,
     # while an extra one costs a listing. The documented agent declaration is the
     # file below.

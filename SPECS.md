@@ -11,309 +11,12 @@ The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
 arm64 baselines checked from an arm64 host (§11 says why). What
 is missing before a release is **live coverage, not code**: the fixtures pin
-what a filesystem and a container image can show, and §11.1 keeps, as a ledger,
-the hosts and images that would exercise what they cannot.
-Changes in v0.30: §6.29 is exercised against a real Vault — Vault 2.2.2 in the
-official `hashicorp/vault` container, live and through `--root`, as the image's own
-user and as root — and the run corrected a claim rather than adding a field. The
-offline sentence said "an image answers it completely, including a data directory
-captured with the image"; the image declares `/vault/file` and `/vault/logs` as
-VOLUMEs, `docker export` drops a volume's contents, and the honest condition is a
-*capture that carries the volume*, **read by the same uid**: with `docker cp` and
-root the two runs are byte-identical; from a `docker export` the store is
-`present: true` with every size `null`, and a capture re-owned to root read as the
-daemon's user publishes exactly the refusals a foreign uid gets live.
-The non-root sentence said the full answer "needs root"; what it needs is a uid
-that can read, and the image's own user has it (`0644` config, `0755` store), so
-§6.29 now says which packaging gives which. §11.1 carries the row, the behaviour
-table, and the one shape the run kept out of the payload on purpose
-(`raft/snapshots/` exists right after `operator init`, so it is not evidence a
-snapshot was taken). The agent half is exercised on a declaration written by hand
-— the image ships none — and the ladder's one undocumented convention
-(`/etc/vault-agent.d`) is now labelled as a convention in `keywords.yaml` instead
-of implying a package.
-Changes in v0.29: §6.28 is exercised against a real host — Nomad 2.1.1 from
-HashiCorp's package, in the amd64 guest — and the run corrected two field
-shapes rather than adding features: `data_dir.keystore` is
-`<server data dir>/keystore` (the daemon joins "keystore" to *its* data
-directory; `<data_dir>/keystore` is a path a live host does not create), and
-`data_dir.alloc.entries` is `null` when the directory exists and refuses its
-listing, because `present: false` for a 0711 allocation directory blamed the
-host for our own read (rule 8). §11.1 carries the row, including the trap the
-run confirmed against the daemon itself: a later `server { enabled = false }`
-is discarded, and `ignored[]` is what says so.
-Changes in v0.28: §12 gains the one candidate §6.28 leaves open — Nomad's job
-inventory, which is a cluster fact (the local agent's `/v1/jobs`) and not a
-file, so the section's missing `jobs[]` is a decision on record rather than an
-omission a reader has to guess.
-Changes in v0.27: §6.28 lands its collector, `collect/nomad`, and the status
-paragraph names it. One correction comes with the code: the merge paragraph's
-pointer example was `vault.enabled`, but `vault` is published one row **per
-declaration**, so that field's merge is never visible in the data — `log_json`
-(a plain bool) against `disable_update_check` (a pointer) is the same asymmetry
-with two keys the collector actually merges. `ignored[]`, the type table and the
-rest of the section are unchanged.
-Changes in v0.26: §6.29 (`vault`) adds the secrets server and its agents. One
-collector, two daemons: the server stanza set (`storage`, `seal`, `listener`) and
-the agent's (`auto_auth`, `cache`, `template`) do not overlap, so the file says
-which daemon it configures and a file that carries both is a finding rather than
-a guess. Three decisions are written down because each is a place the shape had
-to change to stay true: Vault documents **no order** for `-config=<dir>` and
-refuses two `storage` stanzas, so `config_paths` is sorted — no third exemption to
-AGENTS rule 5 — and `conflicts[]` has no winner field at all; the `seal` grammar's
-`env://`, `file://` and `string://` indirection is published as a *form and a
-reference*, which is the only reason "the unseal PIN is in this file" and "the
-seal key is written in clear in the configuration" are two different facts; and
-an agent's sink is a file that holds a live token, so `sinks[]` publishes where it
-lands while `template.contents` and `exec.command`'s argv are never published at
-all. The audit-device gap is stated rather than implied: `vault audit enable`
-persists in the store, so no file can say whether this server audits anything.
-The reader needed no change of its own: #73 landed labelled blocks for Nomad's
-`plugin "docker"` and Vault's `storage "raft" {}` is the same construct. What
-this branch does correct is the package comment, which claimed that all three
-agents load a directory in lexical order — true for Consul, false for Vault.
-Changes in v0.25: §6.28 (`nomad`) adds the orchestrator a host declares, and it is
-deliberately not §6.27 in another font. Three differences are written into the
-section because they are the ones a reader would otherwise have to re-derive:
-Nomad's jobs are cluster state and not files, so there is no `jobs[]` and the
-section says why; Nomad's merge **discards a later empty value**, and "empty" is
-decided by the field's type — a plain bool's empty is `false`, a pointer's is
-never — which is why the collector carries the type of every key it models and why
-`ignored[]` exists, publishing the line an operator wrote that did nothing; and
-the ladder is one directory (`-config` is argv, §6.1), which makes
-`conflicts[].winner_path` a string where §6.27's is nullable. The shared grammar
-gained labelled blocks (`plugin "docker" { … }`), because Nomad and Vault write
-them and refusing a construct the daemon decodes is our limit (rule 8) — stated in
-§6.27, where the reader is now a package of its own rather than Consul's private
-file.
-Changes in v0.24: §6.26 (`etcd`) and §6.27 (`consul`) add the two coordinators a
-host declares. Both publish declarations, never runtime facts: the bbolt and raft
-stores are out by §6.22's own precedent, `ExecStart` is out by §6.1's, and the
-API is out by §1.2's. Three decisions are written into the sections because they
-are the ones a reader would otherwise have to re-derive: the Debian `etcd-server`
-package ships **no** configuration file, so `evidence[]` plus a note is the
-honest answer there; the Kubernetes static pod belongs to the `cluster` candidate
-of §12 and is detected, never parsed; and Consul's documented merge order (lexical
-within a directory, later file wins a scalar, the command line outranks every
-file) is what makes `config_paths` the second list in this spec exempted from
-sorting and `conflicts[]` a finding with a winner rather than an average. A
-bounded HCL reader carries the subset it supports and the refusals it makes.
-Changes in v0.23: §11.1 records the 2026-12-06 17:51 run — the reference host, as
-root, with `pam` and `ssh` linked — and gives the two sections the rows they
-were owed: the two include arities on one host, the ladder that resolves an
-include from `usr/lib/pam.d` to a target in `etc/pam.d`, the `.pub`-only
-host-key read, the keywords a closed arity table leaves `unmodelled`, and the
-forms no host has reached yet (a bare `faillock.conf` flag, a proven `shadowed`
-line, a `Match`, dropbear). Two corrections came with the rows: §6.25 named the
-collectors that own "enabled or up" without §6.1, the one that publishes a
-unit's own state, and the ledger said four runs where it now holds five.
-Changes in v0.22: §6.19 publishes the s6-rc **oneshot**, in `declared[].oneshot`.
-The ladder keyed on `run` and called it a longrun; an exported
-`lscr.io/linuxserver/baseimage-alpine:3.20` showed that v3 images keeping a v2
-layout carry `run` on their oneshots too, so seven healthy `init-*`
-declarations were published as services that should be running and had no
-process. The flag is `true` on oneshots and omitted elsewhere, `expected` keeps
-its meaning (the manager starts it at boot) and `oneshot` adds the part that
-was missing (then it exits). Bundles stay unpublished, for the reason already
-written down: what a bundle starts is membership, not a service.
-Changes in v0.21: §6.25 (`ssh`) is implemented — the section specified in
-v0.19 lands, and the code forced two corrections the section now carries:
-`host_keys[].named_by` gains a third value, `not_loaded`, because a `HostKey`
-directive is authoritative over the conventional path — sshd loads only what
-the directives name, so a key sitting in `/etc/ssh` uninvited is dead weight the
-operator should see, and `default_path` would claim the daemon comes to load it —
-and the budget list gains a Match cap of 256, which the settings cap cannot
-imply: a `Match` line adds a row to `matches[]` without one in `settings[]`. The
-status paragraph, the list and §7 count it because the binary now links it. The
-golden baselines follow separately, as they did for `pam` and `auditd` (§11).
-Changes in v0.20: §6.24 (`auditd`) is implemented — the section specified in
-v0.18 lands, and the code forced four corrections the section now carries: the
-`kernel` and `declared` blocks are always present (an outcome of `denied` is a
-row, and a null block would erase it), `config.outcome` loses its `unparsable`
-value (parsing is line-granular and lives in `unparsed[]`), a rule row carries
-`keys[]` because auditctl allows more than one key, and every published array
-is `[]`, never `null`, on a refused tree. The status paragraph, the list and §7
-count it because the binary now links it. The golden baselines follow
-separately, as they did for `pam` (§11): a new collector key changes every
-baseline, and a baseline is only the host's that generated it.
-Changes in v0.19: §6.25 (`ssh`) is specified and **not yet implemented**, and
-§6.20 (`accounts`) gains a field it does not publish yet. The two halves are one
-decision: §6.25 publishes the SSH policy this host *declares* — `Include` expanded
-in place, first-obtained resolution, `Match` shadowing decided only where the file
-can decide it, host-key permissions — and detects dropbear without parsing it,
-while the credential half (`authorized_keys`) is §6.20's, because the account is
-the row and the key is its credential. A second owner for "which key logs in as
-this user" would be the five-status split §6.22 spent a section undoing. Neither
-section's §7 row moves until its collector does, and the status line keeps
-`twenty-three`: two sections landed, no collector key yet. The SSH section is
-numbered §6.25 because §6.24 is auditd's: the two were written in parallel, and a
-number is cheaper to take after one than to renumber under it.
-Changes in v0.18: §6.24 (`auditd`) is specified and **not yet implemented**. It is
-a new section rather than a §12 promotion, and like §6.23 it lands before the
-collector so the contract is reviewed on its own. It publishes the *policy* —
-the declared rules, the daemon configuration, and the kernel's own answer — and
-states seven things it refuses to claim (that the daemon runs, that a rule was
-loaded, that `-e 2` is in force, that a watch is effective, that a record is
-kept, that a plugin forwards, that two rule counts compare). Two implementation
-orders are fixed here because they are where a naive version is wrong: the
-`augenrules` hoist that decides what the declared policy even is, and the three
-distinct refusals of the audit netlink. The collector is the first whose
-privileged half no container can exercise; §6.24 says so, and §11.1 will owe the
-host rather than the fixture.
-Changes in v0.17: §6.23 (`pam`) is implemented — the section specified in v0.16
-lands unchanged, plus one sentence the code forced: a bare word in
-`faillock.conf` is a flag, not a parse error (`faillock.conf(5)`'s own example
-writes `silent` that way). The status paragraph, the list and §7 count it
-because the binary now links it. The golden baselines and the offline reference
-fixture follow separately: a new collector key changes every baseline, and a
-baseline is only the host's that generated it (§11).
-Changes in v0.16: §6.23 (`pam`) is specified and **not yet implemented**. It is
-a new section rather than a §12 promotion — the candidate list never named PAM —
-and it lands before the collector deliberately: the contract is reviewed without
-the code next to it, which is the order §6.21 could not have and §6.18 paid for.
-The section publishes the login *declaration* only, and says in six lines what it
-refuses to claim (that a service uses PAM, that the stack is the effective one,
-that a module is installed, that an account may log in, that a `pam.conf` has an
-effect, that an authentication happened). What it leaves out — effective-stack
-expansion, module presence, and the runtime of an authentication — is written
-down in §12 instead of being implied by an empty result.
-Changes in v0.15: §11.1 takes the 2026-12-04 **non-root** run of the same host —
-the one the v0.14 ledger named as the cheapest audit left. Six rows flip from
-fixture-only to observed, and the last consequence becomes the measured fact it
-was guessing at: 11 of 22 collectors are `partial` without root, for three
-different reasons and under two error codes, so `status` alone cannot say
-whether a privileged field was refused or our own scan missed something. The
-provenance surface collapses to the probe itself in that mode, which is why the
-corrected root reading stays owed and is not claimed from it.
-Changes in v0.14: §11.1 becomes the ledger it claimed to be. It was scoped to
-`supervisors` and one host; it now records what the 2026-12-01 live audit of that
-same host actually exercised across `systemd`, `containers`, `supervisors`,
-`accounts`, `provenance`, `vhosts`, `ip`, `network`, `packages`, `load`,
-`machine` and `kernelmodules` — and, in the same tables, the behaviours no host
-has reached yet: supervisord/s6/runit/dinit, four of the five vhost grammars, a
-non-root run, an rpm host, bare metal. The provenance row is the 0.8.0 reading,
-which measured both defects #25 and #26 fixed; the corrected reading is named as
-owed rather than presented as taken.
-Changes in v0.13: the header and four sections stopped claiming things the code
-had already settled. `containers` (§6.18) shipped, so the status line lists it
-and no longer describes it as unwritten; §10 no longer promises a private temp
-directory §1.2 forbids; §8 counts the dependency closure `vendor/modules.txt`
-actually carries, names the baseline of every size it quotes, and states the
-os-release argument once instead of twice; §6.1 names the two unit-file states
-the collector had been treating as enabled while the rule named only two of the
-four; §11 says out loud that the golden gate runs on amd64 in CI and on arm64
-from this project's own host.
-Changes in v0.12: `supervisors` (§6.19) and `vhosts` (§6.22) are implemented,
-from two branches written in parallel and merged here — each side's own changes
-are recorded below, under the version it was written against.
-Changes from v0.10: `vhosts` (§6.22) is implemented — the model, the collector
-and the five grammars (nginx, apache, haproxy, caddy, traefik). The section
-itself is unchanged: what the five ports produced is the shape it specified,
-and the two corrections they forced are recorded where they belong (the one
-path spelling, §6.22; a provider nobody can read forcing `partial`, §6.22 and
-§13).
-Changes from v0.9.4: `supervisors` (§6.19) is implemented — the declaration
-half was already in `internal/svc` (`Supervisord`, `S6`, `Runit`, `Dinit`,
-`Cron`), so this version adds the other half: the runtime markers, the tmux and
-screen enumeration, the rows for a manager that runs without a config we can
-read, and the three-valued `observed`. Five decisions the section had left
-implicit are now written down because the code needed an answer: the marker
-vocabulary gains `rundir` (a directory is presence evidence too, and calling it
-a "pidfile" would have been a lie Phase 2 could not undo), `down` is only
-publishable when *every* configured marker answered absent, host-level markers
-of a kind with several instances are attributed to one row instead of to all of
-them, a refusal is `permission_denied` wherever it lands — declaration or
-marker, because "may I look" is one question — while `incomplete_data` is kept
-for a declaration that parsed badly, and a list our own budget cut is
-`budget_exceeded` rather than an `ok` with a note. The
-s6-overlay limitation the table had hidden — a `run` script is a longrun, and a
-oneshot (`up`) or a bundle is not that shape — is stated instead of implied.
-Changes from v0.9.2: `provenance` (§6.21) is implemented — the section and the
-collector landed together, which is the order this project prefers and the one
-this branch could not have.
-Changes from v0.9.1: `accounts` (§6.20) is implemented. The section was
-written with the posture half (v0.9) and needed no change: three file reads,
-and `sources[]` names every path that refused.
-Changes from v0.9: `processes` (§6.17) is implemented. The section is
-unchanged — same fields, same fixtures — so this is a status line, not a
-redesign: the collector now does what the draft already said it would.
-Changes from v0.8: the **posture** half of `containers`, and the accounts that
-make one of its verdicts computable. §6.18 gains four blocks read from the same
-`GET /containers/{id}/json` response the collector already parses — `user`
-(the declared user and the uid/gid it resolves to), `mounts[]` (what the
-container can reach of the host), `namespaces` (which host namespaces it
-shares), `security` (`privileged`, capabilities, devices, seccomp/AppArmor) —
-plus a `daemon` block on `runtimes[]` read from `GET /info`, the only source
-that answers `userns`/`rootless` when the daemon's flags come from the unit's
-`ExecStart` and there is no `daemon.json` to read. The fields were chosen
-because five verdicts the local phase has to reach were otherwise
-uncomputable: *does this container run as the host's root*, *has it mounted a
-host path it must not have*, *does it share the host's namespaces*, *is it
-privileged*, *may the account its uid lands on log in*. The envelope could say
-"containers exist" and nothing about what they are allowed to do. §6.20
-(`accounts`) is new for the same reason seen from the host side: nothing has
-ever read `/etc/passwd` or `/etc/group`, so *which uid a container's user is
-on this host*, *whether that account may log in*, and *who is in the `docker`
-group* (root-equivalence by membership) are all `not_evaluable` today. §6.18 is
-still unshipped, so its new fields ride the collector's own first changelog row
-instead of earning one; `accounts` earns a row at the version that first ships
-it. `schema_version` still does not move: `results` is open in the schema
-(`additionalProperties` → `result`), so a new collector key and new `data`
-blocks are `probe.version` facts, not structural ones.
-Changes from v0.7: three collectors and one ownership move, all for the same
-question — the **supervised service graph**. `processes` (§6.17) publishes the
-process table with its cgroup: that is the join key, and without it the other
-three sections below cannot be assembled into anything. `containers` (§6.18)
-becomes a collector of its own instead of a by-product of `packages` (§6.10):
-the inventory gains the fields the daemon was already sending and the identity
-of the container's own init, and `packages` stops publishing a container list
-it never owned. `supervisors` (§6.19) publishes the *declaration* side —
-supervisord programs, s6/runit services, screen sessions, tmux servers,
-`@reboot` cron — and leaves observed state to the process table rather than
-guessing it from a pidfile. `systemd` (§6.1) publishes `MainPID`,
-`ControlGroup` (two property names in a call it already makes) and the
-`.socket`/`.timer`/`.path` units it was reading without publishing: without
-them `ssh.service` is `disabled` and `active` on the same line, and nothing
-explains it. `network` (§6.9) publishes the owning process's cgroup, because
-`docker-proxy` holds nine listening sockets on the reference host and "the
-process that listens" is not the service. §3.1 states the join once, so that
-four collectors do not each invent a tree. `schema_version` does **not** move:
-the envelope's structure is unchanged and its `data` payload is deliberately
-outside the schema. What moves is `probe.version` (0.4.0 for the first batch) —
-pre-1.0, so a removal rides the minor — with seven `DATA-CHANGELOG.md` rows,
-each naming the version its change first ships in: four collectors
-(§6.17–§6.20), one removal (`packages.containers[]`), two enriched shapes
-(§6.1, §6.9).
-Changes from v0.6: collector `ip` (§6.16) — the host's addresses and routing
-table, i.e. what `ip address list` and `ip route list` show, on a target whose
-toolset is unknown ahead of time. The section also writes down the one gap the
-spec cannot paper over: no file maps an IPv4 address to an interface, so the
-collector gains a kernel-API tier (`net` + `AF_NETLINK`, standard library,
-Linux only) between the files and the exec fallback — and §1.2's no-network
-sentence is amended in the open rather than broken quietly.
-Changes from v0.5: collector `vpn` (§6.15) — which VPN technologies are
-configured on a host and which are up, with their exposure and authentication
-mode. Four products (WireGuard, OpenVPN, IPsec, Tailscale), no exec in the
-first cut, an allowlisted publication of configuration directives so that no
-private key can leak into an archived audit, and CNI plugins excluded by an
-explicit trust-boundary argument rather than by omission (§12 keeps a
-`cluster` candidate so the facts are not thrown away). Implemented and tested
-the same day: four ladders and one shared parser for 136 KiB of `linux/amd64`
-binary, and a first live pass on an arm64 host where the only finding was a
-`partial`/`permission_denied` — a tailnet node whose enrolment could not be
-read without root, reported as unknown rather than as "not enrolled".
-Changes from v0.4: collector `machine` (§6.13) — bare-metal vs VM, hypervisor
-and platform, with a per-source fallback ladder in which every source that
-could not answer publishes an explicit outcome; no CPUID assembly stub in the
-first cut (documented as a candidate), and hoster/ASN identification
-deliberately deferred (§12, §13).
-Changes from v0.3: the envelope is decided (structured `error`, `notes[]`,
-`audit.id`/`machine_id`/`boot_id`/`requested[]`, `cap_eff`), the os-release
-parser is in-tree rather than a module, and the parallel-work contract is
-written down in `AGENTS.md`.
-Earlier: syft removed, collector `sbom` → `packages`, `initrd` deferred to v2
-(design kept in §12), `--collect-raw-pkgdb` added, read-only contract strict
-(no temp dir), riscv64 demoted to a cited candidate target.
+what a filesystem and a container image can show, and `COVERAGE.md` keeps, as
+a ledger, the hosts and images that would exercise what they cannot.
+
+The revision history of this document is `CHANGELOG.md` (the `v0.N` draft
+versions of the spec; the probe’s data changes are keyed on
+`probe.version` in `DATA-CHANGELOG.md`).
 
 `perquisition` audits a legacy server ("kitten", not "cattle") over SSH: a single
 static Go binary is pushed to the target, executed, and prints one JSON audit to
@@ -370,11 +73,14 @@ perquisition/
   internal/engine/               # collector contract, envelope, registry, runner, scheduler
   internal/fsx/                  # audited root: chroot-style symlinks, bounded walks
   internal/execx/                # exec helper: explicit PATH, allowed exit codes, no shell
+  internal/buildinfo/            # build identity (version, commit, date), injected by ldflags
   internal/config/keywords.yaml  # tunable patterns, go:embed'd and hashed
   internal/facts/                # cross-collector facts (init detection)
   internal/collect/<name>/       # one package per collector
   internal/collect/all/          # the single list of collectors (blank imports)
   internal/pkgdb/                # package-DB parsers: dpkg, apk, pacman, rpm, ... (§6.10)
+  internal/dockerapi/            # the one Docker HTTP client over its unix socket (§6.10, §6.18)
+  internal/hclconf/              # bounded HCL reader shared by consul, nomad, vault (§6.27)
   internal/svc/                  # init + declared services for a root: "/" or a container's (§6.18)
   internal/vhosts/               # vhosts model + one parser package per engine (§6.22)
   SPECS.md
@@ -397,10 +103,10 @@ four.
 
 - **Build-time modules** (per `TODO.md`): collectors can be excluded with build
   tags. With syft gone, the only remaining candidate is the rpm backend of
-  §6.10 (`-tags norpm` drops go-rpmdb and its sqlite closure, ~20 MB): useful
-  for a dpkg/apk-only deployment. Pattern: the collector imports its backend
-  from a tagged file. Measure before shipping the tag — one tag nobody uses is
-  worse than none.
+  §6.10 (`-tags norpm` drops go-rpmdb and its sqlite closure: 3.8 MB off the
+  stripped binary, measured): useful for a dpkg/apk-only deployment. Pattern:
+  the collector imports its backend from a tagged file. Measure before
+  shipping the tag — one tag nobody uses is worse than none.
 - **Constants in YAML** (per `TODO.md`): keyword lists (Ansible markers,
   sudo patterns, excluded walk dirs) live in
   `internal/config/keywords.yaml`, embedded with `go:embed`, so an auditor
@@ -477,17 +183,21 @@ Exit codes: `0` = audit emitted (possibly partial), `1` = fatal (no JSON),
   collector missing from `results` is never confused with one never asked for.
 - `data` is `null` when a collector produced nothing (`skipped`, `error`). It is
   never `{}`: an empty object reads as a successful empty answer.
-- **A list is an array, never `null`.** Empty is `[]`; a field documented as
-  optional may be omitted. It never marshals to `null` — that is what Go does to
-  a nil slice, and here it is always a bug, because a consumer that has to
-  special-case a missing list is a consumer that will forget to. An empty list
-  says "there is none", not "we could not look": the second is a note and a
-  degraded status (§1.3). The envelope schema does not see inside `data`, so this
-  is a contract between each collector and Phase 2: review enforces it, and the
-  golden gate catches a regression only where a baseline exercises the case. An
-  empty surface escapes both — which is how `coverage.managers` shipped `null`
-  for an audit with nothing to attribute until 0.9.1, in the very collector whose
-  comment stated the rule (`DATA-CHANGELOG`).
+- **A list is `[]`, never a nil slice.** Empty is `[]`; a field documented as
+  optional may be omitted. An accidental `null` is always a bug: it is what Go
+  does to a nil slice, and a consumer that has to special-case a missing list is
+  a consumer that will forget to. An empty list says "there is none".
+  **The one deliberate exception is `null` for "we could not look"**, and it is
+  legitimate only where the section documents it and the result carries a note
+  and a degraded status (§1.3) — `sessions: null` for tmux (§6.19),
+  `entries: null` on a refused allocation directory (§6.28). It is never how a
+  list with nothing in it is written: that is `[]`. The envelope schema does not
+  see inside `data`, so this is a contract between each collector and Phase 2:
+  review enforces it, and the golden gate catches a regression only where a
+  baseline exercises the case. An empty surface escapes both — which is how
+  `coverage.managers` shipped `null` for an audit with nothing to attribute
+  until 0.9.1, in the very collector whose comment stated the rule
+  (`DATA-CHANGELOG`).
 - Volatile fields (timestamps, `audit.id`, durations, PID lists) are excluded
   from golden tests; everything else must be byte-identical between two runs on
   the same input.
@@ -597,8 +307,8 @@ Three rules follow, and they are why this is a contract rather than advice:
   measured, and re-checked at each release. Verified in CI by a full audit in a
   container with `--memory=256m` (§11).
 - **Parallelism**: light collectors run concurrently (semaphore ≈ GOMAXPROCS);
-  SBOM runs last with its own budget. JSON map keys are sorted by
-  `encoding/json` → deterministic order.
+  `packages` (Priority 90) runs last, with its own budget. JSON map keys are
+  sorted by `encoding/json` → deterministic order.
 
 ## 5. Init detection (collector `init`)
 
@@ -3779,7 +3489,7 @@ outside both. What every golden *does* exercise is the refusal — `ECONNREFUSED
 in a container — which is why the refusal is a closed outcome rather than an
 error string. The success path is one decoder over `struct audit_status` and one
 `AUDIT_LIST_RULES` count; the decoder is unit-tested against a hand-built reply,
-and the round-trip is named as owed in §11.1 with the collector, not claimed
+and the round-trip is named as owed in `COVERAGE.md` with the collector, not claimed
 here.
 
 **Envelope consequence**: a new collector key — `probe.version` moves and one
@@ -5114,7 +4824,7 @@ packaging's choice. HashiCorp's package gives root: `0750 root:vault` on
 official image gives the daemon's own user: its entrypoint writes
 `/vault/config/local.json` `0644 vault:vault`, and the raft store it creates is
 `0755 vault:vault` with `raft/` at `0700` and `node-id`/`vault.db` at `0600` — both
-measured, §11.1. An unprivileged run **as that user** answers `ok` there; a
+measured, `COVERAGE.md`. An unprivileged run **as that user** answers `ok` there; a
 foreign uid is refused on the store and gets `partial` with the path named, and
 `evidence[]` is still published so that "installed and unreadable" never reads as
 "not installed". `Privileged: true` records the package case, which is the one a
@@ -5127,7 +4837,7 @@ and `docker export` drops a volume's contents: an exported Vault container answe
 `data_dir.present: true` with every size `null`, because the store was not in the
 tree it handed us. A capture that carries the volume (`docker cp`, a tarball of
 `/`, a mounted disk) answers byte-identically to the live run **read by the same
-uid** — §11.1 records both halves, because the difference is the capture's and not
+uid** — `COVERAGE.md` records both halves, because the difference is the capture's and not
 the collector's, and a uid change is a different question (the store is `0600`, so
 a capture re-owned to `root` read as the daemon's user publishes the same refusals
 a foreign uid would get live). Nothing
@@ -5214,8 +4924,8 @@ verify what it is.
   **137 MB of source** (`modernc.org/libc` alone is ~70 MB of per-architecture
   shims), ~26 MB in the packfile. That is the price of `go-rpmdb`, paid once
   and paid in the repository rather than in a build-time fetch — the binary is
-  *not* what costs here: it gains 3.5 MB over the `-tags norpm` build (11.0 MB
-  against 7.5 MB). `-tags norpm` does not shrink the vendor directory.
+  *not* what costs here: it gains 3.8 MB over the `-tags norpm` build (14.3 MB
+  against 10.5 MB). `-tags norpm` does not shrink the vendor directory.
 - **Toolchain pin**: `go.mod` declares `go 1.25.0` and CI installs the
   toolchain from that directive (`go-version-file`), so every runner builds
   with the same minor version. The patch release still varies with the runner
@@ -5303,12 +5013,14 @@ verify what it is.
   syft era are gone with syft — the Docker HTTP API needs neither.
 - Makefile (or Taskfile): `build`, `build-norpm`, `test`, `lint`,
   `repro-check`, `release`.
-- Size budget: **15 MB stripped** as the ceiling, `norpm` or not. Measured
-  with every v1 collector linked: 11.0 MB (amd64 and arm64), 7.5 MB with
-  `-tags norpm`, 9.8 MB on riscv64. The earlier 15–40 MB estimate priced
-  `modernc.org/sqlite` at 20–25 MB; measured, the rpm closure adds 7.0 MB to a
-  4.0 MB binary, and `-tags norpm` takes 3.5 MB back — which is the whole
-  argument against the 150 MB syft variant. Record the measured size in the
+- Size budget: **15 MB stripped** as the ceiling, `norpm` or not. Measured on
+  2026-12-09 with every v1 collector linked: **14.3 MB** on amd64
+  (14,262,432 bytes), 13.4 MB on arm64, 12.4 MB on riscv64, and 10.5 MB with
+  `-tags norpm` (amd64). The earlier 15–40 MB estimate priced
+  `modernc.org/sqlite` at 20–25 MB; measured, the rpm closure is 3.8 MB of the
+  binary, and `-tags norpm` takes it back — which is the whole argument against
+  the 150 MB syft variant. The headroom under the ceiling is now thin:
+  re-measure before adding a dependency. Record the measured size in the
   README — a static binary you can `scp` over a slow link and audit with
   `go version -m`.
   `-ldflags="-s -w"` is acceptable for release builds.
@@ -5580,318 +5292,9 @@ ssh host 'sha256sum ~/bin/perquisition'   # compare with release hash
   promise §3.1 makes.
 - **Reproducibility**: CI double-build hash comparison.
 
-### 11.1 Live coverage — what a server has run, and what it has not
-
-The bullets above say what the fixtures pin and what CI is meant to exercise.
-They are not evidence about a host. This ledger is, and it is written as a
-claim about evidence rather than about confidence: a row without a live mark is
-a row whose first server may still surprise us, and a document that hid the
-difference would be §1.3's silently incomplete answer, one level up from the
-payload.
-
-**The runs.** One host — Ubuntu 26.04.1 LTS, `arm64` (aarch64), a KVM guest with
-`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live five
-times, four as root and once as an unprivileged user; and a second host once, as
-root, on the first build that linked §6.26 and §6.27:
-
-| Run | Probe | What it covers |
-|---|---|---|
-| 2026-11-29 18:22 and 18:31 | `28a6f7f`, then `b64ffa1` | `supervisors`, before and after the two fixes it produced (its table is below) |
-| 2026-12-01 18:28 | 0.8.0, `f469576` | every collector, **as root**: 19 `ok`, 1 `partial` (`kernelmodules`: a write-only module parameter), 2 `skipped` (`openrc`: not the init system; `selinux`: absent) |
-| 2026-12-04 11:08 | 0.9.1+6, `4084b20` | the same host and every collector, **as a user**: 8 `ok`, 11 `partial`, 3 `skipped` — what a refusal costs, named one row at a time below |
-| 2026-12-06 15:53 | 0.10.0+25, `c06d2ac` | the same host, every collector, **as root**: 21 `ok`, 2 `partial` (`containers`: one write layer past our 256-path cap, named; `kernelmodules`: the write-only parameter), 2 `skipped` (`openrc`, `selinux`) — the first run with `pam`, `auditd` and `ssh` linked, and the one that observed `auditd`'s kernel half |
-| 2026-12-06 17:51 | 0.10.0+55, `522f366` | the same host, every collector, **as root**, after #36 and #54: the same 21 `ok`, 2 `partial`, 2 `skipped` and the same two partials — the run whose `pam` and `ssh` rows are below |
-| 2026-12-06 23:37 | 0.11.0+6, `c654744` | `k8s-dev`, every collector, **as root**: 19 `ok`, 3 `partial`, 4 `skipped`, 1 `error` (`kernelmodules`: `/proc/modules` absent, see below) — the first run with `etcd` linked, and the one that produced its `role: unknown` fix |
-| 2026-12-07 12:16 | 0.12.1+4, `317c9f3` | `k8s-dev` again, as root, after #66: 19 `ok`, 4 `partial`, 4 `skipped` and **no `error`** — the same host, the same missing `/proc/modules`, and the run that turns the finding below into a table |
-| 2026-12-08 22:33 | 0.12.1+43, `c29edd7` | `vault` in the official `hashicorp/vault` container, Vault 2.2.2, in the **amd64 guest** (`scripts/golden-vm`), live and through `--root`, as the image's own user (uid 100) and as root: `ok` four ways — the run that corrected §6.29's offline sentence (the store is a VOLUME) and measured which uid each packaging gives |
-
-The audit files are not committed: §3 makes the envelope confidential and
-`.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
-12-01, 12-04 and 12-06 numbers are read from the audits of those runs. The 12-01
-run predates #25 and #26, and the one row where that matters says so.
-
-The second host is `k8s-dev`: Debian 13 on `arm64`, kernel 6.18.56, a kubeadm
-control plane running inside a systemd container (`/run/systemd/container` says
-`docker`, and the root is an overlay, so `audit.container` is true and correct).
-Its first run had one `error`: `kernelmodules` answering `error/not_found` where
-`/proc/modules` is simply absent — a legitimate absence reported in the failure
-vocabulary. That is the finding §6.8's third case is written from, and it is
-closed by the second row of the table above: the same host, re-audited with the
-fixed build, has four `partial` and no `error`.
-
-**`systemd` (§6.1)** — 386 services, 65 triggers (37 `.socket`, 22 `.timer`, 6
-`.path`) and 40 decoded listeners.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| a `.socket`'s `listens[]` decoded from its `Listen` property | yes | **yes**: 40 listeners over 37 sockets |
-| `ssh.service` `disabled` and `active` on one line, the port held by `ssh.socket` | yes | **yes**: `ssh.service` disabled and running, `ssh.socket` enabled with `0.0.0.0:22` and `[::]:22` — the case the section was written from |
-| an enabled-but-inactive run-once unit reported, success fields on the line | yes | **yes**: `cloud-init-main.service` and `dmesg.service`, the two the rule names |
-| a failed unit reported whatever its unit-file state | yes | **yes**: `logrotate.service` (`static`) in `failed[]`, and not in `should_run_violations[]` |
-| `ConditionResult=false` reported as not started, never as a failure | yes | **yes**: 13 units |
-| a unit in `SubState=auto-restart` (§13 finding 1) | yes | **no** |
-| a non-instantiated template withheld with a note | yes | **no** |
-| an unjudged unit when `systemctl show` did not answer | yes | **no** |
-
-**`containers` (§6.18)** — six containers, one runtime that answered.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| an inventory with runtime, lifecycle and the container's own interior | yes | **yes**: six, all `docker`; five interiors `sysvinit`, one `unknown` |
-| one socket is one runtime | yes | **yes**: `run/docker.sock` and `var/run/docker.sock` — "same socket as an earlier entry once resolved: not dialed twice" (this host published twelve rows for six containers before that fix) |
-| a detected runtime whose API is not spoken is a row, not silence | yes | **yes**: `containerd` `answered: false`, gRPC named and deferred (§12) |
-| the container's own root read as a second `Root`, never the host's DB | yes | **yes**: six `overlay2/*/merged` roots |
-| host bind mounts published with the source path | yes | **yes**: two host directories mounted into two containers |
-| a privileged container, a shared host namespace | yes | **no**: all six unprivileged, cgroup and ipc private |
-| a container uid resolved to a host account | yes | **no**: `984:978` is published; the join is Phase 2's |
-| a container's own root refused → the container stays, its interior is unknown | yes | **yes**: 12-04, all six roots `denied`, six rows kept, each overlay path named in the problem |
-
-**`supervisors` (§6.19)** — one row per behaviour it exists for: the 11-29 pair,
-plus what the run as a user added.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| `@reboot` parsed from `/etc/crontab`, `/etc/cron.d/*`, spool `crontabs/` | yes | paths read, **no `@reboot` line on that host**: `declared: []`, so the positive parse is fixture-only |
-| a marker produces `observed: up` | yes | **yes**: `/run/crond.pid` (cron) and one real tmux socket |
-| `observed: down` when every configured marker answered absent | yes | **no**: every manager whose config answered was running |
-| `observed: unknown` for `--root` and for a refusal | yes | **yes** for a refusal: 12-04, the cron declaration was `denied` while its marker still answered `up`; `--root` is covered by the golden container runs, not on a host |
-| `/var/run` resolving to `/run` → one marker, two `sources[]` rows | yes | **yes**: `var/run/screen` published as "same directory as run/screen, enumerated once" |
-| screen sessions counted from `S-<user>/<pid>.<tty>` | yes | **no**: `/run/screen` exists on that host and holds no session |
-| tmux rows, `sessions: null`, numeric-uid shape, socket check | yes (real unix sockets) | **yes**: one server, one row, a regular file beside it ignored |
-| supervisord, s6, s6-overlay, runit, dinit declarations | yes | **no**: every configured path answered `absent` |
-| a manager running with no readable declaration (marker-only row) | yes | **no** |
-| host-level markers attributed to one instance (two packagings) | yes | **no** |
-| unprivileged refusal (`partial`/`permission_denied`, `sessions: null`) | yes (`chmod 000`) | **yes**: 12-04, `var/spool/cron/crontabs` `denied`, the row `observed: up` with `outcome: denied` and `sessions: null` |
-| `--root`: declarations answer, `observed: unknown`, status `ok` | yes | **no** |
-| budget cut → `partial`/`budget_exceeded` | yes | **no** |
-| s6-rc bundle → note and `partial`/`incomplete_data` | yes | **no** (no s6 on that host; an exported baseimage reproduced it) |
-| `atjobs`/`atspool` pruned, never published as consulted crontabs | yes | **the defect was found live** (both appeared in `sources[]`); the 18:31 re-run on the same host no longer lists them, `crontabs/` still read |
-| `max_entries` counts what the ladder matched, not the raw listing | yes (300 neighbours, one real socket) | **not observable on that host**: nothing was cut, so the filter/cap order is asserted by the test only |
-
-**`accounts` (§6.20)** — three files, read as root.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| `/etc/shadow` read, `locked` per row | yes | **yes**: 53 users |
-| group membership for `docker`, `sudo`, `wheel` | yes | **yes**: `docker` has ten members, `sudo` none |
-| a refused `/etc/shadow` → `locked: null`, never "unlocked" | yes (golden container, non-root) | **yes**: 12-04, `etc/shadow` `denied` and `locked: null` on all 53 rows |
-
-**`provenance` (§6.21)** — the run that measured its own two defects.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| dpkg read, the other managers named `absent` with their path | yes | **yes**: 974 dpkg packages; apk, pacman, gentoo and rpm `absent` |
-| Go build information for the binaries this host runs | yes | **yes**: seven rows, from `dockerd` to the probe itself (containerd's dependency list alone is ~120 modules) |
-| configured repositories and install history | yes | **yes**: 15 repositories, 16 history entries |
-| `shadowed[]` where a hand-installed binary wins over the packaged one | yes | **yes**: 19 rows |
-| coverage splits the host's surface from the container's | yes | **the 0.8.0 reading is the defect, live**: 52 unowned = 33 container paths + 18 `/bin`/`/sbin` aliases + the probe in `/tmp`. Applying #25 and #26 to the same file gives 59 paths / 25 owned / 33 container / 1 unowned — **derived from this audit, not re-run**: the corrected reading on this host is still owed |
-| a `(deleted)` exe, a refused `/proc/<pid>/exe` | yes | a refused exe **yes** (12-04: 234 of 235, `processes_denied: 234`, the cgroup join intact); a `(deleted)` exe **no** |
-
-**`vhosts` (§6.22)** — one engine, and the first production configuration this
-ledger has seen.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| a Caddyfile with `import`ed site files, plus the autosaved loaded config | yes | **yes**: 18 imports, 40 virtual hosts, one certificate read from a file |
-| `enabled: true` from the loaded configuration | yes | **yes**: the 20 hosts the autosaved config carries |
-| `enabled: null` where the declaration is not the loaded one | yes | **yes**: the 20 hosts declared by the Caddyfile |
-| `tls.certificate` from a file, `null` where the config does not say which name it serves | yes | **yes**: one host names its certificate; the others carry the note rather than a guess |
-| a refused site file → fewer declarations and `enabled` unknown | yes | **yes**: 12-04, 12 of 30 sources `denied`, 10 hosts instead of 40, `enabled: null` on every one |
-| nginx, apache, haproxy, traefik on a real host | yes | **no**: all four answered `absent` — caddy is the only engine that has read a production file here |
-
-**`pam` (§6.23)** — the include ladder, and the two arities one host carries.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| the three directories, each with its own outcome | yes | **yes**: `etc/pam.d` read (23 files), `usr/lib/pam.d` read (2), `usr/share/pam/pam.d` `absent` |
-| both include arities: Debian's two-token `@include` with `type: null`, upstream's four-token `include` with a type | yes | **yes**: 48 `@include` rows (`type: null`) against 6 `include` rows (`su-l`, `runuser-l`) |
-| an include published as an edge carrying its target's state, never expanded | yes | **yes**: 54 edges, every one `read` |
-| an include resolved across the ladder, not as the sibling | yes | **yes**: `usr/lib/pam.d/polkit-1` and `systemd-user` include `common-auth`, `common-account` and `common-session-noninteractive`, which live in `etc/pam.d` — the defect #54 fixed, on a host that has the layout |
-| `/etc/pam.conf` read and published `ignored: true` once `/etc/pam.d` exists | yes | **yes**: read, `ignored: true`, no entries |
-| a bracketed control published verbatim | yes | **yes**: 11 rows in four spellings, `[default=1]` to `[success=1 new_authtok_reqd=done default=ignore]` |
-| the policy files, each with its own outcome | yes | **yes**: `access` and `time` read with no rules, `faillock` and `pwquality` read with no settings, `nologin` and `securetty` `absent` |
-| a bare flag in a `key = value` file (`faillock.conf`'s `silent`) | yes | **no**: both files are read and hold no key at all, so the form is still fixture-only |
-| a hardened tree degrading per file | yes (mode 0000) | **no**: the reference host is audited as root |
-| an unparsable line counted, its first location published | yes | **no**: no line failed to parse on this host |
-
-**`ssh` (§6.25)** — one OpenSSH server, three host keys, and no dead line to find.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| `Include` expanded at the line that names it, `config_paths` in read order | yes | **yes**: `Include /etc/ssh/sshd_config.d/*.conf` read, the directory present and its glob matching no file, so one path is in force and `sources[]` says why |
-| a dead line the file can prove (`shadowed`) | yes | **no**: no keyword is set twice on this host |
-| host keys: the `.pub` line read for the fingerprint, the private key `stat`ed and never opened | yes | **yes**: three keys (`ecdsa`, `ed25519`, `rsa`), all `default_path` and `permissions_ok`; `sources[]` names the three `.pub` files and none of the private ones |
-| `HostKey` authoritative over the conventional name (`named_by: directive`) | yes | **no**: every key is loaded from its default path |
-| a keyword outside the arity table published verbatim, `unmodelled` | yes | **yes**: `PrintMotd no`, and the `Include` line itself |
-| accumulating keywords | yes | **yes**: `AcceptEnv LANG LC_* COLORTERM NO_COLOR`, `Subsystem sftp /usr/lib/openssh/sftp-server` |
-| `Match` blocks, `shadowed` and `ambiguous` | yes | **no**: no `Match` on this host |
-| `/etc/conf.d/sshd` declarations (`in_force: null`, forcing `partial`) | yes | **no**: Alpine's packaging only |
-| dropbear detected and published `not_parsed`, forcing `partial` | yes | **no**: OpenSSH is the only server here |
-
-**The rest of the host**, one row each.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| `ip`: the netlink tier, above sysfs and `/proc` | yes | **yes**: two netlink sources, 15 interfaces, 26 addresses, 63 routes |
-| `ip`: the exec tier | yes | **no**: `ip`/`ss` never attempted, the kernel answered |
-| `network`: sockets with owning pid, comm, exe and cgroup | yes | as root **yes** (43 sockets, all attributed); as a user the 43 survive and **none** carries an owner — 233 `/proc/<pid>/fd` refused, and the message says so |
-| `sudo`: unprivileged → `skipped`/`permission_denied`, sudo's own sentence kept | yes | **yes**: 12-04, "sudo: Sorry, user … may not run sudo on …" |
-| `vpn`: a state file refused → enrolment `unknown`, never `false` | yes | **yes**: 12-04, `tailscaled.state` `denied` |
-| the root-only set is narrower than "everything": `systemd`, `ip`, `load`, `cpu`, `machine`, `distribution`, `init`, `apparmor` answer `ok` as a user | — | **yes**: 12-04, 8 of 22 `ok` |
-| `packages`: the manager's own tally cross-checks the parse | yes | **yes**: dpkg 974/974, plus 1101 apk records from container roots |
-| `packages`: rpm, in its three container formats | yes | **no**: no rpm host audited |
-| `load`: sampled window and PSI | yes | **yes**: four CPUs, `cpu.some` at 67% `avg10` |
-| `machine`: a KVM guest | yes | **yes**: `vm`/`kvm`, `confidence: high` |
-| `machine`: bare metal, EC2, two sources disagreeing | yes | **no** |
-| `kernelmodules`: a parameter we may not read | yes | **yes**: `md_mod/new_array` is write-only — `permission_denied` and `partial`, which is our limit reported as ours, not as a host defect |
-| `auditd`: the augenrules hoist (version sort, the last bare `-D`/`-b`/`-f` first, the last `-e` last) and the artifact comparison | yes | **yes**: one fragment, four control lines, `artifact.generated: true` and `in_sync: true` |
-| `auditd`: a refused `/etc/audit` published as `denied` with every field null, never "not installed" | a mode-0000 directory | **no**: the reference host is audited as root, where 0750 is traversable |
-| `auditd`: the audit netlink answered — `state`, `lost`, the reader the kernel registered | the decoder, against a hand-built reply | **yes**: `enabled: 1`, `failure: 1`, `daemon_pid` non-zero (a reader is registered), `lost: 0`, `backlog: 0/8192`, `backlog_wait_time: 60000`, `loaded_rules: 0` |
-| `auditd`: three declared control values matching three kernel fields — evidence that the decoder is right, not only that it ran | no | **yes**: `-f 1`→`failure`, `-b 8192`→`backlog_limit`, `--backlog_wait_time 60000`→`backlog_wait_time` |
-| `auditd`: `declared.count` and `kernel.loaded_rules` published as two facts, never compared | yes | **yes**: 4 declared lines against 0 loaded rules — a stock control-only policy, where a comparison would have looked like a divergence and was not |
-
-Six consequences worth stating instead of leaving to the reader:
-
-- **A re-run can confirm one fix and not the other.** The 18:31 audit is the
-  same host as the 18:22 one and shows the spool fix by absence — but a host
-  that never reaches the entry cap cannot confirm where the cap was applied,
-  and pretending otherwise is the mistake this ledger exists to prevent. The
-  ordering fix still rests on the synthetic `/tmp`; what would retire that is a
-  host with more `tmux-*` entries than the budget, which is not a host anyone
-  should build.
-- **No host with a non-init supervisor has been audited.** supervisord, s6,
-  s6-overlay, runit and dinit are the whole point of §6.19 and have only ever
-  been seen in fixture trees; so has a screen holding sessions. The golden
-  containers of this section cover package databases, not service managers, and
-  none of them ships one. Until a host or an image carrying one is audited, the
-  declaration half is asserted by tests, not observed on a machine — which is
-  the distinction `sources[]` exists to make readable, applied to this document.
-- **Four of the five vhost grammars have never read a production file.** Caddy
-  is the exception, and it is the engine with the least layout ambiguity: nginx
-  and apache declare a site in one place and enable it in another (a symlink, an
-  `Include`), haproxy's activation lives in `ExecStart` (§6.1), and traefik has
-  two configuration formats and a provider nobody here runs. A host running
-  nginx and a host running haproxy would move four rows; no fixture can.
-- **One host, one shape — though the non-root run has now been taken.** Every
-  live mark above is `arm64`, `systemd`, Docker and KVM: no amd64 host, no
-  openrc, no podman, no bare metal. The 12-04 run turned most of the remaining
-  `no`s on `accounts`, `provenance`, `supervisors`, `sudo`, `containers`,
-  `vhosts` and `vpn` into observed rows — and it cannot replace a root run: the
-  surface it can attribute collapses to the probe itself (`paths: 1`,
-  `processes_denied: 234`), so the corrected
-  59/25/33/1 reading above still needs a **root** audit on a build after
-  #25/#26.
-- **`partial` is the majority once you drop root, and the status alone does not
-  say why.** 11 of 22 collectors were `partial` on the 12-04 run, for three
-  different reasons: a field reserved to root (`locked`, sudoers, another user's
-  `/proc/<pid>/exe`, module parameters), root-owned configuration (caddy's site
-  files, a tailscale state file, Ansible's markers), and root-owned container
-  roots. Two codes carry all of it — `permission_denied` and
-  `incomplete_data` — so a consumer that reads `status` learns "something is
-  missing" and nothing more. Grouping by cause is a Phase 2 concern: the
-  envelope could say it (§3), and until it does, `status` stays a bare signal.
-- **A container cannot buy this coverage at any price.** `auditd`'s kernel half
-  needs the initial user and pid namespaces plus `CAP_AUDIT_CONTROL`, and every
-  golden case runs in a fresh pid namespace: the suite can exercise the
-  refusal — and does, on every case, which is why the refusal is a closed
-  outcome rather than an error string — but never the answer. The other
-  host-readers are host-shaped (a different CPU, a different uptime); this one
-  is a category. §6.24 priced it in advance: the decoder is unit-tested
-  against the structure it reads, the round-trip is the ledger row above, and
-  the first root host either turns it into a `yes` or finds the bug the
-  fixtures could not. It did both, on the same audit: the reference host's
-  2026-12-06 run turned the kernel row into a `yes` — and published
-  `keys: null` on a policy with no `-k`, the second array initialization that
-  depended on which early path a host took (#50). "Either" was the wrong word
-  in this bullet when it was written; a live run is worth both.
-
-**`etcd` (§6.26)** — a control plane, and no packaged configuration to read.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| the Kubernetes static pod detected and published `not_parsed`, forcing `partial` | yes | **yes**: `/etc/kubernetes/manifests/etcd.yaml`; the row is what produced the `role: unknown` fix — a declaration nobody read no longer claims a member |
-| the ladder consulted and published `absent` | yes | **yes**: the four paths, none present on a kubeadm node — "this distribution ships no configuration file" observed, not assumed |
-| a member's data directory named as `evidence` and never entered | yes | **yes**: `/var/lib/etcd` present; the backend and the WAL stay unread |
-| a packaged `EnvironmentFile` or a `--config-file` YAML parsed | yes | **no**: this host has neither, and Debian's `etcd-server` ships none |
-| an installed member whose declaration is argv (`ok` plus a note) | yes | **no** |
-| a `proxy=` declaration read, and `role` following it | yes | **no** |
-
-What the run also settled is where the rest of the answer lives, and it is not
-here: the process (`pid 702`, `exe /usr/local/bin/etcd`, the pod's cgroup), the
-two client sockets and the peer socket are §6.17's and §6.9's, and the version is
-inside the image, so §6.18's cgroup tier names the pod and §6.10 has no package to
-join. The manifest therefore buys the probe nothing it does not already hold,
-which is the argument for `cluster` owning it (§12) and against this section
-growing a parser.
-
-**`kernelmodules` (§6.8)** — one host, and the tree the section's third case was
-written for. `/proc/modules` is absent on it — checked twice, once by the probe
-and once over `ssh`: `ls` says no such file — while `/sys/module` answers with
-72 modules and their parameters.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| the loader view absent, sysfs answering → `partial`, `built_in` and both counts `null`, parameters still published | yes | **yes**: 72 rows, `built_in: null` on every one, 66 of them with readable parameters |
-| a write-only parameter is unreadable for root too | yes | **yes**: `/sys/module/cifs/parameters/drop_dir_cache` is `--w-------` and `cat` returns EACCES as root, so the status code is `permission_denied` |
-| both sources absent → `skipped` | yes | **no**: sysfs answers here, which is why this host is the middle tree and not the skip |
-| the split rebuilt from `coresize`/`sections` | **no**, refused | — |
-
-The ranking deserves one sentence, because a reader who stops at `status` misses
-it: the parameter permission outranks the missing loader view (§6.8's ranks put
-"a subsystem that is simply absent" last), so the code names the parameter, the
-note names `/proc/modules`, and `loaded_count: null` is the machine-readable
-half. Three statements of one audit, and none of them is wrong.
-
-**`consul` (§6.27)** has no live row yet. The run above used a build in which it
-was still a stub, and the first host to register a service will be the first row:
-every behaviour in its section — the lexical merge, a `conflicts[]` winner, the
-HCL subset, the token-name allowlist — is fixture-only until then, and this is
-the sentence that says so rather than letting the fixtures speak for a host.
-
-**`nomad` (§6.28)** — the packaged agent, in the amd64 guest the harness now
-provisions (`scripts/golden-vm`), Nomad **2.1.1** from HashiCorp's apt repository.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| the packaged ladder: `/etc/nomad.d` `0755 nomad:nomad`, `nomad.hcl` `0644`, `nomad.env` empty `0644`, unit `-config /etc/nomad.d` + `EnvironmentFile=-…` | yes | **yes**: the four are as §6.28 assumes, and the empty `nomad.env` publishes `outcome: read` with no names |
-| the packaged file declares **both** modes | yes | **yes**: `role: both`, `server.bootstrap_expect: 1`, `data_dir: /opt/nomad/data` |
-| a later file discarding an empty value, and `ignored[]` saying so | yes | **yes**: `zz-server-off.hcl` sets `server { enabled = false }`, the daemon **stays a server** (`nomad server members` lists it alive), and the row is `reason: empty` |
-| a later non-empty scalar winning | yes | **yes**: `datacenter = "dc2"` in a file sorting before `nomad.hcl` is the DC the node registered under |
-| the data directory the daemon actually creates | partly | **yes**: `server/{raft/raft.db,serf,keystore,node-id}`, `client/state.db`, `alloc` at `0711 root` — and the keystore row was **wrong** before this run, so the section changed |
-| a `0600` configuration carrying the gossip key, audited unprivileged | yes | **yes**: `partial`/`permission_denied` with the path in `sources[]`, the other files still published, and the key absent from the audit (searched) |
-| `-dev` with no configuration | yes | **yes**: `ok`, `outcome: absent`, `role: unknown`, the argv note, `evidence[]` naming the binary and the two data directories |
-| an Enterprise `audit` block | no | **no**: it needs a licence. The sink's `delivery_guarantee` remains fixture-only |
-| a multi-server cluster's `raft.db` growth | no | **no**: one node, one bootstrap |
-
-What the run cost, and what it bought: one guest (provisioned once, the disk kept
-outside the worktree), and two field shapes corrected — a `<data_dir>/keystore`
-that never exists, and an `alloc.present: false` that read as "no allocations"
-when the listing was what we lost. Both are in the branch that added this row.
-The committed fixture `testdata/roots/nomad/package/` reproduces the packaged
-layout, including the trap file, so the shape stays pinned without a VM.
-
-**`vault` (§6.29)** — Vault **2.2.2** in the official `hashicorp/vault` container,
-in the amd64 guest (`scripts/golden-vm`: x86_64, kernel 6.8.0-147, Docker 29.1.3),
-audited live and through `--root`, as the image's own user (`vault`, uid 100) and as
-root.
-
-| Behaviour | Fixtures | Live |
-|---|---|---|
-| the image's ladder: `/vault/config/local.json`, written by the entrypoint from `VAULT_LOCAL_CONFIG` | yes | **yes**: classified `server`, `format: json`, read through the `/vault/config` directory entry |
-| the JSON form of a labelled block (`{"storage": {"raft": …}}`) | yes | **yes**: `storage.type: raft`, `listener.type: tcp` — the label is the nesting level, and the collector normalises it to the HCL spelling |
-| the store an initialized raft node creates | partly | **yes**: `<path>/vault.db` (16 801 792 B), `raft/raft.db`, `raft/snapshots/`, `node-id` (36 B, `0600`) → `node_id_effective` is the GUID the daemon wrote. `raft/snapshots/` exists **immediately after `operator init`**, so its presence is not evidence that a snapshot was taken: seen, and deliberately not published |
-| "the full answer needs root" | — | **no**: no distribution package was involved. The image's modes are `0644` on the config, `0755` on the store, `0700` on `raft/`, `0600` on `node-id`/`vault.db`, all owned by `vault` — the unprivileged run **as that user** answers `ok`, and the sentence became "a uid that can read" |
-| a capture answers as the live run does | yes | **yes, if it carries the volume — and is read by the same uid**: `/vault/file` and `/vault/logs` are VOLUMEs, so `docker export` dropped the store (`data_dir.present: true`, every size `null`, `node_id_present: false`), while `docker cp` + `--root` as root answered **byte-identically** to the live root run. The uid is part of it: `docker cp` re-owns the files to `root` and Vault's store is `0600`, so the same tree read as uid 100 answers `ok` with every size `null` — the refusal a foreign uid gets on the live host, reproduced, not a truncated copy |
-| the agent half next to the server's file | yes | **yes, on a declaration written by hand**: the image ships no agent configuration, so `/etc/vault/agent-config.hcl` (the documented example path) was written on the host. It published `method "approle"`'s `config_keys` names only, the sink's `path`/`mode`/`wrap_ttl`, `exec` as a program and an argument count, `retry { num_retries = 5 }` as `retry_num_retries: 5`, and a `string://` `secret_id` as `source: literal` with **no byte in the audit** (searched). Two ladder entries contributing produced the note that says so |
-| a sealed/active server, audit devices, the mount table | no | **no**, by design: they are the API's (§1.2), and the run confirms there is nothing file-shaped to miss |
-
-What the run cost, and what it bought: one container, an `operator init`, and four
-audits in the guest the harness already provisions. It bought one corrected claim
-(a *capture that carries the volume*, not an image and not a capture re-owned to
-another uid, is what answers as the host does) and one honest rewording (a uid that
-can read, not root). The fixtures stay in code
-(`internal/collect/vault/vault_test.go`): every case needs a `Stat` tree and a
-config body, not a large layout.
+Live coverage — what a host has actually exercised, and what only fixtures
+have — is the ledger in `COVERAGE.md`, kept apart because it grows one row
+per finding and is evidence, not a contract.
 
 ## 12. Candidate collectors (future — explicitly out of scope v1)
 
