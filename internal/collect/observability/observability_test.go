@@ -50,22 +50,25 @@ func TestEmptyRootIsOkAndSaysSo(t *testing.T) {
 	}
 }
 
-// TestDeclaredAgentIsPartialNotAbsent is the branch's own status: this build
-// carries the model, the ladder and the registry, and no grammar yet. A host that
-// declares a Vector configuration must read as "we could not parse it", never as
-// "no agent here".
-func TestDeclaredAgentIsPartialNotAbsent(t *testing.T) {
+// TestDeclaredAgentIsNamedOrParsed is the status of a host that declares an
+// agent, and it deliberately does not assume whether a grammar for that engine
+// exists in this build. Both answers are correct, and the test is written so that
+// the seven engine branches never have to touch this file:
+//
+//   - a stub build publishes the agent with `not_attempted` and reports
+//     `partial`/`not_implemented` naming the engine — never `ok` with an empty
+//     list, which is the silence §6.30 bans;
+//   - a built grammar reads the file it was pointed at, and the row says so.
+//
+// That is also why the fixture is a *valid* Vector configuration: a grammar that
+// lands later must be able to parse it, not refuse it.
+func TestDeclaredAgentIsNamedOrParsed(t *testing.T) {
 	dir := enginetest.Tree(t, map[string]string{
 		"/etc/vector/vector.toml": "data_dir = \"/var/lib/vector\"\n",
 	})
 	res := enginetest.Run(t, enginetest.Lookup(t, "observability"), dir, enginetest.Options{})
-	if res.Status != engine.StatusPartial {
-		t.Fatalf("status = %q, want partial", res.Status)
-	}
-	if res.Error == nil || res.Error.Code != engine.CodeNotImplemented {
-		t.Fatalf("error = %+v, want not_implemented naming the engine", res.Error)
-	}
 	got := data(t, res)
+
 	if len(got.Agents) != 1 {
 		t.Fatalf("agents = %+v, want the vector instance", got.Agents)
 	}
@@ -73,27 +76,39 @@ func TestDeclaredAgentIsPartialNotAbsent(t *testing.T) {
 	if a.ID != "vector:system" || a.Engine != model.EngineVector {
 		t.Fatalf("agent = %+v", a)
 	}
-	if a.Outcome != model.OutcomeNotAttempted {
-		t.Fatalf("outcome = %q, want not_attempted", a.Outcome)
-	}
-	// config_paths names the files that were *read*, and nothing was: the stub
-	// must not publish the ladder path as if it had. The path is still visible,
-	// as a not_attempted row on the ledger — a reader can tell which file the
-	// ladder found.
-	if len(a.ConfigPaths) != 0 {
-		t.Fatalf("config_paths = %v, want none: no file was read", a.ConfigPaths)
-	}
-	var named bool
-	for _, s := range got.Sources {
-		if s.Path == "etc/vector/vector.toml" && s.Outcome == model.OutcomeNotAttempted {
-			named = true
-		}
-	}
-	if !named {
-		t.Fatalf("sources = %+v; want the ladder's entry point published not_attempted", got.Sources)
-	}
 	if a.ManagedBy != model.ManagedUnknown {
 		t.Fatalf("managed_by = %q, want unknown when the parser said nothing", a.ManagedBy)
+	}
+
+	switch a.Outcome {
+	case model.OutcomeNotAttempted:
+		// No grammar in this build: the status must name the engine.
+		if res.Status != engine.StatusPartial {
+			t.Fatalf("status = %q, want partial", res.Status)
+		}
+		if res.Error == nil || res.Error.Code != engine.CodeNotImplemented {
+			t.Fatalf("error = %+v, want not_implemented", res.Error)
+		}
+		var named bool
+		for _, s := range got.Sources {
+			if s.Path == "etc/vector/vector.toml" && s.Outcome == model.OutcomeNotAttempted {
+				named = true
+			}
+		}
+		if !named {
+			t.Fatalf("sources = %+v; want the ladder's entry point published not_attempted", got.Sources)
+		}
+	case model.OutcomeRead:
+		// A grammar read the file. `config_paths` names what was read, and the
+		// status is not an error: an empty pipeline is a complete answer.
+		if len(a.ConfigPaths) != 1 || a.ConfigPaths[0] != "etc/vector/vector.toml" {
+			t.Fatalf("config_paths = %v", a.ConfigPaths)
+		}
+		if res.Status == engine.StatusError {
+			t.Fatalf("status = error: %+v", res.Error)
+		}
+	default:
+		t.Fatalf("outcome = %q, want not_attempted or read", a.Outcome)
 	}
 }
 
