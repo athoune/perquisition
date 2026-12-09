@@ -17,14 +17,13 @@
 package accounts
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/athoune/perquisition/internal/engine"
+	"github.com/athoune/perquisition/internal/outcomes"
 )
 
 type collector struct{}
@@ -64,12 +63,13 @@ const (
 )
 
 // The closed outcome vocabulary of sources[] (SPECS.md §6.13's discipline: a
-// source that could not answer says so, and is never omitted).
+// source that could not answer says so, and is never omitted), owned by
+// internal/outcomes.
 const (
-	outcomeRead   = "read"
-	outcomeAbsent = "absent"
-	outcomeDenied = "denied"
-	outcomeFailed = "failed"
+	outcomeRead   = outcomes.Read
+	outcomeAbsent = outcomes.Absent
+	outcomeDenied = outcomes.Denied
+	outcomeFailed = outcomes.Failed
 	srcFile       = "file"
 )
 
@@ -557,16 +557,7 @@ func splitMembers(field string) []string {
 }
 
 // outcomeOf maps a read error onto the closed outcome vocabulary.
-func outcomeOf(err error) string {
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return outcomeAbsent
-	case errors.Is(err, fs.ErrPermission):
-		return outcomeDenied
-	default:
-		return outcomeFailed
-	}
-}
+func outcomeOf(err error) string { return outcomes.Of(err) }
 
 // The sort orders of §6.20. SliceStable on purpose: two rows with the same
 // uid and name must keep their file order twice (SPECS.md §1.6).
