@@ -27,6 +27,7 @@ root, on the first build that linked §6.26 and §6.27:
 | 2026-12-06 23:37 | 0.11.0+6, `c654744` | `k8s-dev`, every collector, **as root**: 19 `ok`, 3 `partial`, 4 `skipped`, 1 `error` (`kernelmodules`: `/proc/modules` absent, see below) — the first run with `etcd` linked, and the one that produced its `role: unknown` fix |
 | 2026-12-07 12:16 | 0.12.1+4, `317c9f3` | `k8s-dev` again, as root, after #66: 19 `ok`, 4 `partial`, 4 `skipped` and **no `error`** — the same host, the same missing `/proc/modules`, and the run that turns the finding below into a table |
 | 2026-12-08 22:33 | 0.12.1+43, `c29edd7` | `vault` in the official `hashicorp/vault` container, Vault 2.2.2, in the **amd64 guest** (`scripts/golden-vm`), live and through `--root`, as the image's own user (uid 100) and as root: `ok` four ways — the run that corrected §6.29's offline sentence (the store is a VOLUME) and measured which uid each packaging gives |
+| 2026-12-09 12:25 | 0.13.0+30, `42fbdd6` | `ungarmax`, every collector, **as root**: 23 `ok`, 1 `partial` (`containers`), 6 `skipped` — the first run with `observability` linked. It found a live Vector pipeline (`caddy_access` glob over 20 real files and `caddy_journal` → two ClickHouse sinks, `auth: literal`, `api` on `127.0.0.1:8686`) and Fluent Bit's packaged sample (`cpu` → `stdout`, `HTTP_Server` off). Its own finding: `vector.service` is `failed` while the pipeline is declared — the join §6.30 refuses to do, and the reason the split exists. Three defects came out of it: a `Parsers_File` published without its directory, a journal unit filter carried three ways, and a listed directory published as `read` (#97) |
 
 The audit files are not committed: §3 makes the envelope confidential and
 `.gitignore` enforces it. The 11-29 rows are as those two runs recorded them; the
@@ -36,6 +37,16 @@ run predates #25 and #26, and the one row where that matters says so.
 The second host is `k8s-dev`: Debian 13 on `arm64`, kernel 6.18.56, a kubeadm
 control plane running inside a systemd container (`/run/systemd/container` says
 `docker`, and the root is an overlay, so `audit.container` is true and correct).
+**`observability` (§6.30)** — one host, **as root**, and five of the seven
+engines have no host at all. `datadog`, `otelcol`, `filebeat`, `splunk-uf` and
+`telegraf` are pinned by fixtures and by the twelve golden images, where all
+seven are `absent` — the case worth pinning, and not the one that proves a
+parser. The non-root degradation is unmeasured: that host's `/etc/vector` and
+`/etc/fluent-bit` are world-readable, so a `nobody` run would exercise no
+refusal. A container running one of the five would give them what §6.30 asks
+for, the configuration a *package* installs, which is the one thing a fixture
+cannot claim.
+
 Its first run had one `error`: `kernelmodules` answering `error/not_found` where
 `/proc/modules` is simply absent — a legitimate absence reported in the failure
 vocabulary. That is the finding §6.8's third case is written from, and it is

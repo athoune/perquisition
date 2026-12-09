@@ -14,13 +14,13 @@ and how to check it from outside the process in
 
 ## Status
 
-Phase 1 is **feature-complete**: the engine, the contracts and all twenty-nine
+Phase 1 is **feature-complete**: the engine, the contracts and all thirty
 collectors are implemented — the thirteen of the v1 scope plus `machine`
 (`SPECS.md` §6.13), `vpn` (§6.15), `ip` (§6.16), `processes` (§6.17), `containers`
 (§6.18), `supervisors` (§6.19), `accounts` (§6.20), `provenance` (§6.21), `vhosts`
 (§6.22, the five web servers behind one model), `pam` (§6.23), `auditd` (§6.24),
-`ssh` (§6.25), `etcd` (§6.26), `consul` (§6.27), `nomad` (§6.28) and `vault`
-(§6.29). The
+`ssh` (§6.25), `etcd` (§6.26), `consul` (§6.27), `nomad` (§6.28), `vault` (§6.29) and
+`observability` (§6.30, seven telemetry agents behind one model). The
 write-and-socket contract of §1.2/§11 is a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What

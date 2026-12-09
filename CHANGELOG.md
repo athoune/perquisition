@@ -8,6 +8,18 @@ live in `DATA-CHANGELOG.md`.
 Entries written before the 2026-12-09 split refer to `SPECS.md` §11.1, which
 is now `COVERAGE.md`.
 
+Changes in v0.31: §6.30 adds `observability` — the telemetry agents a host runs
+(Vector, Fluent Bit, Telegraf, the OpenTelemetry Collector, Filebeat, the Datadog
+Agent, the Splunk Universal Forwarder) — with what each one reads, where the data
+leaves, and which endpoints it exposes. The section states two rules the rest of
+this document now points back to: *declarations, not observation* (what the file
+says, plus a `Stat`; the process and the sockets stay §6.17's and §6.9's), and
+*on this host the path, off this host the shape* — `outputs[].target` names a
+local file or socket and nothing else, so no third party's address reaches the
+payload. `internal/tomlconf` lands with it (§8's allowlist does not move:
+Vector and Telegraf are TOML by default). The first live host found a real
+pipeline and three defects (#97); `COVERAGE.md` carries the run.
+
 Changes in v0.30: §6.29 is exercised against a real Vault — Vault 2.2.2 in the
 official `hashicorp/vault` container, live and through `--root`, as the image's own
 user and as root — and the run corrected a claim rather than adding a field. The
