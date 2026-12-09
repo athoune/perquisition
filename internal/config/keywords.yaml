@@ -663,3 +663,76 @@ nomad:
     max_config_bytes: 65536
     max_dir_entries: 1024          # the allocation directory count
     max_unmapped: 256
+
+observability:
+  # The telemetry agents a host runs (SPECS.md 6.30). Every entry below is a
+  # packaging convention consulted on every host, so "absent" and "not looked at"
+  # stay two findings. `main` is the file the engine loads, `dirs` is a root it
+  # also enumerates (a `conf.d`, a `modules.d`), `evidence` is the binary that
+  # proves the agent is installed when no declaration answered — an operator who
+  # starts `vector --config /opt/x.toml` must not read as "no agent here".
+  #
+  # PROVISIONAL until the engine branch owns it: each ladder below is a
+  # packaging claim from the vendor's documentation, not a measurement, and the
+  # branch that implements one engine verifies its own row against that vendor's
+  # packaging before it merges. A wrong path here is a false `absent`, which
+  # AGENTS.md rule 8 forbids as much as a wrong positive.
+  budget:
+    max_config_files: 64
+    max_config_bytes: 65536        # ReadFileLimited; a truncated read is published as such
+    max_include_depth: 8           # a conf.d glob, a pipelines.yml path, a .d directory
+    max_declarations: 512
+    max_glob_entries: 64           # matches one declared input pattern publishes
+    max_glob_files: 1024           # files one expansion examines: separate on purpose
+    max_glob_depth: 8              # below the pattern's static prefix; `**` uses it too
+    max_stat_paths: 512            # Stat calls for inputs[].exists; exhausting it is ours
+
+  fluent-bit:
+    main: [/etc/fluent-bit/fluent-bit.conf]
+    dirs: [/etc/fluent-bit/conf.d]
+    evidence: [/usr/bin/fluent-bit, /opt/fluent-bit/bin/fluent-bit]
+
+  splunk-uf:
+    # The Universal Forwarder, not Splunk Enterprise: `etc/system/` is the
+    # operator's surface and `etc/apps/*/local/` is what a deployment pushes.
+    main:
+      - /opt/splunkforwarder/etc/system/local/inputs.conf
+      - /opt/splunkforwarder/etc/system/local/outputs.conf
+    dirs: [/opt/splunkforwarder/etc/system/local]
+    evidence: [/opt/splunkforwarder/bin/splunkd, /opt/splunkforwarder/bin/splunk]
+
+  datadog:
+    main:
+      - /etc/datadog-agent/datadog.yaml
+      - /etc/datadog-agent/system-probe.yaml
+    # conf.d holds `<check>.d/conf.yaml` beside the `.example` and `.default`
+    # files a package ships: the disabled declarations are published with
+    # enabled: false, never dropped.
+    dirs: [/etc/datadog-agent/conf.d]
+    evidence: [/usr/bin/datadog-agent, /opt/datadog-agent/bin/agent/agent]
+
+  otelcol:
+    # Two distributions ship two different paths, and one host has one of them.
+    main:
+      - /etc/otelcol/config.yaml
+      - /etc/otelcol-contrib/config.yaml
+    evidence: [/usr/bin/otelcol, /usr/bin/otelcol-contrib]
+
+  filebeat:
+    main: [/etc/filebeat/filebeat.yml]
+    # modules.d/*.yml ships with `enabled: false`: a packaged module is a
+    # declaration that is not in force, which is the finding, not noise.
+    dirs: [/etc/filebeat/modules.d]
+    evidence: [/usr/share/filebeat/bin/filebeat, /usr/bin/filebeat]
+
+  vector:
+    # Vector's default is a glob over /etc/vector/*.toml, so the directory is
+    # the real entry point and vector.toml is one file in it.
+    main: [/etc/vector/vector.toml, /etc/vector/vector.yaml]
+    dirs: [/etc/vector]
+    evidence: [/usr/bin/vector, /usr/local/bin/vector]
+
+  telegraf:
+    main: [/etc/telegraf/telegraf.conf]
+    dirs: [/etc/telegraf/telegraf.d]
+    evidence: [/usr/bin/telegraf, /usr/local/bin/telegraf]

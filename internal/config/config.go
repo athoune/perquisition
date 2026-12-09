@@ -45,6 +45,10 @@ type Keywords struct {
 	Consul      Consul      `yaml:"consul"`
 	Vault       Vault       `yaml:"vault"`
 	Nomad       Nomad       `yaml:"nomad"`
+	// Observability is the telemetry agents' ladder (SPECS.md §6.30). One
+	// Ladder per engine: the entry points it loads, the directories it also
+	// reads, and the binaries that prove it is installed.
+	Observability Observability `yaml:"observability"`
 }
 
 // Exec is the policy of the exec helper.
@@ -563,6 +567,53 @@ type NomadBudget struct {
 	MaxUnmapped    int   `yaml:"max_unmapped"`
 }
 
+// Observability is the `observability` collector's configuration (SPECS.md
+// §6.30). One Ladder per engine, and the budget is the platform's: every engine
+// branch reads it through the shared scope, so two engines cannot disagree about
+// what "the file budget" means.
+//
+// The struct is typed rather than a map so that `validate` can refuse a ladder
+// that would look nowhere and answer `ok` — the failure the etcd block's
+// validation exists for. The cost is that a new engine needs one field here, and
+// that is deliberate: it is a platform edit, made once, before the engine
+// branch exists (AGENTS.md's *one collector with several grammars*).
+type Observability struct {
+	Budget    ObservabilityBudget `yaml:"budget"`
+	FluentBit Ladder              `yaml:"fluent-bit"`
+	SplunkUF  Ladder              `yaml:"splunk-uf"`
+	Datadog   Ladder              `yaml:"datadog"`
+	Otelcol   Ladder              `yaml:"otelcol"`
+	Filebeat  Ladder              `yaml:"filebeat"`
+	Vector    Ladder              `yaml:"vector"`
+	Telegraf  Ladder              `yaml:"telegraf"`
+}
+
+// Ladder is one engine's packaging: the entry points the agent loads, the
+// directories it also reads, and the binaries that prove it is installed when no
+// declaration answered. It is a list of conventions, not a discovery mechanism:
+// a declaration passed on the command line lives in argv, which §6.1 refuses —
+// hence `evidence`, so an installed agent is never published as absent.
+type Ladder struct {
+	Main     []string `yaml:"main"`
+	Dirs     []string `yaml:"dirs"`
+	Evidence []string `yaml:"evidence"`
+}
+
+// ObservabilityBudget bounds every read the collector makes. MaxGlobFiles is
+// separate from MaxGlobEntries on purpose: a declared pattern under a busy
+// directory examines many files and matches few, and one number cannot bound
+// both without lying about which limit was hit.
+type ObservabilityBudget struct {
+	MaxConfigFiles  int   `yaml:"max_config_files"`
+	MaxConfigBytes  int64 `yaml:"max_config_bytes"`
+	MaxIncludeDepth int   `yaml:"max_include_depth"`
+	MaxDeclarations int   `yaml:"max_declarations"`
+	MaxGlobEntries  int   `yaml:"max_glob_entries"`
+	MaxGlobFiles    int   `yaml:"max_glob_files"`
+	MaxGlobDepth    int   `yaml:"max_glob_depth"`
+	MaxStatPaths    int   `yaml:"max_stat_paths"`
+}
+
 // Duration is a time.Duration that unmarshals from "15s".
 type Duration time.Duration
 
@@ -688,6 +739,9 @@ func (k *Keywords) validate() error {
 		return err
 	}
 	if err := k.Nomad.validate(); err != nil {
+		return err
+	}
+	if err := k.Observability.validate(); err != nil {
 		return err
 	}
 	return nil
@@ -821,6 +875,58 @@ func (n *Nomad) validate() error {
 	}
 	if len(n.Evidence.Binaries) == 0 {
 		return fmt.Errorf("config: nomad.evidence.binaries is empty; an installed agent whose -config is argv would read as absent")
+	}
+	return nil
+}
+
+// validate refuses an observability block whose budget would read nothing, or
+// whose ladder has neither an entry point nor a directory to enumerate: that
+// engine would answer `ok` about a host it never looked at. `evidence` may be
+// empty, because a build without a binary ladder is a smaller answer, not a
+// wrong one — the engine then reads as "nothing here", which is what the ladder
+// says.
+func (o *Observability) validate() error {
+	budgets := []struct {
+		name string
+		val  int64
+	}{
+		{"max_config_files", int64(o.Budget.MaxConfigFiles)},
+		{"max_config_bytes", o.Budget.MaxConfigBytes},
+		{"max_include_depth", int64(o.Budget.MaxIncludeDepth)},
+		{"max_declarations", int64(o.Budget.MaxDeclarations)},
+		{"max_glob_entries", int64(o.Budget.MaxGlobEntries)},
+		{"max_glob_files", int64(o.Budget.MaxGlobFiles)},
+		{"max_glob_depth", int64(o.Budget.MaxGlobDepth)},
+		{"max_stat_paths", int64(o.Budget.MaxStatPaths)},
+	}
+	for _, b := range budgets {
+		if b.val <= 0 {
+			return fmt.Errorf("config: observability.budget.%s must be positive (a zero budget reads nothing)", b.name)
+		}
+	}
+	if o.Budget.MaxGlobFiles < o.Budget.MaxGlobEntries {
+		return fmt.Errorf("config: observability.budget.max_glob_files is below max_glob_entries; the walk would stop before the published cap and every expansion would report truncated")
+	}
+	for _, l := range []struct {
+		engine string
+		ladder Ladder
+	}{
+		{"fluent-bit", o.FluentBit},
+		{"splunk-uf", o.SplunkUF},
+		{"datadog", o.Datadog},
+		{"otelcol", o.Otelcol},
+		{"filebeat", o.Filebeat},
+		{"vector", o.Vector},
+		{"telegraf", o.Telegraf},
+	} {
+		if len(l.ladder.Main) == 0 && len(l.ladder.Dirs) == 0 {
+			return fmt.Errorf("config: observability.%s has no main file and no directory; the collector would look nowhere and answer ok", l.engine)
+		}
+		for _, p := range append(append([]string{}, l.ladder.Main...), l.ladder.Dirs...) {
+			if !strings.HasPrefix(p, "/") {
+				return fmt.Errorf("config: observability.%s path %q must be absolute", l.engine, p)
+			}
+		}
 	}
 	return nil
 }
