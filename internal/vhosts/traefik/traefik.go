@@ -103,7 +103,7 @@ func (p *parser) Discover(env *vhosts.Env) []*vhosts.Instance {
 	var main []string
 	for _, c := range env.Cfg.Traefik.Static {
 		if _, err := env.Root.Stat(c); err != nil {
-			out := outcomeOf(err)
+			out := vhosts.OutcomeOf(err)
 			env.Record(c, out, "")
 			if out != vhosts.OutcomeAbsent {
 				main = append(main, c)
@@ -285,7 +285,7 @@ func (r *run) collect() {
 	// other broken document.
 	data, err := r.scope.ReadFile(chosen)
 	if err != nil {
-		r.publish(outcomeOf(err))
+		r.publish(vhosts.OutcomeOf(err))
 		return
 	}
 
@@ -325,7 +325,7 @@ func (r *run) consultStaticLadder() []string {
 	var existing []string
 	for _, p := range r.cfg.Traefik.Static {
 		if _, err := r.scope.Root().Stat(p); err != nil {
-			r.addSource(p, outcomeOf(err), nil)
+			r.addSource(p, vhosts.OutcomeOf(err), nil)
 			if !errors.Is(err, fs.ErrNotExist) {
 				// A path we could not even stat is not a path that is absent:
 				// the static configuration may be there and out of reach.
@@ -465,7 +465,7 @@ func (r *run) readDynamic(endpoints []string) {
 	for _, endpoint := range endpoints {
 		info, err := r.scope.Root().Stat(endpoint)
 		if err != nil {
-			r.addSource(endpoint, outcomeOf(err), vhosts.Ptr("the configured file-provider endpoint"))
+			r.addSource(endpoint, vhosts.OutcomeOf(err), vhosts.Ptr("the configured file-provider endpoint"))
 			r.addProblem(codeForRead(err), fmt.Sprintf(
 				"the traefik file provider names %s, which could not be read (%v), so its dynamic configuration was not read",
 				vhosts.RelativePath(endpoint), err))
@@ -478,7 +478,7 @@ func (r *run) readDynamic(endpoints []string) {
 
 		entries, err := r.scope.Root().ReadDir(endpoint)
 		if err != nil {
-			r.addSource(endpoint, outcomeOf(err), vhosts.Ptr("the file provider directory could not be listed"))
+			r.addSource(endpoint, vhosts.OutcomeOf(err), vhosts.Ptr("the file provider directory could not be listed"))
 			r.addProblem(codeForRead(err), fmt.Sprintf(
 				"the traefik file provider directory %s could not be listed: %v", vhosts.RelativePath(endpoint), err))
 			continue
@@ -681,17 +681,6 @@ func hasDynamicExtension(name string) bool {
 }
 
 func isTOML(p string) bool { return strings.HasSuffix(strings.ToLower(p), ".toml") }
-
-func outcomeOf(err error) string {
-	switch {
-	case errors.Is(err, fs.ErrPermission):
-		return vhosts.OutcomeDenied
-	case errors.Is(err, fs.ErrNotExist):
-		return vhosts.OutcomeAbsent
-	default:
-		return vhosts.OutcomeFailed
-	}
-}
 
 // codeForRead names the cause, never the host: a refused file is a permission
 // problem, anything else leaves the answer incomplete.

@@ -33,9 +33,7 @@
 package caddy
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"path"
 	"sort"
@@ -107,7 +105,7 @@ func (p *parser) Discover(env *vhosts.Env) []*vhosts.Instance {
 	var main []string
 	for _, c := range append(append([]string{}, env.Cfg.Caddy.Autosave...), env.Cfg.Caddy.Caddyfile...) {
 		if _, err := env.Root.Stat(c); err != nil {
-			out := outcomeOf(err)
+			out := vhosts.OutcomeOf(err)
 			// A refused stat proves caddy exists only when its own directory
 			// answered (vhosts.Env.DirAnswers). caddy's autosave ladder starts
 			// at /root/.config/caddy/, and /root is 0700 on every stock host:
@@ -314,18 +312,6 @@ func keyOf(l vhosts.Listen) listenKey {
 		socket = *l.Socket
 	}
 	return listenKey{address: l.Address, port: portNumber(l.Port), proto: l.Proto, socket: socket}
-}
-
-// outcomeOf maps a read error onto §6.13's closed vocabulary.
-func outcomeOf(err error) string {
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return vhosts.OutcomeAbsent
-	case errors.Is(err, fs.ErrPermission):
-		return vhosts.OutcomeDenied
-	default:
-		return vhosts.OutcomeFailed
-	}
 }
 
 // errDetail is the sentence sources[].detail carries. It is the wrapper's own

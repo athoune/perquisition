@@ -19,6 +19,12 @@
 // `virtual_hosts[]` from the rows the parsers produced.
 package vhosts
 
+import (
+	"errors"
+
+	"github.com/athoune/perquisition/internal/outcomes"
+)
+
 // The engines, in the order their parsers are reported. The list is closed:
 // Phase 2 branches on `servers[].engine`, so a new value is a schema decision.
 const (
@@ -87,15 +93,26 @@ const (
 // Outcomes of `sources[]`, the closed vocabulary §6.13 defined and this
 // collector reuses. `unparsable` covers our own truncated read too: the file
 // was read, but not completely, and the detail names the budget (AGENTS.md 8 —
-// a limit of ours is never dressed as a property of the host).
+// a limit of ours is never dressed as a property of the host). The values are
+// owned by internal/outcomes.
 const (
-	OutcomeRead         = "read"
-	OutcomeAbsent       = "absent"
-	OutcomeDenied       = "denied"
-	OutcomeUnparsable   = "unparsable"
-	OutcomeNotAttempted = "not_attempted"
-	OutcomeFailed       = "failed"
+	OutcomeRead         = outcomes.Read
+	OutcomeAbsent       = outcomes.Absent
+	OutcomeDenied       = outcomes.Denied
+	OutcomeUnparsable   = outcomes.Unparsable
+	OutcomeNotAttempted = outcomes.NotAttempted
+	OutcomeFailed       = outcomes.Failed
 )
+
+// OutcomeOf classifies the error of one read against the audited tree. A budget
+// sentinel is `not_attempted`: the tier was skipped by our own cap, not by the
+// host. Everything else is internal/outcomes' mapping.
+func OutcomeOf(err error) string {
+	if errors.Is(err, ErrBudget) {
+		return OutcomeNotAttempted
+	}
+	return outcomes.Of(err)
+}
 
 // Who renews a certificate. `managed_by` is null when the configuration does
 // not say, which is the honest default rather than a guess.

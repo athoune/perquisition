@@ -72,7 +72,7 @@ func (p *parser) Discover(env *vhosts.Env) []*vhosts.Instance {
 
 	for _, name := range env.Cfg.Haproxy.Main {
 		if _, err := env.Root.Stat(name); err != nil {
-			out := outcomeOf(err)
+			out := vhosts.OutcomeOf(err)
 			env.Record(name, out, "")
 			if out != vhosts.OutcomeAbsent {
 				// Present but refused: haproxy is here and we cannot see it.
@@ -98,7 +98,7 @@ func (p *parser) Discover(env *vhosts.Env) []*vhosts.Instance {
 
 		entries, err := env.Root.ReadDir(dir)
 		if err != nil {
-			out := outcomeOf(err)
+			out := vhosts.OutcomeOf(err)
 			env.Record(dir, out, "")
 			if out != vhosts.OutcomeAbsent {
 				pending = append(pending, vhosts.Issue{Outcome: out, Path: dir,
@@ -665,19 +665,6 @@ func sortRules(rules []vhosts.Rule) {
 		}
 		return rules[i].Verbatim < rules[j].Verbatim
 	})
-}
-
-// outcomeOf maps a filesystem error onto the §6.13 vocabulary. A denial is not
-// an absence, and an absence is not a failure.
-func outcomeOf(err error) string {
-	switch {
-	case errors.Is(err, fs.ErrPermission):
-		return vhosts.OutcomeDenied
-	case errors.Is(err, fs.ErrNotExist):
-		return vhosts.OutcomeAbsent
-	default:
-		return vhosts.OutcomeFailed
-	}
 }
 
 // statPath reports whether a configured secret path exists, and whether the
