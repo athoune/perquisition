@@ -2,16 +2,16 @@
   "schema_version": "1.0.0",
   "probe": {
     "name": "perquisition",
-    "version": "0.13.0",
-    "commit": "9fbf527",
-    "built_at": "2026-12-09T08:11:11Z",
-    "config_sha256": "4efd75880e8a1f8b66647d46007da40d8ed3047487bb6c28b5e0e159463518c2"
+    "version": "0.14.0",
+    "commit": "21b1754",
+    "built_at": "2026-12-09T17:57:31Z",
+    "config_sha256": "d3fe4d1f338be6fe900ac3155b03f771b090f5a4475394d5505a2cdaf9194ed3"
   },
   "audit": {
     "id": "00000000-0000-4000-8000-000000000001",
     "mode": "offline",
-    "started_at": "2026-12-09T08:11:13.918Z",
-    "finished_at": "2026-12-09T08:11:13.923Z",
+    "started_at": "2026-12-09T17:57:33.732Z",
+    "finished_at": "2026-12-09T17:57:33.737Z",
     "duration_ms": 4,
     "hostname": "fixture",
     "machine_id": null,
@@ -66,6 +66,7 @@
       "machine",
       "network",
       "nomad",
+      "observability",
       "openrc",
       "packages",
       "pam",
@@ -279,7 +280,7 @@
           "message": "offline mode: /proc/cmdline describes a running kernel and was not read"
         }
       ],
-      "duration_ms": 1,
+      "duration_ms": 0,
       "data": null
     },
     "consul": {
@@ -416,6 +417,180 @@
       "duration_ms": 0,
       "data": null
     },
+    "observability": {
+      "status": "ok",
+      "error": null,
+      "duration_ms": 0,
+      "data": {
+        "agents": [],
+        "inputs": [],
+        "filters": [],
+        "outputs": [],
+        "overrides": [],
+        "sources": [
+          {
+            "source": "config",
+            "path": "etc/datadog-agent/conf.d",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/datadog-agent/datadog.yaml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/datadog-agent/system-probe.yaml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/filebeat/filebeat.yml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/filebeat/modules.d",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/fluent-bit/conf.d",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/fluent-bit/fluent-bit.conf",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/otelcol-contrib/config.yaml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/otelcol/config.yaml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/telegraf/telegraf.conf",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/telegraf/telegraf.d",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/vector",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/vector/vector.toml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "etc/vector/vector.yaml",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "opt/datadog-agent/bin/agent/agent",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "opt/fluent-bit/bin/fluent-bit",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "opt/splunkforwarder/bin/splunk",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "opt/splunkforwarder/bin/splunkd",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "opt/splunkforwarder/etc/apps",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "opt/splunkforwarder/etc/system/local",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "opt/splunkforwarder/etc/system/local/inputs.conf",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "opt/splunkforwarder/etc/system/local/outputs.conf",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/bin/datadog-agent",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/bin/filebeat",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/bin/fluent-bit",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/bin/otelcol",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/bin/otelcol-contrib",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/bin/telegraf",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/bin/vector",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/local/bin/telegraf",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/local/bin/vector",
+            "outcome": "absent"
+          },
+          {
+            "source": "config",
+            "path": "usr/share/filebeat/bin/filebeat",
+            "outcome": "absent"
+          }
+        ]
+      }
+    },
     "openrc": {
       "status": "skipped",
       "error": {
@@ -525,7 +700,7 @@
         "code": "not_found",
         "message": "no PAM configuration on this host (checked etc/pam.d, usr/lib/pam.d, usr/share/pam/pam.d, etc/pam.conf)"
       },
-      "duration_ms": 0,
+      "duration_ms": 1,
       "data": null
     },
     "processes": {
@@ -759,7 +934,7 @@
     "vpn": {
       "status": "ok",
       "error": null,
-      "duration_ms": 1,
+      "duration_ms": 0,
       "data": {
         "technologies": [],
         "sources": [
