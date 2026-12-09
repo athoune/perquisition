@@ -505,27 +505,84 @@ func TestStaticWithoutProviders(t *testing.T) {
 	}
 }
 
-// TestTOMLIsOurLimit: a .toml static file is valid TOML that this build cannot
-// read. The reason must name the probe's limit, never the host (§1.3, rule 8).
-func TestTOMLIsOurLimit(t *testing.T) {
+// TestTOMLStaticIsRead: Traefik accepts TOML for its static configuration, and
+// a `.toml` file is now converted rather than refused. The declarations must be
+// the same ones the YAML spelling produces: the format is not the fact.
+func TestTOMLStaticIsRead(t *testing.T) {
 	out := collect(t, map[string]string{
-		"/etc/traefik/traefik.toml": "[entryPoints]\n  [entryPoints.web]\n    address = \":80\"\n",
+		"/etc/traefik/traefik.toml": `
+[entryPoints.web]
+  address = ":80"
+
+[providers.file]
+  directory = "/etc/traefik/conf"
+
+[providers.etcd]
+  endpoints = ["127.0.0.1:2379"]
+`,
+		"/etc/traefik/conf/app.yml": `http:
+  routers:
+    app:
+      rule: Host(` + "`" + `app.example.com` + "`" + `)
+      service: app
+`,
 	})
 
-	if !hasProblem(out, engine.CodeUnsupported) {
-		t.Fatalf("problems = %+v, want unsupported", out.Problems)
+	if len(out.Servers) != 1 {
+		t.Fatalf("servers = %+v, want one instance", out.Servers)
+	}
+	if got := out.Servers[0].Outcome; got != vhosts.OutcomeRead {
+		t.Fatalf("outcome = %q, want read", got)
+	}
+	want := []string{"etc/traefik/conf/app.yml", "etc/traefik/traefik.toml"}
+	if strings.Join(out.Servers[0].ConfigPaths, ",") != strings.Join(want, ",") {
+		t.Fatalf("config_paths = %v, want %v", out.Servers[0].ConfigPaths, want)
+	}
+	if len(out.Providers) != 2 {
+		t.Fatalf("providers = %+v, want file and etcd from the TOML static file", out.Providers)
+	}
+	byType := map[string]vhosts.Provider{}
+	for _, p := range out.Providers {
+		byType[p.Type] = p
+	}
+	if file, ok := byType["file"]; !ok || !file.Observable || strings.Join(file.Endpoints, ",") != "etc/traefik/conf" {
+		t.Fatalf("file provider = %+v, want the declared directory", file)
+	}
+	if etcd, ok := byType["etcd"]; !ok || etcd.Observable || strings.Join(etcd.Endpoints, ",") != "127.0.0.1:2379" {
+		t.Fatalf("etcd provider = %+v, want unobservable at the declared endpoint", etcd)
+	}
+	// The entry point came from `[entryPoints.web]`, so the router is on :80.
+	app := hostNamed(t, out, `Host(`+"`"+`app.example.com`+"`"+`)`)
+	if len(app.Listen) != 1 || app.Listen[0].Port == nil || *app.Listen[0].Port != 80 {
+		t.Fatalf("listen = %+v, want the TOML-declared :80", app.Listen)
+	}
+}
+
+// TestTOMLOutsideTheSubsetIsRefused: the reader has a subset, and a construct
+// outside it stops the whole file with the line named — never a half-published
+// provider list (§6.22's rule for a half-parsed document).
+func TestTOMLOutsideTheSubsetIsRefused(t *testing.T) {
+	out := collect(t, map[string]string{
+		"/etc/traefik/traefik.toml": "[entryPoints.web]\naddress = \":80\"\ncreated = 1979-05-27T07:32:00Z\n",
+	})
+
+	if !hasProblem(out, engine.CodeParseFailed) {
+		t.Fatalf("problems = %+v, want parse_error naming the TOML construct", out.Problems)
 	}
 	for _, p := range out.Problems {
-		if strings.Contains(strings.ToLower(p.Message), "invalid") || strings.Contains(p.Message, "is not valid") {
+		if strings.Contains(p.Message, "invalid") || strings.Contains(p.Message, "is not valid") {
 			t.Errorf("problem blames the host: %q", p.Message)
 		}
 	}
 	src := sourceAt(t, out, "etc/traefik/traefik.toml")
-	if src.Outcome != vhosts.OutcomeUnparsable || src.Detail == "" {
-		t.Fatalf("source = %+v, want unparsable with a reason", src)
+	if src.Outcome != vhosts.OutcomeUnparsable {
+		t.Fatalf("source = %+v, want unparsable", src)
 	}
-	if !strings.Contains(src.Detail, "this build") {
-		t.Errorf("detail = %q, want the limit named as ours", src.Detail)
+	if !strings.Contains(src.Detail, "TOML") {
+		t.Errorf("detail = %q, want the grammar named as the reader's subset", src.Detail)
+	}
+	if len(out.Providers) != 0 {
+		t.Errorf("providers = %+v, want none: the file was not half-published", out.Providers)
 	}
 }
 
