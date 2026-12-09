@@ -25,7 +25,7 @@ write-and-socket contract of §1.2/§11 is a gate (`make write-contract`): a
 full live audit under `strace` performs no write-capable syscall, creates no
 socket family besides `AF_UNIX` and `AF_NETLINK`, and executes no shell. What
 is missing before a release is **live coverage, not code**: the fixtures pin
-what a filesystem and a container image can show, and `SPECS.md` §11.1 keeps, as
+what a filesystem and a container image can show, and `COVERAGE.md` keeps, as
 a ledger, the hosts and images that would exercise what they cannot.
 
 A first live pass has been run by hand (2026-11-27: one arm64 host, systemd
@@ -39,7 +39,7 @@ IPv6 literals, hex netmasks, and a bare `scopeid` read as an RT_SCOPE byte —
 all three fixed. §11's golden runs are that gate now (`make golden STRICT=1`:
 six images, root and unprivileged, on amd64 in CI, with the arm64 baselines
 compared from an arm64 host); what they cannot reach — a real service manager,
-a non-root run on a hardened tree, an rpm host — is the ledger of §11.1, not a
+a non-root run on a hardened tree, an rpm host — is the ledger of `COVERAGE.md`, not a
 missing gate.
 
 A third pass (2026-11-29, Ubuntu 26.04, arm64, root, all twenty collectors)
@@ -49,7 +49,7 @@ also caught two defects — `atjobs`/`atspool` read as crontabs, and an entry
 budget applied to the raw `/tmp` listing instead of the filtered one. Both
 were fixed and the pass was re-run on the same host: the spool defect is gone
 from the new output, while the budget one cannot be observed on a host that
-never reaches the cap and still rests on its test. `SPECS.md` §11.1 keeps the
+never reaches the cap and still rests on its test. `COVERAGE.md` keeps the
 ledger of what a host actually exercised and what only fixtures have, because
 the two are not the same claim.
 
@@ -246,8 +246,12 @@ internal/facts/            cross-collector facts (init detection)
 internal/collect/<name>/   one package per collector — the unit of parallel work
 internal/collect/all/      the single list of collectors (blank imports)
 internal/pkgdb/            package-database parsers, owned by `packages`
+internal/dockerapi/        the one Docker HTTP client over its unix socket (§6.10, §6.18)
 internal/hclconf/          the bounded HCL/JSON reader for HashiCorp agent files (§6.27)
+internal/svc/              init and declared services for a root: "/" or a container's (§6.18)
+internal/buildinfo/        build identity (version, commit, date), injected by ldflags
 internal/vhosts/           the vhosts model, plus one parser package per web server (§6.22)
+SPECS.md                   the contract; CHANGELOG.md is its history, COVERAGE.md the live-evidence ledger
 docs/                      verification guide: what the binary does, how to check it
 scripts/                   CI helpers: the strace write/socket contract (host script + container wrapper)
 ```

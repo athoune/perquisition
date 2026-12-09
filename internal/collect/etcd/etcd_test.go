@@ -178,7 +178,7 @@ func TestDebianEvidenceOnly(t *testing.T) {
 
 // TestStaticPodIsDetectedAndNotParsed: a kubeadm control plane is not this
 // collector's, and "no etcd here" would be a lie. The tree is the one a live
-// kubeadm node answered with on 2026-12-06 (SPECS.md §11.1): no packaged
+// kubeadm node answered with on 2026-12-06 (COVERAGE.md): no packaged
 // configuration anywhere on the ladder, the manifest in /etc/kubernetes, and
 // /var/lib/etcd holding the member's state — which this collector names as
 // evidence and does not enter.
