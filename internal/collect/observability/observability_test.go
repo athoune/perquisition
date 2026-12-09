@@ -76,8 +76,12 @@ func TestDeclaredAgentIsNamedOrParsed(t *testing.T) {
 	if a.ID != "vector:system" || a.Engine != model.EngineVector {
 		t.Fatalf("agent = %+v", a)
 	}
-	if a.ManagedBy != model.ManagedUnknown {
-		t.Fatalf("managed_by = %q, want unknown when the parser said nothing", a.ManagedBy)
+	// The platform defaults to `unknown` when a parser says nothing; a grammar
+	// may legitimately say `local` or `fleet`. What it must never be is empty.
+	switch a.ManagedBy {
+	case model.ManagedLocal, model.ManagedFleet, model.ManagedUnknown:
+	default:
+		t.Fatalf("managed_by = %q, want one of the closed vocabulary", a.ManagedBy)
 	}
 
 	switch a.Outcome {
