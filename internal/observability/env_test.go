@@ -276,6 +276,10 @@ func TestRunFoldsAndSorts(t *testing.T) {
 				Origin: Origin{Path: "/etc/vector/vector.toml", Realpath: "/etc/vector/vector.toml", Line: 20},
 			})
 			glob := "/var/log/app/*.log"
+			inst.Overrides = append(inst.Overrides, Override{
+				Key: "api_key", From: "environment:etc/default/agent",
+				Value: Reference{Kind: RefEnv, Ref: Ptr("API_KEY")},
+			})
 			inst.Inputs = append(inst.Inputs,
 				Input{
 					ID: s.InputID(""), Kind: InputGlob, Path: &glob,
@@ -327,6 +331,10 @@ func TestRunFoldsAndSorts(t *testing.T) {
 		if len(in.Route) != 1 || in.Route[0].Outcome != RouteUnresolved {
 			t.Fatalf("conditional route = %+v, want outcome unresolved", in.Route)
 		}
+	}
+	// An override's owner is stamped by the platform, not by the parser.
+	if len(out.Data.Overrides) != 1 || out.Data.Overrides[0].Agent != "vector:system" {
+		t.Fatalf("overrides = %+v, want the agent id stamped here", out.Data.Overrides)
 	}
 	// The password is published as a form and a reference, never as bytes: the
 	// row must not carry anything but the variable name.

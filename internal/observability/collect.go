@@ -122,7 +122,14 @@ func Run(env *Env, parsers []Parser) Outcome {
 				o.Origin = relativeOrigin(o.Origin)
 				out.Data.Outputs = append(out.Data.Outputs, *o)
 			}
-			out.Data.Overrides = append(out.Data.Overrides, inst.Overrides...)
+			for i := range inst.Overrides {
+				// The owning agent is the platform's to stamp, like every other
+				// row's: a parser that had to write `<engine>:<instance>` by hand
+				// would reimplement the one formula this file owns, and the row
+				// would silently carry an empty agent if it forgot.
+				inst.Overrides[i].Agent = id
+				out.Data.Overrides = append(out.Data.Overrides, inst.Overrides[i])
+			}
 		}
 	}
 

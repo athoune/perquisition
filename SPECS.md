@@ -4911,7 +4911,7 @@ by each parser:
 |---|---|---|---|
 | `fluent-bit` | `/etc/fluent-bit/fluent-bit.conf`, `conf.d/*.conf` | `null`: `-c` lives in ExecStart (§6.1) | section file, space-separated values, repeated sections as arrays |
 | `splunk-uf` | `/opt/splunkforwarder/etc/system/local/{inputs,outputs}.conf` | `disabled = 0/1` is the per-stanza tri-state; the app tree is the deployment's | real INI, stanzas named by the path (`[monitor:///var/log/app.log]`) |
-| `datadog` | `/etc/datadog-agent/datadog.yaml`, `conf.d/<check>.d/conf.yaml` | `.example` and `.default` files beside `conf.yaml` are declarations nothing loads | YAML |
+| `datadog` | `/etc/datadog-agent/datadog.yaml`, `conf.d/<check>.d/conf.yaml` | `.example` is never loaded; a `.default` **is** — it runs unless a regular configuration of the same check carries instances (a logs-only one does not count, the loader's own exception). So `.default` publishes `enabled: true` when it runs and `false` when shadowed | YAML |
 | `otelcol` | `/etc/otelcol/config.yaml`, `/etc/otelcol-contrib/config.yaml` | `null`: the distro's flags are in ExecStart | YAML, `service.pipelines` is the explicit edge list |
 | `filebeat` | `/etc/filebeat/filebeat.yml`, `modules.d/*.yml` | a module file ships `enabled: false` | YAML |
 | `vector` | `/etc/vector/*.toml` (the packaged glob), `vector.toml` | `null`: `--config` is in ExecStart | TOML (`internal/tomlconf`) or YAML |
