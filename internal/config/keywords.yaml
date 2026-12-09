@@ -726,9 +726,13 @@ observability:
     evidence: [/usr/share/filebeat/bin/filebeat, /usr/bin/filebeat]
 
   vector:
-    # Vector's default is a glob over /etc/vector/*.toml, so the directory is
-    # the real entry point and vector.toml is one file in it.
-    main: [/etc/vector/vector.toml, /etc/vector/vector.yaml]
+    # Since 0.34 the packaged unit runs `vector --config
+    # /etc/vector/vector.yaml`, so that is the entry point a Debian/RPM package
+    # writes; vector.toml is what a deployment written before that, or by hand,
+    # keeps. `--config-dir /etc/vector` loads every *.toml/*.yaml in the
+    # directory too, which is why it is enumerated — and why the parser reads it
+    # once per canonical path.
+    main: [/etc/vector/vector.yaml, /etc/vector/vector.toml]
     dirs: [/etc/vector]
     evidence: [/usr/bin/vector, /usr/local/bin/vector]
 
