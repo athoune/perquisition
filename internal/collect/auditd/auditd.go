@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/athoune/perquisition/internal/engine"
+	"github.com/athoune/perquisition/internal/outcomes"
 )
 
 // The audited artifacts. Absolute collector paths, resolved through ctx.Root.
@@ -55,14 +56,15 @@ const (
 
 // The closed outcome vocabulary of §6.24. `offline` and `unsupported` are
 // facts about what was not attempted, and `denied` names a refusal the probe
-// cannot work around — none of them is "absent".
+// cannot work around — none of them is "absent". The shared words come from
+// internal/outcomes.
 const (
-	outcomeRead        = "read"
-	outcomeAbsent      = "absent"
-	outcomeDenied      = "denied"
+	outcomeRead        = outcomes.Read
+	outcomeAbsent      = outcomes.Absent
+	outcomeDenied      = outcomes.Denied
 	outcomeOffline     = "offline"
 	outcomeUnsupported = "unsupported"
-	outcomeFailed      = "failed"
+	outcomeFailed      = outcomes.Failed
 )
 
 // The state vocabulary: one word for Phase 2, one source. It is the kernel's
@@ -518,18 +520,8 @@ func (r *run) withNotes(res *engine.Result) *engine.Result {
 // outcomeOf maps a read error to the closed vocabulary. EACCES is `denied`
 // and anything else is `failed`: a mode-0000 file is unreadable for root too,
 // and "not readable by this user" is a claim about the cause (§6.8's rule).
-func outcomeOf(err error) string {
-	switch {
-	case err == nil:
-		return outcomeRead
-	case errors.Is(err, fs.ErrNotExist):
-		return outcomeAbsent
-	case errors.Is(err, fs.ErrPermission):
-		return outcomeDenied
-	default:
-		return outcomeFailed
-	}
-}
+// ENOTDIR is `absent`: the path cannot exist, which is not a host failure.
+func outcomeOf(err error) string { return outcomes.Of(err) }
 
 // relPath renders a collector path the way every other section does (§6.22):
 // root-relative, so an offline audit and a live one name the same file.
