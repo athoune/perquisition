@@ -24,6 +24,7 @@ import (
 	_ "github.com/athoune/perquisition/internal/collect/machine"
 	_ "github.com/athoune/perquisition/internal/collect/network"
 	_ "github.com/athoune/perquisition/internal/collect/nomad"
+	_ "github.com/athoune/perquisition/internal/collect/observability"
 	_ "github.com/athoune/perquisition/internal/collect/openrc"
 	_ "github.com/athoune/perquisition/internal/collect/packages"
 	_ "github.com/athoune/perquisition/internal/collect/pam"

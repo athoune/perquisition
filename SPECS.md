@@ -1,12 +1,16 @@
 # SPECS — perquisition
 
-Status: draft v0.30 (2026-12-08) — v1 scope is decided and **twenty-nine**
+Status: draft v0.30 (2026-12-08) — v1 scope is decided and **thirty**
 collectors are implemented (`init`, `distribution`, `load`, `ansible`,
 `apparmor`, `network`, `cpu`, `openrc`, `selinux`, `sudo`, `packages`,
 `kernelmodules`, `systemd`, `machine`, `vpn`, `ip`, `processes`, `containers`,
 `accounts`, `provenance`, `supervisors`, `vhosts`, `pam`, `auditd`, `ssh`,
-`etcd`, `consul`, `vault`, `nomad`): engine and contracts are feature-complete,
-and §6.28 and §6.29 are implemented by `collect/nomad` and `collect/vault`.
+`etcd`, `consul`, `vault`, `nomad`, `observability`): engine and contracts are
+feature-complete, and §6.28 and §6.29 are implemented by `collect/nomad` and
+`collect/vault`. `observability` (§6.30) is implemented as a collector — its
+frozen model, its keyword ladder and seven parser packages, one per engine — and
+the seven grammars are the engine branches' work: it answers
+`not_implemented` naming the engine a host runs, never `ok` with an empty list.
 The write-and-socket contract of §11 is a gate in CI (`make write-contract`),
 and so is the golden suite (`make golden STRICT=1`) — on amd64 in CI, with the
 arm64 baselines checked from an arm64 host (§11 says why). What
@@ -4864,6 +4868,227 @@ files, 64 KiB each, one HCL/JSON parse per file, four `Stat`s and two small
 listings per local backend, one 64-byte read for `node-id`. No exec, no walk, no
 dependency: the reader is `internal/hclconf` and the JSON path is stdlib.
 
+### 6.30 Observability agents (`observability`)
+
+**Goal** (per user): the telemetry agents this host runs — `vector`,
+`fluent-bit`, `telegraf`, `otelcol`, `filebeat`, `datadog`, `splunk-uf` — with
+what each one reads, where the data leaves the machine, and which endpoints the
+agent exposes.
+
+**Why one collector and not seven.** The defect §6.18 paid to undo: seven
+`results` keys for one question, seven statuses where one verdict is wanted, and
+seven vocabularies for the same three fields (`inputs`, `outputs`, `endpoints`)
+that the local phase would have to reconcile before it could compare anything.
+The fact *this host reads that path and ships telemetry of that shape* is one
+fact whatever parsed it. The seven engines are seven parser packages behind one
+frozen model (`internal/observability/`, one package per engine, registered from
+`init()`); the collector is the model.
+
+**Why declarations and not observation.** A declaration is a promise: the file
+says the agent reads `/var/log/app.log`; the kernel says whether the process
+exists (`processes` §6.17) and which sockets are open (`network` §6.9). §3.1
+forbids the join here. The split is the whole value: **configured to ship a file
+that does not exist** is the finding, and `inputs[].exists` is what makes it
+computable. A collector that published `shipping: true` because the configuration
+file exists would publish it about an agent that has been crash-looping since
+Tuesday. `supervisors` (§6.19) and `vhosts` (§6.22) draw the same line.
+
+**On this host, the path; off this host, the shape.** The audit is not a copy of
+the operator's vendor relationship. A local destination — a file sink's path, a
+unix socket — is a fact about the audited machine and is published root-relative.
+A remote collector's address is a fact about a third party: `outputs[].target` is
+`null` there, `target_scope: "offhost"` says why, and no hostname, IP or URL of
+anything off this host reaches the JSON. What survives is the audit-grade half —
+`kind`, `protocol`, `tls`, and `auth` as a form — which answers *does telemetry
+leave this machine, unauthenticated, in clear text* without naming who receives
+it. This is the same discipline §6.15 applies to secret material, applied to the
+address.
+
+**The seven ladders**, entry points in `keywords.observability`, the rest derived
+by each parser:
+
+| Engine | Declaration | `enabled`/`in_force` evidence | Grammar |
+|---|---|---|---|
+| `fluent-bit` | `/etc/fluent-bit/fluent-bit.conf`, `conf.d/*.conf` | `null`: `-c` lives in ExecStart (§6.1) | section file, space-separated values, repeated sections as arrays |
+| `splunk-uf` | `/opt/splunkforwarder/etc/system/local/{inputs,outputs}.conf` | `disabled = 0/1` is the per-stanza tri-state; the app tree is the deployment's | real INI, stanzas named by the path (`[monitor:///var/log/app.log]`) |
+| `datadog` | `/etc/datadog-agent/datadog.yaml`, `conf.d/<check>.d/conf.yaml` | `.example` is never loaded; a `.default` **is** — it runs unless a regular configuration of the same check carries instances (a logs-only one does not count, the loader's own exception). So `.default` publishes `enabled: true` when it runs and `false` when shadowed | YAML |
+| `otelcol` | `/etc/otelcol/config.yaml`, `/etc/otelcol-contrib/config.yaml` | `null`: the distro's flags are in ExecStart | YAML, `service.pipelines` is the explicit edge list |
+| `filebeat` | `/etc/filebeat/filebeat.yml`, `modules.d/*.yml` | a module file ships `enabled: false` | YAML |
+| `vector` | `/etc/vector/*.toml` (the packaged glob), `vector.toml` | `null`: `--config` is in ExecStart | TOML (`internal/tomlconf`) or YAML |
+| `telegraf` | `/etc/telegraf/telegraf.conf`, `telegraf.d/*.conf` | `null`: `--config`/`--config-directory` are in ExecStart | TOML (`internal/tomlconf`) |
+
+**Data**:
+
+```jsonc
+{
+  "agents": [                            // sorted by (engine, instance)
+    { "id": "vector:system",             // <engine>:<instance>, the FK used below
+      "engine": "vector", "instance": "system", "layout": "upstream",
+      "config_paths": ["etc/vector/vector.toml"],
+      "outcome": "read",                 // §6.13's vocabulary
+      "managed_by": "local",             // local|fleet|unknown
+      "in_force": null,                  // true|false|null: is this the file the daemon loads?
+      "endpoints": [                     // sorted by (kind, address, port); declared only
+        { "kind": "api", "address": "127.0.0.1", "port": 8686,
+          "socket": null, "tls": false, "raw": "api.address = \"127.0.0.1:8686\"" } ],
+      "evidence": [],                    // sorted by (kind, path): binaries proving an agent
+                                         // whose declaration is in an argv we may not read
+      "counts": { "inputs": 2, "filters": 0, "outputs": 1 } }
+  ],
+  "inputs": [                            // sorted by id
+    { "id": "vector:system:input:app",   // <engine>:<instance>:input:<name>, allocated here
+      "agent": "vector:system",
+      "kind": "glob",                    // file|glob|journal|socket|agent|exec|cloud|unknown
+      "path": "/var/log/app/*.log",      // verbatim as declared; null for every other kind
+      "exists": null,                    // file only: a Stat, never a read
+      "matches": { "outcome": "read", "count": 7, "paths": ["var/log/app/a.log"],
+                   "truncated": false }, // globs only: the bounded expansion
+      "socket": null,                    // kind=socket: {proto, address, port, socket}
+      "format": "json", "tags": ["app"],
+      "enabled": true,                   // tri-state
+      "route": [                         // the edges, in §3.1's sense
+        { "to": ["vector:system:output:loki"], "filters": [],
+          "condition": null, "outcome": "resolved" } ],   // resolved|unresolved|dropped
+      "origin": { "path": "etc/vector/vector.toml", "realpath": "etc/vector/vector.toml",
+                  "line": 12 } }
+  ],
+  "filters": [                           // sorted by id; the plugin's name, never its body
+    { "id": "vector:system:filter:redact", "agent": "vector:system",
+      "kind": "remap", "name": "redact" } ],
+  "outputs": [                           // sorted by id
+    { "id": "vector:system:output:loki", "agent": "vector:system",
+      "kind": "network",                 // network|file|discard|agent|unknown
+      "target": null,                    // a LOCAL path or "unix:/…"; null off this host
+      "target_scope": "offhost",         // local|offhost|unknown|none
+      "protocol": "loki",
+      "auth": { "kind": "env", "ref": "LOKI_PASSWORD", "present": true },
+      "tls": true, "enabled": true,
+      "origin": { "path": "etc/vector/vector.toml", "realpath": "etc/vector/vector.toml",
+                  "line": 30 } }
+  ],
+  "overrides": [                         // sorted by (agent, key)
+    { "agent": "datadog:system", "key": "api_key",
+      "from": "environment:etc/default/datadog-agent",
+      "ignored": "file:etc/datadog-agent/datadog.yaml",
+      "value": { "kind": "env", "ref": "DD_API_KEY" } }
+  ],
+  "sources": [                           // sorted by (source, path); §6.13's discipline
+    { "source": "config", "path": "etc/vector/vector.toml", "outcome": "read" },
+    { "source": "config", "path": "etc/telegraf/telegraf.conf", "outcome": "absent" }
+  ]
+}
+```
+
+- **`kind` on an input is the honesty of the whole section.** A `beats`/`forward`
+  input has no path because the file is read by a shipper on another machine;
+  publishing `path: null, kind: "agent"` says "waits for a remote agent", where
+  `path: []` would say "reads nothing". `journal` is the journald store, which is
+  `systemd`'s and `init`'s, not a file this collector enumerates. `exec` names
+  the program's argv0 only — the rest of that line is where the token is
+  (§6.19's `command_exe` rule). `cloud` is a provider API: it names no path and
+  no socket, and its credentials are a form, never bytes.
+- **`matches` is bounded, and every cap is visible.** `max_glob_entries` bounds
+  what is published, `max_glob_files` what is examined (a different number, and
+  a separate one on purpose), `max_glob_depth` how deep `**` walks. A truncated
+  expansion publishes `truncated: true` and makes the result `partial`: the count
+  is a lower bound, never the host's answer. A prefix that does not exist is
+  `outcome: "read"` with `count: 0` — that *is* the host's answer; a prefix that
+  refuses us is `denied` with `count: null`, because a refusal is not an absence.
+- **`exists` is a Stat and nothing else.** The file is never opened: this is a
+  declaration audit, not a log reader, and a probe that opened `/var/log/auth.log`
+  to "check" it would be a different tool with a different contract. `null` means
+  the budget (`max_stat_paths`) stopped us, which is our limit and is reported as
+  `partial`/`budget_exceeded`, never as `false`.
+- **`route[].outcome: "unresolved"`** is what a routing rule this build cannot
+  evaluate gets (`logstash`'s conditionals in v2, a vector `remap` that rewrites
+  `inputs`). Empty `to` with `unresolved` means "there is an edge and we cannot
+  follow it"; `dropped` means nothing is forwarded. Folding the two into an empty
+  array would publish a pipeline that discards everything.
+- **`filters[]` publishes a name, never a body.** A filter is code — `remap`,
+  `lua`, `ruby {}`, a `mutate` with a dictionary of customer data — and
+  half-parsing one would publish a redaction that may not happen, plus a secret
+  surface the audit did not ask for. The plugin's own word is enough to say "an
+  intermediate stage exists".
+- **`auth` is a form and a reference, never bytes.** These files are the densest
+  secret store on a host: a Datadog API key, an Elasticsearch password, an OTLP
+  `Authorization` header, Splunk's `sslPassword`. `kind: "literal"` means the
+  material is written in clear at `origin` — the finding — and `ref` carries a
+  variable name or a path for `env` and `file`. `present: false` is a declared
+  slot left empty, which is why an agent silently stops shipping.
+- **`in_force` is tri-state and the third value is the honest one.** `true` means
+  we read the file the daemon loads (the packaged entry point, a glob the engine
+  expands itself); `false` means what we found is a declaration nothing loads
+  (Datadog's `.example`, a `modules.d/*.yml` with `enabled: false`, a
+  `disabled = 1`); `null` means **we cannot tell**, because `vector --config`,
+  `fluent-bit -c`, `telegraf --config` and every `EnvironmentFile` override live
+  in `ExecStart`, which §6.1 refuses to read. A `false` inferred from "not the
+  packaged path" would be a wrong positive in the cheap direction; a `null` never
+  is.
+- **`managed_by` exists because the file is not always the truth.** Datadog Fleet
+  Automation, Elastic Fleet, a Wazuh manager and osquery's TLS server push
+  configuration at runtime. A row that says `fleet` publishes the parse with the
+  caveat attached; a collector that published a confident parse would be right
+  about the file and wrong about the agent (§6.22's `providers[].observable`).
+- **An agent with evidence and no readable declaration is a row that forces
+  `partial`.** `vector --config /opt/x.toml` on a host with no `/etc/vector` is
+  the case: the binary answers, the declaration does not, and publishing nothing
+  would report "no agent here" about a running pipeline (§6.26's etcd lesson).
+- **No default the host never wrote.** Datadog listens on 8125/udp and 5002/tcp
+  when nothing says otherwise, Fluent Bit serves its API on 2020, Telegraf's
+  Prometheus client on 9273 — none of those is a fact about this host. `endpoints[]`
+  publishes declarations only, for the reason §6.25 gives for `sshd`'s `Port`.
+  The same rule keeps an undefaulted `enabled` at `null`.
+
+**The endpoint/input split.** An endpoint is the agent's own control surface
+(`api`, `statsd`, `health`, `metrics`, `pprof`) — an exposure. An input is the
+data intake (OTLP on `:4317`, `beats` on `:5044`, syslog) — a `inputs[]` row with
+`kind: "socket"`. Merging them would let a reader conclude the agent accepts
+telemetry on its admin port, and the two are usually bound to different
+addresses for exactly that reason: `0.0.0.0:2020` versus `127.0.0.1:8686` is the
+finding, and it survives only if the kind says which is which.
+
+**Status.** `ok` when every ladder answered and every declaration parsed;
+`partial` with `budget_exceeded` when a cap bit (with the cap named), with
+`permission_denied` when a path refused us, with `parse_error` when a file was
+read and not understood, with `incomplete_data` when an agent is installed with
+no readable declaration, and with `not_implemented` naming the engines this build
+carries a ladder for but no parser. A file outside a grammar's subset is
+`unparsable` for the whole file, never half-published (§6.27's rule).
+`skipped`/`no_data` when the ladder found nothing at all.
+
+**Envelope consequence**: a new `observability` key under `results`;
+`schema_version` does not move (`results` is open in the schema),
+`probe.version` moves, and one `DATA-CHANGELOG.md` row appears at the version
+that first ships it.
+
+**The neighbours.** The listening sockets are §6.9's (`network`, with the
+`cgroup` that names the unit or container), the process is §6.17's, the unit is
+§6.1's, the package and its version are §6.10's, the container the agent runs in
+is §6.18's, and the filesystem paths are the host's and are published as such. A
+container's own agent configuration is out of scope for this version, for the
+reason §6.22 gives: the host root is what a declaration audit reads.
+
+**What this version does not read, and why.** The model is frozen and the seven
+parsers are registered; this build carries none of the grammars yet, so a host
+that runs one answers `partial`/`not_implemented` naming it — never `ok` with an
+empty list (`Meta.Stub` stays `false`: the collector is implemented, the grammars
+are not). Deferred to v2, with the grammar each one costs: `logstash` and
+`fluentd` (block DSLs, `beats:5044` and `in_forward:24224`), `promtail` (YAML,
+`clients[].url`), `netdata` (`[web] bind to`, `go.d`), `prometheus`
+(`scrape_configs` as the input side, `remote_write` as the output),
+`rsyslog`/`syslog-ng` (log plumbing, and the receiving side of what these agents
+forward), `zabbix-agent`, `osquery`, `wazuh`, `elastic-agent`, `alloy` (the River
+grammar). Graphite/statsd, Loki, Tempo, Mimir and Jaeger are servers, not agents:
+they answer storage and retention questions, which are a different collector.
+
+**Costs**: seven ladders of two to three paths each, at most 64 files of 64 KiB,
+one parse per file, and a bounded expansion per declared glob. No exec, no
+network, no dependency beyond the two the allowlist already carries (YAML) and
+`internal/tomlconf`, which this collector is the reason for. In `--root` mode it
+answers completely, `exists` included wherever the image carries the path: an
+image's `/var/log` is not the host's, and a `false` there is a statement about
+the image, which is what the operator asked.
+
 ## 7. Root / non-root coverage matrix
 
 | Collector | Root required? | Without root |
@@ -4897,6 +5122,7 @@ dependency: the reader is `internal/hclconf` and the JSON path is stdlib.
 | consul | yes (`0750 consul:consul` on `/etc/consul.d` on some distributions) | `partial` with the refused directory in `sources[]`; a directory that answered is published completely, and the binary is still named in `evidence[]` |
 | vault | yes (`0750 root:vault` on `/etc/vault.d`, `0640` on a packaged `vault.hcl`, `0700 vault:vault` on the data directory) | `partial` with the refused path in `sources[]`; `evidence[]` (binary, conventional data directory) is still published, so an installed server whose declaration is argv never reads as "not installed" |
 | nomad | yes (a configuration carrying `server.encrypt`, `consul.token` or `acl.replication_token` is `0600` in practice) | `partial` with the refused path in `sources[]`; a directory that answered is published completely, the binary and the conventional data directories are still named in `evidence[]`, and a refused `nomad.env` is a row in `environment`, not a `partial` — that file is not the declaration |
+| observability | yes (`0700` on some Splunk trees, `0750` on a hardened `/etc/datadog-agent`, credentials in `0600` files) | `partial` with the refused path in `sources[]`; a declaration that answered is published completely, `evidence[]` (the agent's binary) is still published so an installed agent whose declaration is argv never reads as "not installed", and `exists` on an input path is `null` when `max_stat_paths` ran out — our limit, never a `false` |
 
 \* = works unprivileged on standard permissions, degrades with `partial`/
 `skipped` + explicit reason on hardening. **Every degradation must carry a
