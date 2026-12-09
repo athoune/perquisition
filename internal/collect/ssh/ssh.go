@@ -31,6 +31,7 @@ import (
 
 	"github.com/athoune/perquisition/internal/engine"
 	"github.com/athoune/perquisition/internal/fsx"
+	"github.com/athoune/perquisition/internal/outcomes"
 )
 
 // The detection ladder (SPECS.md §6.25). Every entry is consulted on every
@@ -65,12 +66,12 @@ const (
 
 // The published outcome vocabulary of §6.25, reusing §6.22's words.
 const (
-	outcomeRead         = "read"
-	outcomeAbsent       = "absent"
-	outcomeDenied       = "denied"
-	outcomeUnparsable   = "unparsable"
-	outcomeFailed       = "failed"
-	outcomeNotAttempted = "not_attempted"
+	outcomeRead         = outcomes.Read
+	outcomeAbsent       = outcomes.Absent
+	outcomeDenied       = outcomes.Denied
+	outcomeUnparsable   = outcomes.Unparsable
+	outcomeFailed       = outcomes.Failed
+	outcomeNotAttempted = outcomes.NotAttempted
 	outcomeNotParsed    = "not_parsed"
 )
 

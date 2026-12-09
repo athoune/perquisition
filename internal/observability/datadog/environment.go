@@ -71,7 +71,7 @@ func (r *run) readEnvironment() {
 	for _, p := range environmentFiles {
 		data, truncated, err := r.scope.Root().ReadFileLimited(p, r.scope.Budget().MaxConfigBytes)
 		if err != nil {
-			r.scope.RecordAs(observability.SourceEnvironment, p, outcomeOf(err), "")
+			r.scope.RecordAs(observability.SourceEnvironment, p, observability.OutcomeOf(err), "")
 			continue
 		}
 		real := r.realpathOf(p)

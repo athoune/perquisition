@@ -30,9 +30,7 @@
 package apache
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"path"
 	"strings"
@@ -56,7 +54,7 @@ func (p parser) Discover(env *vhosts.Env) []*vhosts.Instance {
 	var main []string
 	for _, candidate := range env.Cfg.Apache.Main {
 		if _, err := env.Root.Stat(candidate); err != nil {
-			out := outcomeOf(err)
+			out := vhosts.OutcomeOf(err)
 			env.Record(candidate, out, "")
 			if out != vhosts.OutcomeAbsent {
 				// Present but refused: this packaging is the one, and we
@@ -352,7 +350,7 @@ func (p *parse) walkDisabled() {
 	for _, dir := range p.inst.Disabled {
 		entries, err := p.scope.ReadDir(dir)
 		if err != nil {
-			p.scope.Record(dir, outcomeOf(err), "")
+			p.scope.Record(dir, vhosts.OutcomeOf(err), "")
 			continue
 		}
 		for _, e := range entries {
@@ -609,7 +607,7 @@ func (p *parse) consult(pth string) (*file, string) {
 	}
 	data, err := p.scope.ReadFile(pth)
 	if err != nil {
-		return nil, outcomeOf(err)
+		return nil, vhosts.OutcomeOf(err)
 	}
 	return &file{path: pth, lines: splitLines(data)}, vhosts.OutcomeRead
 }
@@ -619,7 +617,7 @@ func (p *parse) consult(pth string) (*file, string) {
 func (p *parse) expand(pattern string) ([]string, string) {
 	matches, err := p.scope.Glob(pattern)
 	if err != nil && len(matches) == 0 {
-		return nil, outcomeOf(err)
+		return nil, vhosts.OutcomeOf(err)
 	}
 	return matches, vhosts.OutcomeRead
 }
@@ -635,19 +633,6 @@ func (p *parse) downgrade(pth string, detail string) {
 // changing its outcome and without inventing a path nobody consulted.
 func (p *parse) detail(pth string, msg string) {
 	p.scope.Annotate(pth, msg)
-}
-
-// outcomeOf maps a read error onto §6.13's closed vocabulary.
-func outcomeOf(err error) string {
-	switch {
-	case err == vhosts.ErrBudget:
-		return vhosts.OutcomeNotAttempted
-	case errors.Is(err, fs.ErrNotExist):
-		return vhosts.OutcomeAbsent
-	case errors.Is(err, fs.ErrPermission):
-		return vhosts.OutcomeDenied
-	}
-	return vhosts.OutcomeFailed
 }
 
 // ---- helpers -------------------------------------------------------------

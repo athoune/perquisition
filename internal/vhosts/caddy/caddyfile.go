@@ -1024,7 +1024,7 @@ func (st *state) expandImport(seg segment, visit func([]token)) {
 	matches, err := st.scope.Glob(pattern)
 	switch {
 	case err != nil && len(matches) == 0:
-		st.scope.Record(pattern, outcomeOf(err), errDetail(err))
+		st.scope.Record(pattern, vhosts.OutcomeOf(err), errDetail(err))
 		st.gap("%s:%d: import %q could not be expanded: %v",
 			vhosts.RelativePath(file), line, name, err)
 		return

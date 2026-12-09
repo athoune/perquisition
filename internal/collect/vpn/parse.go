@@ -1,22 +1,21 @@
 package vpn
 
 import (
-	"errors"
-	"io/fs"
 	"sort"
 	"strings"
-	"syscall"
+
+	"github.com/athoune/perquisition/internal/outcomes"
 )
 
 // The closed outcome vocabulary of sources[]. It is SPECS.md §6.13's list,
-// reused verbatim so that Phase 2 has one vocabulary to branch on, not two.
+// owned by internal/outcomes so every collector spells it the same way.
 const (
-	outcomeRead         = "read"
-	outcomeAbsent       = "absent"
-	outcomeDenied       = "denied"
-	outcomeUnparsable   = "unparsable"
-	outcomeNotAttempted = "not_attempted"
-	outcomeFailed       = "failed"
+	outcomeRead         = outcomes.Read
+	outcomeAbsent       = outcomes.Absent
+	outcomeDenied       = outcomes.Denied
+	outcomeUnparsable   = outcomes.Unparsable
+	outcomeNotAttempted = outcomes.NotAttempted
+	outcomeFailed       = outcomes.Failed
 )
 
 // The source families of sources[].
@@ -38,18 +37,7 @@ const maxDirectivesPerFile = 4096
 // "denied" are different facts: a missing /etc/wireguard says this host does
 // not use WireGuard, an unreadable one says we do not know — and that
 // difference is the whole point of sources[] (SPECS.md §1.3).
-func outcomeOf(err error) string {
-	switch {
-	case err == nil:
-		return outcomeRead
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
-		return outcomeAbsent
-	case errors.Is(err, fs.ErrPermission):
-		return outcomeDenied
-	default:
-		return outcomeFailed
-	}
-}
+func outcomeOf(err error) string { return outcomes.Of(err) }
 
 // directive is one `key value` line that survived the publication allowlist.
 // The value is empty for a flag directive (OpenVPN's `nobind`, `tls-server`):

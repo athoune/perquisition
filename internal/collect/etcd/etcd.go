@@ -37,15 +37,16 @@ import (
 
 	"github.com/athoune/perquisition/internal/engine"
 	"github.com/athoune/perquisition/internal/fsx"
+	"github.com/athoune/perquisition/internal/outcomes"
 )
 
 // The published outcome vocabulary, reused from §6.22 and §6.25.
 const (
-	outcomeRead       = "read"
-	outcomeAbsent     = "absent"
-	outcomeDenied     = "denied"
-	outcomeUnparsable = "unparsable"
-	outcomeFailed     = "failed"
+	outcomeRead       = outcomes.Read
+	outcomeAbsent     = outcomes.Absent
+	outcomeDenied     = outcomes.Denied
+	outcomeUnparsable = outcomes.Unparsable
+	outcomeFailed     = outcomes.Failed
 	outcomePresent    = "present"
 	outcomeNotParsed  = "not_parsed"
 )

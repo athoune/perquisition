@@ -100,9 +100,7 @@
 package datadog
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"path"
 	"strings"
 
@@ -879,16 +877,4 @@ func (r *run) confDirs() []string {
 	}
 	r.scope.Record(declared, observability.OutcomeRead, "datadog.yaml sets confd_path to this directory")
 	return []string{declared}
-}
-
-// outcomeOf maps a read error onto §6.13's closed vocabulary.
-func outcomeOf(err error) string {
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return observability.OutcomeAbsent
-	case errors.Is(err, fs.ErrPermission):
-		return observability.OutcomeDenied
-	default:
-		return observability.OutcomeFailed
-	}
 }
