@@ -863,10 +863,11 @@ func splitScheme(s string) (string, string, bool) {
 		return "", "", false
 	}
 	for _, r := range s[:i] {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
-			r == '+' || r == '-' || r == '.') {
-			return "", "", false
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			r == '+' || r == '-' || r == '.' {
+			continue
 		}
+		return "", "", false
 	}
 	return s[:i], s[i+3:], true
 }

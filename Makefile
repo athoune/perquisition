@@ -25,6 +25,7 @@ GOFLAGS_BUILD := -trimpath -buildvcs=false
 # graph would also land in vendor/ and in `go version -m`.
 STATICCHECK  ?= honnef.co/go/tools/cmd/staticcheck@2026.2.2
 GOVULNCHECK  ?= golang.org/x/vuln/cmd/govulncheck@v1.10.0
+GOLANGCI_LINT ?= github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 BIN     := bin/$(NAME)
 DIST    := dist
@@ -34,7 +35,7 @@ TARGETS := linux/amd64 linux/arm64
 CONTAINER_IMAGE ?= debian:bookworm-slim
 export CONTAINER_IMAGE
 
-.PHONY: all build build-norpm run test test-race cover vet lint ruff staticcheck \
+.PHONY: all build build-norpm run test test-race cover vet lint ruff staticcheck golangci \
         equivalence mem-budget systemd-contract no-network \
         govulncheck mod-verify vendor-sync fmt check ci repro-check \
         check-schema fixture release-tag check-release write-contract \
@@ -94,6 +95,20 @@ ruff:
 # reading go.mod — otherwise the job fails before the linter runs.
 staticcheck:
 	go run $(STATICCHECK) ./...
+
+# golangci-lint, pinned like staticcheck above and for the same reason: run
+# through `go run`, it is built by this toolchain, so what it sees of the type
+# information cannot drift from the compiler that produced it. v2 carries the
+# major version in the module path (`/v2`) and its config format is versioned
+# too — see .golangci.yml.
+#
+# Deliberately outside `lint` and outside CI. `lint` is network-free and cheap,
+# and it is what every branch runs before review; and no CI job can know that
+# the next push is a release. This target is the first prerequisite of
+# `release-tag`, where a release is the only thing that can be happening.
+# README.md carries the procedure.
+golangci:
+	go run $(GOLANGCI_LINT) run ./...
 
 # Needs network, strictly speaking: the vulnerability database is fetched. It
 # is a CI gate, not part of the build, and the binary still builds offline.
@@ -182,12 +197,16 @@ fixture: build
 # schema/fixtures/audit-offline.json *at the tag*, so it received the previous
 # release's audit. A tag is never moved, so that could not be repaired.
 #
+# `golangci` is a prerequisite, not a suggestion: the full linter runs here and
+# nowhere else, because no CI job can tell a release push from any other one.
+# A red run stops the tag before anything is regenerated or committed.
+#
 # scripts/release.py owns the preflight (`make check`, clean main, unused tag),
 # the regeneration, and the refusal to tag a fixture that does not name the
 # tag. It never pushes: publishing is the maintainer's decision, and the last
 # line prints the two commands. TAG is a version or a bump keyword.
 # `python3 scripts/release.py <version> --dry-run` is the rehearsal.
-release-tag:
+release-tag: golangci
 	@test -n "$(TAG)" || { \
 		echo "usage: make release-tag TAG=<vX.Y.Z|major|minor|patch>" >&2; \
 		echo "       TAG is a make variable, not an argument: 'make release-tag TAG=minor'" >&2; \

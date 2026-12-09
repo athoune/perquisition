@@ -111,12 +111,12 @@ func matcherArgs(s string, at int) ([]string, int) {
 	var args []string
 	i := at + 1
 	for i < len(s) {
-		switch c := s[i]; {
-		case c == ' ' || c == '\t' || c == '\n' || c == ',':
+		switch c := s[i]; c {
+		case ' ', '\t', '\n', ',':
 			i++
-		case c == ')':
+		case ')':
 			return args, i + 1
-		case c == '`' || c == '"':
+		case '`', '"':
 			start := i
 			next, ok := skipString(s, i)
 			if !ok {

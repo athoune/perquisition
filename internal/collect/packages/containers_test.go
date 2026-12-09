@@ -198,7 +198,7 @@ func TestSocketDenialIsNotSwallowedByTheSkipPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	defer listener.Close()
+	t.Cleanup(func() { _ = listener.Close() })
 	if err := os.Chmod(sock, 0); err != nil {
 		t.Fatalf("chmod: %v", err)
 	}

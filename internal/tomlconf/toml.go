@@ -433,14 +433,14 @@ func (p *parser) dottedKey() ([]string, error) {
 			return path, nil
 		}
 		var seg string
-		switch c := p.peek(); {
-		case c == '"':
+		switch p.peek() {
+		case '"':
 			s, err := p.basicString()
 			if err != nil {
 				return nil, err
 			}
 			seg = s
-		case c == '\'':
+		case '\'':
 			s, err := p.literalString()
 			if err != nil {
 				return nil, err
@@ -477,22 +477,22 @@ func (p *parser) value(depth int) (Value, error) {
 	if p.eof() {
 		return Value{}, p.errf("expected a value")
 	}
-	switch c := p.peek(); {
-	case c == '"':
+	switch p.peek() {
+	case '"':
 		if p.hasPrefix(`"""`) {
 			return p.multilineBasic()
 		}
 		s, err := p.basicString()
 		return Value{Kind: KindString, Str: s}, err
-	case c == '\'':
+	case '\'':
 		if p.hasPrefix("'''") {
 			return p.multilineLiteral()
 		}
 		s, err := p.literalString()
 		return Value{Kind: KindString, Str: s}, err
-	case c == '[':
+	case '[':
 		return p.array(depth)
-	case c == '{':
+	case '{':
 		return p.inlineTable(depth)
 	}
 	return p.scalar()

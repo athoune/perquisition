@@ -301,10 +301,9 @@ func (r *run) publishMonitor(st stanza) {
 		return
 	}
 	enabled := enabledOf(st)
-	if enabled != nil && !*enabled {
-		// A disabled monitor is still a declaration: published, with the
-		// tri-state, and it still names the path its owner meant to ship.
-	}
+	// A disabled monitor is still a declaration: it is published below with
+	// its tri-state, and it still names the path its owner meant to ship.
+	// Nothing is filtered here.
 	in := observability.Input{
 		ID:      r.s.InputID(monitorName(p)),
 		Kind:    kindOf(p),

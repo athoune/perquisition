@@ -129,7 +129,7 @@ func listDirBounded(ctx *engine.Context, dir string, limit int) ([]fs.DirEntry, 
 	if err != nil {
 		return nil, false, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	rd, ok := f.(fs.ReadDirFile)
 	if !ok {

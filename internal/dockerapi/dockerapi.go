@@ -143,7 +143,10 @@ func (c *Client) Get(ctx context.Context, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	// The body is drained by the bounded read below, so a Close error is a
+	// transport detail on a connection already finished with; it is named so
+	// errcheck can see the discard rather than the omission.
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, c.max+1))
 	if err != nil {

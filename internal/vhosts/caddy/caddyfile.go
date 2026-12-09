@@ -38,17 +38,17 @@ func tokenize(src []byte, file string) ([]token, error) {
 
 	for i < n {
 		c := src[i]
-		switch {
-		case c == '\n':
+		switch c {
+		case '\n':
 			line++
 			i++
-		case c == '\r' || c == ' ' || c == '\t':
+		case '\r', ' ', '\t':
 			i++
-		case c == '#':
+		case '#':
 			for i < n && src[i] != '\n' {
 				i++
 			}
-		case c == '"' || c == '`':
+		case '"', '`':
 			quote := c
 			start := line
 			i++
