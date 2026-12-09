@@ -1,0 +1,24 @@
+# golangci-lint v2. The config format is versioned — v1 files are rejected
+# outright — so the version key is the contract, not decoration.
+#
+# Run it through `make golangci`, which pins the version and builds it with this
+# toolchain; that target is the first prerequisite of `release-tag`.
+version: "2"
+
+linters:
+  # Named rather than inherited. `standard` is errcheck, govet, ineffassign,
+  # staticcheck and unused — the five that produced every finding below — and a
+  # future release that widens the default must not silently widen a gate a
+  # release is judged by. A linter added here is a decision, taken on purpose,
+  # on a tree that has been made green for it.
+  default: standard
+
+issues:
+  # The defaults hide findings: 3 issues sharing one message, 50 per linter.
+  # The first full run against this tree proved the cost — the systemd test
+  # writes its fixture lines with four identical `WriteString(fmt.Sprintf(...))`
+  # calls, exactly three were reported, and four more sites elsewhere were
+  # below the per-linter cut. A gate that reports 19 of 24 problems is a gate
+  # that passes on a tree nobody read.
+  max-same-issues: 0
+  max-issues-per-linter: 0

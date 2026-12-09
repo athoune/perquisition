@@ -138,6 +138,7 @@ make check-release  # the tag carries the fixture it names (release.yml gate)
 make check          # gofmt + vet + ruff + tests: the gate before review
 make ruff           # ruff, pin read from pyproject.toml, run through uv
 make staticcheck    # staticcheck, pinned version, run through `go run`
+make golangci       # errcheck + staticcheck together, pinned, `go run`; release-tag runs it first
 make govulncheck    # vulnerability scan (needs network: the vulnerability DB)
 make repro-check    # two builds must produce identical bytes
 make write-contract # strace in a pinned container: no write, only AF_UNIX/AF_NETLINK, no shell
@@ -174,6 +175,16 @@ went out first, the regenerated fixture was committed afterwards, and every
 consumer refreshing at that tag received the previous release's audit.
 `make check-release VERSION=vX.Y.Z` asserts the invariant from the tag itself,
 and the release job runs it before publishing.
+
+`make release-tag` starts with `make golangci`, and a finding stops the tag before
+anything is regenerated, committed or pushed. That is the one gate deliberately
+kept out of CI: no CI job can know that the next push is a release, so running
+it on every push would pay continuously for a check that matters once. The
+version is pinned in the `Makefile` and built by `go run`, so there is nothing to
+install; if you want the standalone binary for an editor or for
+`golangci-lint run --fix`, install it from
+<https://golangci-lint.run/docs/welcome/install/local/> — `make golangci` stays
+the run a release is judged by.
 
 Requirements: Go ≥ 1.25 (`os.Root`), no cgo, no network at build time
 (`vendor/` is committed, builds use `-mod=vendor`).
