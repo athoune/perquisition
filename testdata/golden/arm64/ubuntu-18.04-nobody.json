@@ -42,6 +42,7 @@
    "machine",
    "network",
    "nomad",
+   "observability",
    "openrc",
    "packages",
    "pam",
@@ -810,6 +811,180 @@
     "message": "no Nomad on this host (checked /etc/nomad.d)"
    },
    "status": "skipped"
+  },
+  "observability": {
+   "data": {
+    "agents": [],
+    "filters": [],
+    "inputs": [],
+    "outputs": [],
+    "overrides": [],
+    "sources": [
+     {
+      "outcome": "absent",
+      "path": "etc/datadog-agent/conf.d",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/datadog-agent/datadog.yaml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/datadog-agent/system-probe.yaml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/filebeat/filebeat.yml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/filebeat/modules.d",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/fluent-bit/conf.d",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/fluent-bit/fluent-bit.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/otelcol-contrib/config.yaml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/otelcol/config.yaml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/telegraf/telegraf.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/telegraf/telegraf.d",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/vector",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/vector/vector.toml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "etc/vector/vector.yaml",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "opt/datadog-agent/bin/agent/agent",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "opt/fluent-bit/bin/fluent-bit",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "opt/splunkforwarder/bin/splunk",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "opt/splunkforwarder/bin/splunkd",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "opt/splunkforwarder/etc/apps",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "opt/splunkforwarder/etc/system/local",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "opt/splunkforwarder/etc/system/local/inputs.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "opt/splunkforwarder/etc/system/local/outputs.conf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/bin/datadog-agent",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/bin/filebeat",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/bin/fluent-bit",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/bin/otelcol",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/bin/otelcol-contrib",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/bin/telegraf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/bin/vector",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/local/bin/telegraf",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/local/bin/vector",
+      "source": "config"
+     },
+     {
+      "outcome": "absent",
+      "path": "usr/share/filebeat/bin/filebeat",
+      "source": "config"
+     }
+    ]
+   },
+   "duration_ms": 0,
+   "error": null,
+   "status": "ok"
   },
   "openrc": {
    "data": null,
