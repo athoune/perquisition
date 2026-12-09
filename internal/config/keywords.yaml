@@ -693,12 +693,15 @@ observability:
     evidence: [/usr/bin/fluent-bit, /opt/fluent-bit/bin/fluent-bit]
 
   splunk-uf:
-    # The Universal Forwarder, not Splunk Enterprise: `etc/system/` is the
-    # operator's surface and `etc/apps/*/local/` is what a deployment pushes.
+    # The Universal Forwarder, not Splunk Enterprise: `etc/system/local/` is what
+    # the operator wrote, and `etc/apps/<app>/{local,default}/*.conf` is what a
+    # deployment server pushed (and what the app ships, frequently disabled).
     main:
       - /opt/splunkforwarder/etc/system/local/inputs.conf
       - /opt/splunkforwarder/etc/system/local/outputs.conf
-    dirs: [/opt/splunkforwarder/etc/system/local]
+    dirs:
+      - /opt/splunkforwarder/etc/system/local
+      - /opt/splunkforwarder/etc/apps
     evidence: [/opt/splunkforwarder/bin/splunkd, /opt/splunkforwarder/bin/splunk]
 
   datadog:
