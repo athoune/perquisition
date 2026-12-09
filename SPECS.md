@@ -206,7 +206,7 @@ from this project's own host.
 Changes in v0.12: `supervisors` (§6.19) and `vhosts` (§6.22) are implemented,
 from two branches written in parallel and merged here — each side's own changes
 are recorded below, under the version it was written against.
-Changes from v0.10: `vhosts` (§6.22) is implemented — the model, the collector
+Changes in v0.11 (from v0.10): `vhosts` (§6.22) is implemented — the model, the collector
 and the five grammars (nginx, apache, haproxy, caddy, traefik). The section
 itself is unchanged: what the five ports produced is the shape it specified,
 and the two corrections they forced are recorded where they belong (the one
@@ -370,11 +370,14 @@ perquisition/
   internal/engine/               # collector contract, envelope, registry, runner, scheduler
   internal/fsx/                  # audited root: chroot-style symlinks, bounded walks
   internal/execx/                # exec helper: explicit PATH, allowed exit codes, no shell
+  internal/buildinfo/            # build identity (version, commit, date), injected by ldflags
   internal/config/keywords.yaml  # tunable patterns, go:embed'd and hashed
   internal/facts/                # cross-collector facts (init detection)
   internal/collect/<name>/       # one package per collector
   internal/collect/all/          # the single list of collectors (blank imports)
   internal/pkgdb/                # package-DB parsers: dpkg, apk, pacman, rpm, ... (§6.10)
+  internal/dockerapi/            # the one Docker HTTP client over its unix socket (§6.10, §6.18)
+  internal/hclconf/              # bounded HCL reader shared by consul, nomad, vault (§6.27)
   internal/svc/                  # init + declared services for a root: "/" or a container's (§6.18)
   internal/vhosts/               # vhosts model + one parser package per engine (§6.22)
   SPECS.md
@@ -397,8 +400,8 @@ four.
 
 - **Build-time modules** (per `TODO.md`): collectors can be excluded with build
   tags. With syft gone, the only remaining candidate is the rpm backend of
-  §6.10 (`-tags norpm` drops go-rpmdb and its sqlite closure, ~20 MB): useful
-  for a dpkg/apk-only deployment. Pattern: the collector imports its backend
+  §6.10 (`-tags norpm` drops go-rpmdb and its sqlite closure: 3.8 MB off the
+  stripped binary, measured): useful for a dpkg/apk-only deployment. Pattern: the collector imports its backend
   from a tagged file. Measure before shipping the tag — one tag nobody uses is
   worse than none.
 - **Constants in YAML** (per `TODO.md`): keyword lists (Ansible markers,
@@ -477,17 +480,21 @@ Exit codes: `0` = audit emitted (possibly partial), `1` = fatal (no JSON),
   collector missing from `results` is never confused with one never asked for.
 - `data` is `null` when a collector produced nothing (`skipped`, `error`). It is
   never `{}`: an empty object reads as a successful empty answer.
-- **A list is an array, never `null`.** Empty is `[]`; a field documented as
-  optional may be omitted. It never marshals to `null` — that is what Go does to
-  a nil slice, and here it is always a bug, because a consumer that has to
-  special-case a missing list is a consumer that will forget to. An empty list
-  says "there is none", not "we could not look": the second is a note and a
-  degraded status (§1.3). The envelope schema does not see inside `data`, so this
-  is a contract between each collector and Phase 2: review enforces it, and the
-  golden gate catches a regression only where a baseline exercises the case. An
-  empty surface escapes both — which is how `coverage.managers` shipped `null`
-  for an audit with nothing to attribute until 0.9.1, in the very collector whose
-  comment stated the rule (`DATA-CHANGELOG`).
+- **A list is `[]`, never a nil slice.** Empty is `[]`; a field documented as
+  optional may be omitted. An accidental `null` is always a bug: it is what Go
+  does to a nil slice, and a consumer that has to special-case a missing list is
+  a consumer that will forget to. An empty list says "there is none".
+  **The one deliberate exception is `null` for "we could not look"**, and it is
+  legitimate only where the section documents it and the result carries a note
+  and a degraded status (§1.3) — `sessions: null` for tmux (§6.19),
+  `entries: null` on a refused allocation directory (§6.28). It is never how a
+  list with nothing in it is written: that is `[]`. The envelope schema does not
+  see inside `data`, so this is a contract between each collector and Phase 2:
+  review enforces it, and the golden gate catches a regression only where a
+  baseline exercises the case. An empty surface escapes both — which is how
+  `coverage.managers` shipped `null` for an audit with nothing to attribute
+  until 0.9.1, in the very collector whose comment stated the rule
+  (`DATA-CHANGELOG`).
 - Volatile fields (timestamps, `audit.id`, durations, PID lists) are excluded
   from golden tests; everything else must be byte-identical between two runs on
   the same input.
@@ -597,8 +604,8 @@ Three rules follow, and they are why this is a contract rather than advice:
   measured, and re-checked at each release. Verified in CI by a full audit in a
   container with `--memory=256m` (§11).
 - **Parallelism**: light collectors run concurrently (semaphore ≈ GOMAXPROCS);
-  SBOM runs last with its own budget. JSON map keys are sorted by
-  `encoding/json` → deterministic order.
+  `packages` (Priority 90) runs last, with its own budget. JSON map keys are
+  sorted by `encoding/json` → deterministic order.
 
 ## 5. Init detection (collector `init`)
 
@@ -5214,8 +5221,8 @@ verify what it is.
   **137 MB of source** (`modernc.org/libc` alone is ~70 MB of per-architecture
   shims), ~26 MB in the packfile. That is the price of `go-rpmdb`, paid once
   and paid in the repository rather than in a build-time fetch — the binary is
-  *not* what costs here: it gains 3.5 MB over the `-tags norpm` build (11.0 MB
-  against 7.5 MB). `-tags norpm` does not shrink the vendor directory.
+  *not* what costs here: it gains 3.8 MB over the `-tags norpm` build (14.3 MB
+  against 10.5 MB). `-tags norpm` does not shrink the vendor directory.
 - **Toolchain pin**: `go.mod` declares `go 1.25.0` and CI installs the
   toolchain from that directive (`go-version-file`), so every runner builds
   with the same minor version. The patch release still varies with the runner
@@ -5303,12 +5310,14 @@ verify what it is.
   syft era are gone with syft — the Docker HTTP API needs neither.
 - Makefile (or Taskfile): `build`, `build-norpm`, `test`, `lint`,
   `repro-check`, `release`.
-- Size budget: **15 MB stripped** as the ceiling, `norpm` or not. Measured
-  with every v1 collector linked: 11.0 MB (amd64 and arm64), 7.5 MB with
-  `-tags norpm`, 9.8 MB on riscv64. The earlier 15–40 MB estimate priced
-  `modernc.org/sqlite` at 20–25 MB; measured, the rpm closure adds 7.0 MB to a
-  4.0 MB binary, and `-tags norpm` takes 3.5 MB back — which is the whole
-  argument against the 150 MB syft variant. Record the measured size in the
+- Size budget: **15 MB stripped** as the ceiling, `norpm` or not. Measured on
+  2026-12-09 with every v1 collector linked: **14.3 MB** on amd64
+  (14,262,432 bytes), 13.4 MB on arm64, 12.4 MB on riscv64, and 10.5 MB with
+  `-tags norpm` (amd64). The earlier 15–40 MB estimate priced
+  `modernc.org/sqlite` at 20–25 MB; measured, the rpm closure is 3.8 MB of the
+  binary, and `-tags norpm` takes it back — which is the whole argument against
+  the 150 MB syft variant. The headroom under the ceiling is now thin:
+  re-measure before adding a dependency. Record the measured size in the
   README — a static binary you can `scp` over a slow link and audit with
   `go version -m`.
   `-ldflags="-s -w"` is acceptable for release builds.
@@ -5590,8 +5599,8 @@ difference would be §1.3's silently incomplete answer, one level up from the
 payload.
 
 **The runs.** One host — Ubuntu 26.04.1 LTS, `arm64` (aarch64), a KVM guest with
-`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live five
-times, four as root and once as an unprivileged user; and a second host once, as
+`systemd`, cgroup v2, four vCPUs and six Docker containers — audited live six
+times, five as root and once as an unprivileged user; and a second host once, as
 root, on the first build that linked §6.26 and §6.27:
 
 | Run | Probe | What it covers |

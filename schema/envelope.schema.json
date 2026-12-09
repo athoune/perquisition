@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/athoune/perquisition/schema/envelope-1.schema.json",
   "title": "perquisition audit envelope",
-  "description": "One audit emitted by the perquisition probe on STDOUT (SPECS.md §3). This file is the source of truth for the envelope shape: the probe must satisfy it, and any consumer may validate against it without reading the Go source. It deliberately does NOT describe results[*].data — each collector's payload is specified in SPECS.md §6, because fifteen evolving objects in one file would be stale within a month. A validated envelope therefore means a well-formed audit, not a validated set of facts.",
+  "description": "One audit emitted by the perquisition probe on STDOUT (SPECS.md §3). This file is the source of truth for the envelope shape: the probe must satisfy it, and any consumer may validate against it without reading the Go source. It deliberately does NOT describe results[*].data — each collector's payload is specified in SPECS.md §6, because one evolving payload per collector (twenty-nine today) would be stale within a month. A validated envelope therefore means a well-formed audit, not a validated set of facts.",
   "x-envelope-major": 1,
   "type": "object",
   "additionalProperties": false,
