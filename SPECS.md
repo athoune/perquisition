@@ -4979,6 +4979,14 @@ by each parser:
 }
 ```
 
+- **A journal source's unit filter rides in `tags` as `unit:<name>`**, and it is
+  the one spelling across the three engines that have one (Vector's
+  `include_units`, Fluent Bit's `Systemd_Filter _SYSTEMD_UNIT=`, otelcol's
+  `units`). `tags` is the only string array an input carries and §6.30 already
+  uses it for labelled facts rather than routing keys only (`index:`,
+  `sourcetype:`, `exclude:`); a filtered-out unit is *not* tagged, because it is
+  not read, and an exclusion the model cannot carry is named on the file's
+  `sources[]` row instead.
 - **`kind` on an input is the honesty of the whole section.** A `beats`/`forward`
   input has no path because the file is read by a shipper on another machine;
   publishing `path: null, kind: "agent"` says "waits for a remote agent", where

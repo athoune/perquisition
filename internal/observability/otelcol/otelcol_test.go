@@ -461,3 +461,28 @@ func TestUnreadableMainIsNamedByTheLedger(t *testing.T) {
 		t.Fatalf("sources = %+v, want the ladder path published absent", out.Data.Sources)
 	}
 }
+
+// TestJournalUnitsUseTheSharedPrefix: the same fact as Vector's `include_units`
+// and Fluent Bit's `Systemd_Filter`, spelled the same way, so a consumer reading
+// `inputs[].tags` across engines gets one vocabulary. This parser published the
+// bare unit names, which read like routing tags.
+func TestJournalUnitsUseTheSharedPrefix(t *testing.T) {
+	out := run(t, map[string]string{"/etc/otelcol/config.yaml": `
+receivers:
+  journald:
+    units: [ssh.service, caddy.service]
+exporters:
+  debug: {}
+service:
+  pipelines:
+    logs:
+      receivers: [journald]
+      exporters: [debug]
+`})
+	if len(out.Data.Inputs) != 1 || out.Data.Inputs[0].Kind != observability.InputJournal {
+		t.Fatalf("inputs = %+v", out.Data.Inputs)
+	}
+	if got := strings.Join(out.Data.Inputs[0].Tags, ","); got != "unit:ssh.service,unit:caddy.service" {
+		t.Fatalf("tags = %q, want the shared unit: prefix", got)
+	}
+}

@@ -402,8 +402,14 @@ func inputRows(s *observability.Scope, c component, routes []observability.Route
 
 	case "journald":
 		in := row(observability.InputJournal)
+		// The unit filter is the only fact this declaration carries, and `tags`
+		// is the array it fits: the `unit:` prefix is the spelling all three
+		// engines with a journal source use, so a consumer reads one vocabulary
+		// and not three.
 		if units, ok := stringListField(c.Node, "units"); ok {
-			in.Tags = append(in.Tags, units...)
+			for _, unit := range units {
+				in.Tags = append(in.Tags, "unit:"+unit)
+			}
 		}
 		return []observability.Input{in}
 

@@ -579,3 +579,56 @@ inputs = ["other"]
 		t.Fatalf("outputs = %+v, want the intact declaration", out.Data.Outputs)
 	}
 }
+
+// TestJournalUnitsAreTags is the fix for a real host: `include_units` used to
+// reach the audit only as a count in a `sources[]` detail, so the one fact worth
+// reading — which service's journal — was lost. The `unit:` prefix is the
+// spelling all three journal-capable engines use.
+func TestJournalUnitsAreTags(t *testing.T) {
+	out := parse(t, map[string]string{
+		"/etc/vector/vector.yaml": `
+sources:
+  caddy_journal:
+    type: journald
+    include_units: [caddy.service, ssh.service]
+    exclude_units: [cron.service]
+  everything:
+    type: journald
+sinks:
+  keep:
+    type: clickhouse
+    inputs: [caddy_journal, everything]
+    endpoint: http://clickhouse.internal:8123
+`,
+	}, testBudget())
+
+	var filtered, all *observability.Input
+	for i := range out.Data.Inputs {
+		switch out.Data.Inputs[i].ID {
+		case "vector:system:input:caddy_journal":
+			filtered = &out.Data.Inputs[i]
+		case "vector:system:input:everything":
+			all = &out.Data.Inputs[i]
+		}
+	}
+	if filtered == nil || all == nil {
+		t.Fatalf("inputs = %+v", out.Data.Inputs)
+	}
+	if got := strings.Join(filtered.Tags, ","); got != "unit:caddy.service,unit:ssh.service" {
+		t.Fatalf("tags = %q, want the included units named", got)
+	}
+	if len(all.Tags) != 0 {
+		t.Fatalf("unfiltered journal tags = %+v, want none", all.Tags)
+	}
+	// The exclusion is a fact this model has no field for; it must still be
+	// visible somewhere, and it is not a tag (an excluded unit is not read).
+	var detail string
+	for _, s := range out.Data.Sources {
+		if s.Path == "etc/vector/vector.yaml" {
+			detail = s.Detail
+		}
+	}
+	if !strings.Contains(detail, "excludes 1 unit") {
+		t.Fatalf("source detail = %q, want the exclusion named", detail)
+	}
+}

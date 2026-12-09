@@ -384,3 +384,41 @@ func TestRunNeverPublishesAnUnreadableAgentAsNoAgent(t *testing.T) {
 		t.Fatalf("Unread = %d, want 1: the collector must report partial, not ok", out.Unread)
 	}
 }
+
+// TestListedDirectoryIsNotAReadFile: `sources[]` is a ledger of paths, and a
+// configured directory was published with the same `read` outcome as a parsed
+// file. The real host showed `etc/vector` sitting between `vector.toml` (absent)
+// and `vector.yaml` (read) with nothing to tell them apart.
+func TestListedDirectoryIsNotAReadFile(t *testing.T) {
+	env := testEnv(t, map[string]string{"/etc/vector/vector.yaml": "data_dir: /var/lib/vector\n"}, testBudget())
+	parsers := []Parser{fakeParser{
+		instances: SimpleDiscover(env, EngineVector, InstanceSystem, LayoutUpstream,
+			[]string{"/etc/vector/vector.yaml"},
+			[]string{"/etc/vector"}, []string{"/usr/bin/vector"}),
+		parse: func(s *Scope, inst *Instance) error {
+			_, err := s.ReadFile(inst.Main[0])
+			return err
+		},
+	}}
+	out := Run(env, parsers)
+
+	var dir, file *Source
+	for i := range out.Data.Sources {
+		s := &out.Data.Sources[i]
+		switch s.Path {
+		case "etc/vector":
+			dir = s
+		case "etc/vector/vector.yaml":
+			file = s
+		}
+	}
+	if dir == nil || file == nil {
+		t.Fatalf("sources = %+v", out.Data.Sources)
+	}
+	if dir.Detail == "" {
+		t.Fatal("a listed directory carries no detail; a consumer cannot tell it from a parsed file")
+	}
+	if file.Detail != "" {
+		t.Fatalf("the file row gained a detail: %q", file.Detail)
+	}
+}

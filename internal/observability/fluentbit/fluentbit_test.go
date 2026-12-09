@@ -368,3 +368,69 @@ func TestSecretNeverReachesThePayload(t *testing.T) {
 		t.Fatalf("payload = %s, want the literal form published", raw)
 	}
 }
+
+// TestJournalUnitsAndParsersFileFromARealHost covers two defects the reference
+// host's audit showed. `Parsers_File parsers.conf` was published as a bare
+// `parsers.conf` — a path with no directory, which a reader cannot open — and
+// `Systemd_Filter _SYSTEMD_UNIT=…` was dropped entirely, so the journal input
+// named no unit at all.
+func TestJournalUnitsAndParsersFileFromARealHost(t *testing.T) {
+	out := runEngine(t, map[string]string{"/etc/fluent-bit/fluent-bit.conf": `
+[SERVICE]
+    Parsers_File parsers.conf
+    HTTP_Server  Off
+[INPUT]
+    Name            systemd
+    Tag             service.*
+    Systemd_Filter  _SYSTEMD_UNIT=sshd.service
+    Systemd_Filter  _SYSTEMD_UNIT=caddy.service
+    Systemd_Filter  SyslogIdentifier=sudo
+[INPUT]
+    Name           systemd
+    Tag            other.*
+    Systemd_Filter UNIT=rsyslog.service
+[OUTPUT]
+    Name  stdout
+    Match *
+`})
+
+	// A relative Parsers_File is resolved against the directory of the file that
+	// named it: the ledger must name a path a human can open.
+	var parsersRow *observability.Source
+	for i := range out.Data.Sources {
+		s := &out.Data.Sources[i]
+		if strings.HasSuffix(s.Path, "parsers.conf") {
+			parsersRow = s
+		}
+	}
+	if parsersRow == nil {
+		t.Fatalf("sources = %+v, want a parsers.conf row", out.Data.Sources)
+	}
+	if parsersRow.Path != "etc/fluent-bit/parsers.conf" {
+		t.Fatalf("parsers path = %q, want it resolved against the config directory", parsersRow.Path)
+	}
+
+	byID := map[string]observability.Input{}
+	for _, in := range out.Data.Inputs {
+		byID[in.ID] = in
+	}
+	first, ok := byID["fluent-bit:system:input:systemd"]
+	if !ok {
+		t.Fatalf("inputs = %+v", out.Data.Inputs)
+	}
+	want := "service.*,unit:sshd.service,unit:caddy.service,systemd_filter:SyslogIdentifier=sudo"
+	if got := strings.Join(first.Tags, ","); got != want {
+		t.Fatalf("tags = %q, want %q", got, want)
+	}
+	// `UNIT=` is the deprecated spelling the daemon still accepts, and it names
+	// the same fact.
+	var second *observability.Input
+	for i := range out.Data.Inputs {
+		if in := &out.Data.Inputs[i]; in.ID == "fluent-bit:system:input:systemd#2" {
+			second = in
+		}
+	}
+	if second == nil || strings.Join(second.Tags, ",") != "other.*,unit:rsyslog.service" {
+		t.Fatalf("second systemd input = %+v", second)
+	}
+}
