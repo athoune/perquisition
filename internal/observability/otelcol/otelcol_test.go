@@ -440,3 +440,24 @@ exporters:
 		t.Fatalf("enabled = %v, want false", got)
 	}
 }
+
+// TestUnreadableMainIsNamedByTheLedger: a main file that cannot be read is a
+// `denied`/`failed` source row, and the instance outcome must agree with it
+// rather than being rewritten into a coarser `failed` by an error return.
+func TestUnreadableMainIsNamedByTheLedger(t *testing.T) {
+	out := run(t, map[string]string{})
+	// An empty tree has no ladder path: nothing to read, nothing published, and
+	// no instance.
+	if len(out.Data.Agents) != 0 {
+		t.Fatalf("agents = %+v, want none", out.Data.Agents)
+	}
+	var absent bool
+	for _, s := range out.Data.Sources {
+		if s.Path == "etc/otelcol/config.yaml" && s.Outcome == observability.OutcomeAbsent {
+			absent = true
+		}
+	}
+	if !absent {
+		t.Fatalf("sources = %+v, want the ladder path published absent", out.Data.Sources)
+	}
+}

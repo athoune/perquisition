@@ -66,13 +66,12 @@ func (*parser) Discover(env *observability.Env) []*observability.Instance {
 // declaration the audit publishes comes from it.
 func (*parser) Parse(s *observability.Scope, inst *observability.Instance) error {
 	var read int
-	var firstErr error
 	for _, main := range inst.Main {
 		data, err := s.ReadFile(main)
 		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
+			// ReadFile already recorded denied/absent/failed on the ledger, and
+			// that row is the finding. Returning the error here would be
+			// re-reported as a coarser `failed` that outranks it.
 			continue
 		}
 		read++
@@ -84,10 +83,7 @@ func (*parser) Parse(s *observability.Scope, inst *observability.Instance) error
 		}
 	}
 	if read == 0 {
-		if firstErr == nil {
-			firstErr = errors.New("no configuration file could be read")
-		}
-		return firstErr
+		return nil
 	}
 	// The activation path is `--config` in the packaged unit's ExecStart, which
 	// §6.1 refuses to publish: `true` cannot be certified, so it is null and the
