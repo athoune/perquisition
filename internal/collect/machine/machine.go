@@ -33,6 +33,7 @@ import (
 	"github.com/athoune/perquisition/internal/config"
 	"github.com/athoune/perquisition/internal/engine"
 	"github.com/athoune/perquisition/internal/execx"
+	"github.com/athoune/perquisition/internal/outcomes"
 )
 
 // Budgets (SPECS.md §1.4). The spec fixes the two file caps; the directory
@@ -52,14 +53,14 @@ var (
 )
 
 // The closed outcome vocabulary of sources[]. A source that could not answer
-// says so; it is never omitted (SPECS.md §6.13).
+// says so; it is never omitted (SPECS.md §6.13). Owned by internal/outcomes.
 const (
-	outcomeRead         = "read"
-	outcomeAbsent       = "absent"
-	outcomeDenied       = "denied"
-	outcomeUnparsable   = "unparsable"
-	outcomeNotAttempted = "not_attempted"
-	outcomeFailed       = "failed"
+	outcomeRead         = outcomes.Read
+	outcomeAbsent       = outcomes.Absent
+	outcomeDenied       = outcomes.Denied
+	outcomeUnparsable   = outcomes.Unparsable
+	outcomeNotAttempted = outcomes.NotAttempted
+	outcomeFailed       = outcomes.Failed
 )
 
 // The source families of sources[]. Paths are relative to the kernel
@@ -1149,18 +1150,7 @@ func cleanText(s string) string {
 }
 
 // outcomeOf maps an error onto the closed outcome vocabulary.
-func outcomeOf(err error) string {
-	switch {
-	case err == nil:
-		return outcomeRead
-	case errors.Is(err, fs.ErrNotExist):
-		return outcomeAbsent
-	case errors.Is(err, fs.ErrPermission):
-		return outcomeDenied
-	default:
-		return outcomeFailed
-	}
-}
+func outcomeOf(err error) string { return outcomes.Of(err) }
 
 // detailOf is the cause alone, without the path the source entry already
 // carries.
