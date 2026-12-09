@@ -18,11 +18,18 @@ make up        # first boot; nothing is installed, so this is just a boot
 make qual      # build the probe, copy it in, run it live as root
 make permissive | boot-not-booted | boot-disabled | restore
 make ssh | console | status | down
+make state     # print where the guest lives
 ```
 
 An arm64 guest runs with `hvf` on Apple silicon — native speed, unlike the amd64
 guest. Measured: `make up` 21s once provisioned, and a reboot-and-probe cycle
 24s.
+
+The state lives in your cache, not in this directory: `make state` prints
+`${XDG_CACHE_HOME:-~/.cache}/perquisition/lsm-vm-arm64`, and `../golden-vm/README.md`
+explains why (a guest must outlive the worktree) and how a second concurrent
+guest and its forwarded port are handled. `make distclean` drops the disk, the
+image and the probe binary.
 
 ## Nothing is installed, on purpose
 

@@ -20,12 +20,46 @@ make golden        # compare the amd64 baselines, in the guest
 make golden-update # regenerate them there, then fetch them into testdata/golden/amd64/
 make qual          # AppArmor is this guest's: read the row live, as root
 make ssh | console | status | down
+make state         # print where the guest lives
 make clean         # drop seed, keys, logs — keeps the disk
 make fresh         # ... and the disk: new guest, new host keys, docker layers gone
 ```
 
 The boot, readiness and ssh core is `../vm.mk`, shared with `../lsm-vm/` so the
 two guests cannot drift on the two traps below.
+
+## Where the guest lives
+
+The base image, the overlay disk, the seed, the host keys and the console log
+live in your cache, not in this directory (issue #79):
+
+```
+${XDG_CACHE_HOME:-~/.cache}/perquisition/golden-vm-amd64
+```
+
+`make state` prints the exact path — it is a thing a reader should be able to
+find and delete. It is outside the worktree on purpose: a guest costs a 592 MB
+download and a ~8 min cloud-init pass, and `git worktree remove` used to take it
+with the worktree. Keyed by guest and architecture, so two worktrees of this
+repository share one provisioned guest instead of paying that twice.
+
+Two guests of the *same* architecture at the same time need a second state,
+outside the tree as well:
+
+```sh
+make up STATE=~/.cache/perquisition/golden-vm-amd64-b
+```
+
+The forwarded port follows the state instead of being a constant. `make up`
+takes the first free port at or above `SSH_PORT` (2222 here), records it in the
+state directory, and names what holds every port it skips — the other guest by
+name when it is one of ours, the process otherwise. So two worktrees can each
+have a guest up, and a guest that had to move keeps answering without a
+hand-picked `SSH_PORT=`.
+
+`make clean` drops the seed, the keys and the logs and keeps the disk; `make
+fresh` drops the disk too (new guest, new host keys, docker layers gone); `make
+distclean` drops the base image as well and leaves the directory empty.
 
 The first `make up` takes **7m54s** on an M-series laptop: cloud-init's `apt`
 pass — `docker.io`, then `golang-1.25-go`, which drags in `golang-1.25-src`
@@ -64,13 +98,13 @@ command, then on `cloud-init status --wait` — sshd is up *before* cloud-init h
 installed anything, so the two gates are not the same gate.
 
 **Host keys change with the disk, not with the reboot.** cloud-init generates
-the guest's host keys on first boot, so a rebuilt disk is a new key behind
-`[127.0.0.1]:2222`, which is the warning ssh exists to make. The fix is not
-`StrictHostKeyChecking=no`: each VM keeps its own `run/known_hosts` and uses
-`accept-new`, which records the key and still refuses a changed one. Never
-`~/.ssh/known_hosts` — the next guest would collide with it on the same
-host:port. And do not `make fresh` casually: a reused disk keeps both its keys
-and its docker layers.
+the guest's host keys on first boot, so a rebuilt disk is a new key behind the
+same forwarded port, which is the warning ssh exists to make. The fix is not
+`StrictHostKeyChecking=no`: each VM keeps its own `known_hosts` in its state
+directory and uses `accept-new`, which records the key and still refuses a
+changed one. Never `~/.ssh/known_hosts` — the next guest would collide with it
+on the same host:port. And do not `make fresh` casually: a reused disk keeps
+both its keys and its docker layers.
 
 ## Scope
 

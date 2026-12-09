@@ -17,6 +17,8 @@
 # The boot and ssh core is ../vm.mk; README.md carries the state matrix.
 
 GUEST       := rocky-selinux ($(ARCH))
+# The cache key for this guest: $(CACHE)/perquisition/lsm-vm-$(ARCH).
+GUEST_NAME  := lsm-vm
 ARCH        ?= arm64
 RELEASE     ?= 10
 IMAGE_URL   ?= https://download.rockylinux.org/pub/rocky/$(RELEASE)/images/aarch64/Rocky-$(RELEASE)-GenericCloud-Base.latest.aarch64.qcow2
@@ -27,6 +29,9 @@ include ../vm.mk
 
 ONLY  ?= selinux,apparmor,init,machine
 PROBE := $(STATE)/perquisition-linux-$(ARCH)
+# The probe binary is the one thing this guest keeps in $(STATE) that the core
+# does not know about; `make distclean` drops it with the rest.
+EXTRA_STATE := $(PROBE)
 
 .PHONY: probe-build probe qual permissive enforcing boot-not-booted boot-disabled restore
 

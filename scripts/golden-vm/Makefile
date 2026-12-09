@@ -12,6 +12,9 @@
 # amd64 guest and the golden targets on top. README.md has the rest.
 
 GUEST       := golden-vm (Ubuntu $(RELEASE) amd64)
+# The cache key for this guest: $(CACHE)/perquisition/golden-vm-$(ARCH). A
+# second guest of the same architecture needs its own STATE= (README.md).
+GUEST_NAME  := golden-vm
 ARCH        ?= amd64
 RELEASE     ?= noble
 IMAGE_URL   ?= https://cloud-images.ubuntu.com/$(RELEASE)/current/$(RELEASE)-server-cloudimg-$(ARCH).img
