@@ -1,1 +1,4 @@
+# The guest's state lives in the cache, not here (scripts/vm.mk, issue #79).
+# This entry is only the safety net for an operator who asks for state in the
+# tree with `STATE=run`; the default never writes under the repository.
 run/
